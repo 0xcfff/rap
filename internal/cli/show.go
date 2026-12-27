@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/0xcfff/rap"
 )
 
 func show(ctx context.Context, inv *Invocation, args []string) error {
 	var in input
-	// The values are checked after parsing: errors of package flag quote
-	// them. A name can be a secret in the wrong place too.
 	var assignments []string
 	fs := newFlags("show")
 	in.addTo(fs)
@@ -34,15 +31,12 @@ func show(ctx context.Context, inv *Invocation, args []string) error {
 	case len(policies) == 0 && len(assignments) > 0:
 		return usagef("--set works only with a policy reference")
 	}
+	pairs, err := readPairs("--set", "name", assignments)
+	if err != nil {
+		return err
+	}
 	set := map[string]any{}
-	for _, a := range assignments {
-		name, value, ok := strings.Cut(a, "=")
-		if !ok || name == "" {
-			return usagef("--set needs name=value")
-		}
-		if _, ok := set[name]; ok {
-			return usagef("--set is given twice for the same name")
-		}
+	for name, value := range pairs {
 		set[name] = value
 	}
 	engine, err := in.engine(inv, "show")

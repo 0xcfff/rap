@@ -41,3 +41,27 @@ What CI checks and how releases work.
 ## [2026-12-27] add | user-guides/
 
 Guides for users: first example, policies, bindings, references, templates, profiles, commands and the Go library. A spec runs their commands, so that they stay true.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+Added late, for a39b40c: the SOPS checksum leaves out the recipients, and package `sops` reads `/etc/sops/audit.yaml`.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+Added late, for 25b2f2c: removed the placeholder, which no package compares any more.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+Added late, for 281ecbb: when `show` prints the expression of a secret parameter.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+How `Seal` compares the policies in a profile, and why it never downloads from an address that only the profile names.
+
+## [2026-12-27] change | user-guides/
+
+Follows the command: warnings for policies that were not compared, `fetch --offline`, open variables with a default in `show --bindings`, input files are never replaced, unknown references are hidden, white space around repeated secrets.
+
+## [2026-12-27] change | INDEX.md, AGENTS.md, engineering/INDEX.md
+
+`engineering/` also says how the code is checked and released.

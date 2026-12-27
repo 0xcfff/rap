@@ -35,19 +35,19 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 		return usagef("takes one profile; combine several with rap unseal")
 	case template == "":
 		return usagef("--template is required")
-	case inv.StdoutIsTerminal && output == "" && !*fake:
-		// Before anything is read. Whether the template prints a secret cannot
-		// be told from its output, so this does not depend on it.
-		return errTerminal
+	}
+	// Whether the template prints a secret cannot be told from its output, so
+	// this does not depend on it.
+	terminal := errTerminal
+	if *fake {
+		terminal = nil
 	}
 	if err := keepInputs(inv, string(output), slices.Concat(in.files(), profiles, values, files{string(template)})); err != nil {
 		return err
 	}
-	write := func(data []byte) error { _, err := inv.Stdout.Write(data); return err }
-	if output != "" {
-		if write, err = openOutput(inv, string(output), *fake); err != nil {
-			return err
-		}
+	write, err := openResult(inv, string(output), terminal)
+	if err != nil {
+		return err
 	}
 	engine, err := in.engine(inv, "render")
 	if err != nil {

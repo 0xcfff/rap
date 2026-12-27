@@ -10,7 +10,6 @@
 package sopsfile
 
 import (
-	"bytes"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -99,7 +98,7 @@ func Encrypt(plain []byte, recipients []string) ([]byte, error) {
 		return nil, err
 	}
 	root.Content = append(root.Content, &name, &meta)
-	return emit(doc)
+	return document.WriteYAML(doc)
 }
 
 // Decrypt returns the document without the field "sops" and with readable
@@ -139,7 +138,7 @@ func Decrypt(data []byte, m *document.Sealed, keys PrivateKeys) ([]byte, error) 
 	if !apply(root, branch, yaml.DoubleQuotedStyle) {
 		return nil, changed // the type of a secret, which the checksum leaves out
 	}
-	return emit(doc)
+	return document.WriteYAML(doc)
 }
 
 // tree never takes its settings from a file.
@@ -153,16 +152,6 @@ func load(data []byte) (doc, root *yaml.Node, err error) {
 		return nil, nil, errors.New("not a YAML map")
 	}
 	return doc, doc.Content[0], nil
-}
-
-func emit(doc *yaml.Node) ([]byte, error) {
-	var b bytes.Buffer
-	e := yaml.NewEncoder(&b)
-	e.SetIndent(2)
-	if err := errors.Join(e.Encode(doc), e.Close()); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
 }
 
 // toBranch converts a map as SOPS does when it reads a file, so that both

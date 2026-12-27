@@ -1,7 +1,6 @@
 package document
 
 import (
-	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -331,17 +330,7 @@ func (p *Profile) Encode() ([]byte, error) {
 	if err := errors.Join(root.errs...); err != nil {
 		return nil, err
 	}
-	return emit(root.node)
-}
-
-func emit(n *yaml.Node) ([]byte, error) {
-	var b bytes.Buffer
-	e := yaml.NewEncoder(&b)
-	e.SetIndent(2)
-	if err := errors.Join(e.Encode(n), e.Close()); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return WriteYAML(root.node)
 }
 
 // mapping is a map that is written. It collects the problems of its values,
@@ -428,7 +417,7 @@ func inlineYAML(v any) (string, error) {
 		return "", err
 	}
 	n.Style |= yaml.FlowStyle
-	data, err := emit(n)
+	data, err := WriteYAML(n)
 	return strings.TrimSuffix(string(data), "\n"), err
 }
 

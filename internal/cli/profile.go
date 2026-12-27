@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/0xcfff/rap"
 	"github.com/0xcfff/rap/internal/diag"
@@ -69,23 +68,6 @@ func openResult(inv *Invocation, output string, terminal error) (func([]byte) er
 	return write, err
 }
 
-// readMeta reads the values of --meta. Its errors do not quote them, which the
-// errors of package flag would: also a key can be a secret in the wrong place.
-func readMeta(entries []string) (map[string]string, error) {
-	r := map[string]string{}
-	for _, entry := range entries {
-		key, value, ok := strings.Cut(entry, "=")
-		if !ok || key == "" {
-			return nil, usagef("--meta needs key=value")
-		}
-		if _, ok := r[key]; ok {
-			return nil, usagef("--meta is given twice for the same key")
-		}
-		r[key] = value
-	}
-	return r, nil
-}
-
 func seal(ctx context.Context, inv *Invocation, args []string) error {
 	var (
 		in                               input
@@ -119,7 +101,7 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 	case len(recipients)+len(recipFiles)+len(profiles) == 0:
 		return usagef("--recipient or --recipients-file is required")
 	}
-	meta, err := readMeta(entries)
+	meta, err := readPairs("--meta", "key", entries)
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,6 @@
 # engineering
 
-How `rap` is designed, for people and agents who change it.
+How `rap` is designed, checked and released, for people and agents who change it.
 
 ## Files
 

@@ -40,7 +40,7 @@ A row without a link is a planned folder: create it with its first approved file
 | --- | --- | --- |
 | `standards/` (planned) | Rules the work must follow. | [writing-standards.md](ai-agents/writing-standards.md) |
 | `decisions/` (planned) | Decision records of every area, one log. | [writing-decisions.md](ai-agents/writing-decisions.md) |
-| [engineering/](engineering/INDEX.md) | How the code is designed; `architecture/`: packages and seams. | — |
+| [engineering/](engineering/INDEX.md) | How the code is designed, checked and released; `architecture/`: packages and seams. | — |
 | [user-guides/](user-guides/INDEX.md) | How-tos for users of the command and the library. | Commands and their output must come from real runs. [docs_test.go](../internal/cli/docs_test.go) runs them and says how to write the blocks. |
 | [ai-agents/](ai-agents/INDEX.md) | Processes and rules for agents. | — |
 

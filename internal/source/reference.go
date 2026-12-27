@@ -35,8 +35,6 @@ type folder struct {
 	path       string // clean; "." for the whole repository
 }
 
-func isLocal(ref string) bool { return strings.HasPrefix(ref, "./") || strings.HasPrefix(ref, "../") }
-
 // parseAddress reads repository//path@version. Errors do not quote ref, which
 // may hold credentials by mistake.
 func parseAddress(ref string) (address, error) {

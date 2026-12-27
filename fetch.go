@@ -36,7 +36,8 @@ func (e *Engine) Fetch(ctx context.Context, policies, bindings, templates []stri
 		errs = append(errs, e.evaluator.Follow(ctx, ref))
 	}
 	for _, b := range list {
-		errs = append(errs, e.evaluator.FollowBinding(ctx, b))
+		_, err := e.evaluator.Chain(ctx, b)
+		errs = append(errs, err)
 	}
 	for _, t := range templates {
 		if source.IsAddress(t) {

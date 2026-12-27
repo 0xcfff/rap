@@ -253,8 +253,8 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 			errs = append(errs, err)
 			continue
 		}
-		if s != ReadSecrets {
-			hideLiterals(r, s)
+		if s != ReadSecrets && r.Policy == RenderSecrets { // the only one that takes literal secrets
+			hide(r, s)
 		}
 		result = append(result, r)
 	}
@@ -326,16 +326,13 @@ func (s Secrets) standIn(ptr policy.Pointer) any {
 
 const secretText = "<secret>"
 
-// hideLiterals replaces the secrets that a core.render.secrets binding holds
-// as literals, which never pass through pointers.
-func hideLiterals(b *ResolvedBinding, s Secrets) {
-	if b.Policy != policy.RenderSecrets {
-		return
-	}
+// hide replaces the secrets that a binding has as they are, and not as
+// stand-ins, because they never passed through pointers.
+func hide(b *ResolvedBinding, s Secrets) {
 	for i := range b.Parameters {
 		p := &b.Parameters[i]
 		switch {
-		case p.StandIn:
+		case !p.Secret || p.StandIn:
 			continue
 		case s == SkipSecrets:
 			p.Value = secretText

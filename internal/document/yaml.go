@@ -179,3 +179,14 @@ func (c converter) scalar(n *yaml.Node, tag, path string) (any, error) {
 	}
 	return v, nil
 }
+
+// WriteYAML writes a document as profiles have it.
+func WriteYAML(n *yaml.Node) ([]byte, error) {
+	var b bytes.Buffer
+	e := yaml.NewEncoder(&b)
+	e.SetIndent(2)
+	if err := errors.Join(e.Encode(n), e.Close()); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}

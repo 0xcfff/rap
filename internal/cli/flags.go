@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/0xcfff/rap"
 )
@@ -36,6 +37,25 @@ func (f *files) Set(s string) error {
 	}
 	*f = append(*f, s)
 	return nil
+}
+
+// readPairs reads the values of a flag that takes name=value, where key is what
+// its help calls the name. It is called after parsing, as the errors of package
+// flag quote the values. Its own do not, and leave out the name too: that can be
+// a secret in the wrong place.
+func readPairs(flag, key string, entries []string) (map[string]string, error) {
+	r := map[string]string{}
+	for _, entry := range entries {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok || name == "" {
+			return nil, usagef("%s needs %s=value", flag, key)
+		}
+		if _, ok := r[name]; ok {
+			return nil, usagef("%s is given twice for the same %s", flag, key)
+		}
+		r[name] = value
+	}
+	return r, nil
 }
 
 // input holds the flags that several commands share.

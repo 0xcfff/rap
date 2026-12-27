@@ -115,6 +115,13 @@ func (e *Evaluator) Load(ctx context.Context, ref string, from Address) (*Loaded
 	return e.loader.Load(ctx, ref, from)
 }
 
+// Follow loads the chain of a policy and evaluates nothing. ref is relative to
+// the current folder. Chain does the same for a binding.
+func (e *Evaluator) Follow(ctx context.Context, ref string) error {
+	_, _, _, err := e.load(ctx, ref, origin{source: diag.Source{File: ref}}, Address{})
+	return err
+}
+
 // String returns the address as in a reference.
 func (a Address) String() string {
 	if a.Repository == "" {

@@ -35,9 +35,9 @@ func (l *Loader) Load(ctx context.Context, ref string, from policy.Address) (*po
 		err error
 	)
 	switch {
-	case isLocal(ref) && !inRepository:
+	case policy.IsLocal(ref) && !inRepository:
 		return policy.LocalLoader{}.Load(ctx, ref, from)
-	case isLocal(ref):
+	case policy.IsLocal(ref):
 		a, err = beside(from, ref)
 	case strings.Contains(ref, "//"):
 		a, err = parseAddress(ref)
@@ -104,7 +104,7 @@ func (l *Loader) Template(ctx context.Context, ref string) (name string, text []
 // has none of the known forms may hold credentials or be a secret: then it is
 // replaced, and the error says what is wrong with it.
 func Printable(ref string) (string, error) {
-	if isLocal(ref) {
+	if policy.IsLocal(ref) {
 		return ref, nil
 	}
 	if repository, _, ok := strings.Cut(ref, "//"); ok {

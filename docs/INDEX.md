@@ -11,5 +11,5 @@ Permanent documentation of the `rap` library and command; the product and its sp
 ## Folders
 
 - [user-guides/](user-guides/INDEX.md) — how to use the command, the file formats and the library
-- [engineering/](engineering/INDEX.md) — how the code is designed
+- [engineering/](engineering/INDEX.md) — how the code is designed, checked and released
 - [ai-agents/](ai-agents/INDEX.md) — processes and rules for agents
