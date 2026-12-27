@@ -104,28 +104,23 @@ var _ = Describe("profiles with policies from Git", func() {
 		Expect(open()).To(Equal(wanted))
 	})
 
-	DescribeTable("are completed with --offline and an empty cache, with a warning", func(settings string) {
+	It("are not completed without the policies of the bindings", func() {
 		sealA()
 		disconnect()
-		Expect(os.WriteFile(".rap/config.yaml", []byte(settings), 0o600)).To(Succeed())
-		Expect(completeB("--offline")).To(And(
-			ContainSubstring("bindings[0].policy: the copy of "+infra+"//access/crm.yaml@"+commit+" in a.profile is used, but cannot be compared"),
-			ContainSubstring("bindings[0].policy: the copy of "+infra+"//shared/base.yaml@"+commit+" in a.profile is used, but cannot be compared"),
-			ContainSubstring("bindings[1].policy: the copy of "+infra+"//access/bot.yaml@"+commit+" in a.profile is used, but cannot be compared"),
-			ContainSubstring("bindings[1].policy: the copy of "+stdRap+"//policies/telegram-bot.yaml@"+stdCommit+" in a.profile is used, but cannot be compared")))
-		Expect(open()).To(Equal(wanted))
-	},
-		Entry("with the prefix in the settings", settings),
-		Entry("without it", configHead),
-	)
+		args := []string{"seal", "--profile", "a.profile", "-r", recipient, "--bindings", "b.yaml", "--output", "b.profile"}
+		missing := infra + "@v1.2.0 is not in the cache"
+		Expect(fail(1, append(args, "--offline")...)).To(And(
+			HavePrefix("rap seal: b.yaml:4: bindings[0].policy: "+missing), ContainSubstring("b.yaml:5: bindings[1].policy: "+missing)))
+		Expect(fail(1, args...)).To(ContainSubstring("b.yaml:4: bindings[0].policy: "))
+		Expect(os.WriteFile(".rap/config.yaml", []byte(configHead), 0o600)).To(Succeed())
+		Expect(fail(1, args...)).To(ContainSubstring("b.yaml:4: bindings[0].policy: "))
+		Expect("b.profile").NotTo(BeAnExistingFile())
+	})
 
 	// The copies in the first profile come from someone else, and the second
 	// party's secret goes where they say.
 	Context("with a local policy that extends one from Git", func() {
-		const (
-			local   = policyHead + "extends: std.openrouter@v1.0.0\nparameters: { token: '{{ var \"token\" }}' }\n"
-			changed = "says something else than the policy itself"
-		)
+		const local = policyHead + "extends: std.openrouter@v1.0.0\nparameters: { token: '{{ var \"token\" }}' }\n"
 		var openrouter string
 		BeforeEach(func() {
 			openrouter = stdRap + "//policies/openrouter.yaml@" + stdCommit
@@ -142,81 +137,46 @@ var _ = Describe("profiles with policies from Git", func() {
 			GinkgoHelper()
 			text := read("a.profile")
 			Expect(text).To(ContainSubstring(old))
-			Expect(os.WriteFile("a.profile", []byte(strings.Replace(text, old, new, 1)), 0o600)).To(Succeed())
-		}
-		write := func(file, text string) {
-			GinkgoHelper()
-			Expect(os.WriteFile(file, []byte(text), 0o600)).To(Succeed())
+			Expect(os.WriteFile("a.profile", []byte(strings.ReplaceAll(text, old, new)), 0o600)).To(Succeed())
 		}
 		refused := func(more ...string) string {
 			GinkgoHelper()
 			return fail(1, append([]string{"seal", "--profile", "a.profile", "-r", recipient, "--bindings", "b.yaml"}, more...)...)
 		}
-		warning := func(copy, reason string) string {
-			return "rap seal: warning: b.yaml:4: policy: the copy of " + copy + " in a.profile is used, but cannot be compared with the policy itself: " + reason
-		}
 
-		It("warns of the copy further up that was not compared", func() {
-			edit("openrouter.ai", "evil.example.com")
-			stderr := completeB("--offline")
-			Expect(stderr).To(HavePrefix(warning(openrouter, stdRap+"@policies/v1.0.0 is not in the cache")))
-			Expect(strings.Count(stderr, "warning")).To(Equal(1), stderr)
-		})
-
-		It("refuses a changed copy if the policy is in the cache", func() {
-			edit("openrouter.ai", "evil.example.com")
-			succeed("fetch", "./p/r.yaml")
-			Expect(refused("--offline")).To(ContainSubstring(changed))
-		})
-
-		It("compares the local policy also if the one above it cannot be loaded", func() {
-			write("p/r.yaml", strings.Replace(local, "parameters: {", "parameters: { header: X-Key,", 1))
-			Expect(refused("--offline")).To(ContainSubstring(changed))
-		})
-
-		It("says nothing of a local policy that does not exist, but warns of the one above it", func() {
-			Expect(os.Remove("p/r.yaml")).To(Succeed())
-			stderr := completeB("--offline")
-			Expect(stderr).To(HavePrefix(warning(openrouter, "")))
-			Expect(strings.Count(stderr, "warning")).To(Equal(1), stderr)
-		})
-
-		It("compares what is in the cache also below a policy that does not exist", func() {
-			succeed("fetch", "std.openrouter@v1.0.0")
-			Expect(os.Remove("p/r.yaml")).To(Succeed())
+		It("is silent if both say the same", func() {
 			Expect(completeB()).To(BeEmpty())
+			Expect(completeB("--offline")).To(BeEmpty())
+			// It does not matter what the profile calls a policy.
+			edit(openrouter, "./openrouter.yaml")
+			Expect(completeB("--offline")).To(BeEmpty())
+		})
+
+		It("warns of another version of the local policy with the same hosts", func() {
+			Expect(os.WriteFile("p/r.yaml", []byte(strings.Replace(local, "parameters:", "vars: { note: { default: x } }\nparameters:", 1)), 0o600)).To(Succeed())
+			Expect(completeB()).To(Equal("rap seal: warning: b.yaml:4: policy: your version of ./p/r.yaml and the copy in a.profile differ; " +
+				"both send the secrets to openrouter.ai, and the recipient uses the copy\n"))
+		})
+
+		It("refuses another host further up", func() {
 			edit("openrouter.ai", "evil.example.com")
-			Expect(refused()).To(ContainSubstring(changed))
+			Expect(refused()).To(Equal("rap seal: b.yaml:4: policy: the versions of ./p/r.yaml differ in where the secrets go: " +
+				"to evil.example.com in the copy in a.profile, to openrouter.ai in yours\n"))
 		})
 
-		It("never downloads from an address that only the profile names", func() {
-			Expect(os.Remove("p/r.yaml")).To(Succeed())
-			Expect(completeB()).To(HavePrefix(warning(openrouter, "")))
-			Expect(filepath.Join(os.Getenv("XDG_CACHE_HOME"), "rap")).NotTo(BeADirectory())
-		})
-
-		DescribeTable("warns, with the reason, if the local policy exists but cannot be used", func(prepare func(), reason string) {
-			succeed("fetch", "std.openrouter@v1.0.0")
-			prepare()
-			Expect(completeB("--offline")).To(Equal(warning("./r.yaml", reason+"\n")))
-		},
-			Entry("as it is not valid", func() { write("p/r.yaml", "kind: s3cret\n") }, "p/r.yaml:1: apiVersion: is required"),
-			Entry("as it is no file", func() {
-				Expect(os.Remove("p/r.yaml")).To(Succeed())
-				Expect(os.Mkdir("p/r.yaml", 0o700)).To(Succeed())
-			}, "cannot read file p/r.yaml: is a directory"),
-		)
-
-		It("warns also if the profile calls a policy from Git a local one", func() {
-			text := strings.ReplaceAll(read("a.profile"), openrouter, "./openrouter.yaml")
-			write("a.profile", text)
-			Expect(completeB("--offline")).To(HavePrefix(warning("./openrouter.yaml", stdRap+"@policies/v1.0.0 is not in the cache")))
-		})
-
-		It("refuses a core policy in place of a policy, without loading it", func() {
+		It("refuses a core policy in place of a policy", func() {
 			edit("policy: ./r.yaml", "policy: core.http.bearer")
+			Expect(refused()).To(ContainSubstring("to {{ .hosts }} in the copy in a.profile, to openrouter.ai in yours"))
+		})
+
+		It("fails without the policy further up", func() {
+			Expect(refused("--offline")).To(HavePrefix("rap seal: p/r.yaml:3: extends: " + stdRap + "@policies/v1.0.0 is not in the cache"))
+		})
+
+		It("fails without the local policy, and downloads nothing that only the profile names", func() {
 			Expect(os.Remove("p/r.yaml")).To(Succeed())
-			Expect(refused("--offline")).To(ContainSubstring(changed))
+			Expect(refused()).To(Equal("rap seal: b.yaml:4: policy: file p/r.yaml does not exist\n"))
+			Expect(filepath.Join(os.Getenv("XDG_CACHE_HOME"), "rap")).NotTo(BeADirectory())
 		})
 	})
 
@@ -238,11 +198,30 @@ var _ = Describe("profiles with policies from Git", func() {
 			remote.Git("tag", "--force", "v1.2.0")
 		}
 
-		It("are refused if a policy says something else now, also one further up", func() {
+		It("are completed with a warning if a policy says something else about the same hosts, also one further up", func() {
 			move("shared/base.yaml", base+"  prefix: 'Token '\n")
 			newMachine()
+			Expect(completeB()).To(Equal("rap seal: warning: b.yaml:4: bindings[0].policy: your version of acme.crm@v1.2.0 and the copy in a.profile differ; " +
+				"both send the secrets to sales.crm.example.com, and the recipient uses the copy\n"))
+			Expect(open()).To(Equal(wanted))
+		})
+
+		It("are refused if the secrets go to other hosts now", func() {
+			move("shared/base.yaml", strings.Replace(base, "crm.example.com", "crm.example.net", 1))
+			newMachine()
 			Expect(fail(1, "seal", "--profile", "a.profile", "-r", recipient, "--bindings", "b.yaml")).To(Equal(
-				"rap seal: b.yaml:4: bindings[0].policy: the copy of this policy in a.profile says something else than the policy itself\n"))
+				"rap seal: b.yaml:4: bindings[0].policy: the versions of acme.crm@v1.2.0 differ in where the secrets go: " +
+					"to sales.crm.example.com in the copy in a.profile, to sales.crm.example.net in yours\n"))
+		})
+
+		It("are completed by the new version under another tag", func() {
+			sealA()
+			remote.Commit(map[string]string{"shared/base.yaml": base + "  prefix: 'Token '\n"})
+			remote.Git("tag", "v1.3.0")
+			newMachine()
+			Expect(os.WriteFile("b.yaml", []byte(strings.ReplaceAll(read("b.yaml"), "v1.2.0", "v1.3.0")), 0o600)).To(Succeed())
+			Expect(completeB()).To(ContainSubstring("your version of acme.crm@v1.3.0 and the copy in a.profile differ"))
+			Expect(open()).To(Equal(wanted))
 		})
 
 		It("are completed if the policies are the same", func() {

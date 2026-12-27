@@ -2,90 +2,116 @@ package rap
 
 import (
 	"context"
-	"errors"
-	"io/fs"
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
 	"github.com/0xcfff/rap/internal/policy"
 )
 
-// checkPolicy makes sure that a binding names the policy that its counterpart
-// in the profile has, and compares the profile's copies with the policies that
-// are available here.
-func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b document.Binding) error {
-	same := b.Policy == m.resolvedFrom || b.Policy == m.binding.Policy
-	if !same && !policy.IsCore(b.Policy) {
-		own, err := s.engine.evaluator.Load(ctx, b.Policy, policy.Address{Path: b.Source.File})
-		same = err == nil && own.Address.Repository != "" && own.Address.String() == m.binding.Policy
-	}
-	if !same {
-		return b.Source.Errorf("policy", "must be that of the binding in %s: %s", c[0].name, printable(m.resolvedFrom))
-	}
-	return s.comparePolicies(ctx, c, m, b)
-}
-
-// comparePolicies follows the policies of a binding and their copies in the
-// profile side by side. The copies are used, but they come from someone else,
-// and the secrets of this party go where they say. A difference is an error. A
-// copy that was not compared gives a warning, unless it is that of a local
-// policy that does not exist here: nobody else can be expected to have it.
+// checkPolicy compares the policy that b names, as this party has it, with the
+// copy in the profile that m is from. The copy is used, but it comes from someone
+// else, and the secrets of this party go where it says. Two versions that differ
+// are accepted with a warning if the secrets go to the same hosts in both.
 //
-// Nothing is downloaded from an address that only the profile names: it would
-// let the profile choose a server to connect to.
-func (s *sealing) comparePolicies(ctx context.Context, c chain, m mergedBinding, b document.Binding) error {
-	copies, err := c.evaluator().Chain(ctx, m.binding)
+// Only what b names is loaded, and never an address from the profile: that would
+// let the profile choose a server to connect to. b has only what is still open in
+// m. Nothing behind a pointer is read.
+func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b document.Binding) error {
+	own, err := s.engine.evaluator.Chain(ctx, b)
 	if err != nil {
 		return err
 	}
-	different := b.Source.Errorf("policy", "the copy of this policy in %s says something else than the policy itself", c[0].name)
-	if !sameParent(b.Policy, m.binding.Policy) {
-		return different
+	copied, err := c.evaluator().Chain(ctx, m.binding)
+	if err != nil {
+		return err
 	}
-	// The next policy here is ref, as written in the file from. It is empty if
-	// the one before could not be loaded.
-	ref, from := b.Policy, policy.Address{Path: b.Source.File}
-	fromGit := false // what a policy from Git extends is from Git too, whatever the profile calls it
-	for _, copied := range copies {
-		address := copied.Address.String()
-		fromGit = fromGit || !policy.IsLocal(address) || ref != "" && !policy.IsLocal(ref)
-		var own *policy.Loaded
-		reason := errors.New("the policy that extends it could not be loaded")
-		if ref != "" {
-			own, reason = s.engine.evaluator.Load(ctx, ref, from)
+	if saySame(own, copied) && core(b, own) == core(m.binding, copied) {
+		return nil
+	}
+
+	first := c[0].name
+	values := slices.Clone(m.filled)
+	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
+		v := b.Parameters[name]
+		values = append(values, policy.Filled{
+			Name: name, Value: v, StandIn: s.isPointer(v), Source: b.Source, Field: diag.Join("parameters", name),
+		})
+	}
+	mine, err := s.engine.evaluator.Outline(ctx, b, values)
+	if err != nil {
+		return err
+	}
+	theirs, err := c.evaluator().Outline(ctx, m.binding, values)
+	if err != nil {
+		return err
+	}
+	name := printable(b.Policy)
+	if mine.Core != theirs.Core {
+		return b.Source.Errorf("policy", "%s is based on %s, but the copy in %s on %s", name, mine.Core, first, theirs.Core)
+	}
+	// With the defaults too: they are used in the end if nobody replaces them.
+	for _, t := range [][2]policy.Target{{mine.Given, theirs.Given}, {mine.Default, theirs.Default}} {
+		if !slices.Equal(t[0].Hosts, t[1].Hosts) {
+			return b.Source.Errorf("policy", "the versions of %s differ in where the secrets go: to %s in the copy in %s, to %s in yours",
+				name, hostList(t[1].Hosts), first, hostList(t[0].Hosts))
 		}
-		compared := own != nil
-		if own == nil && s.engine.loader.IsCached(address) {
-			if own, err = s.engine.evaluator.Load(ctx, address, policy.Address{}); err != nil {
-				own = nil
-			}
-			// If ref is known, it may mean another policy than address.
-			compared = own != nil && ref == ""
+		if policy.IsWeakerSSLMode(t[1].SSLMode, t[0].SSLMode) {
+			return b.Source.Errorf("policy", "the versions of %s differ in how the server is checked: sslmode is %s in the copy in %s, %s in yours",
+				name, printable(t[1].SSLMode), first, printable(t[0].SSLMode))
 		}
-		isMissing := ref == "" || errors.Is(reason, fs.ErrNotExist)
-		if !compared && (fromGit || !isMissing) {
-			s.engine.warn(b.Source.Errorf("policy", "the copy of %s in %s is used, but cannot be compared with the policy itself: %v", printable(address), c[0].name, reason).Error())
-		}
-		if own == nil {
-			ref = ""
+	}
+	// What the copy does not treat as a secret is written where everyone can read it.
+	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
+		if isSecret, known := theirs.Secret[name]; isSecret || !known {
 			continue
 		}
-		if !equal(own.Policy.Vars, copied.Policy.Vars) || !equal(own.Policy.Parameters, copied.Policy.Parameters) ||
-			!sameParent(own.Policy.Extends, copied.Policy.Extends) {
-			return different
+		isSecret, known := mine.Secret[name]
+		switch at := diag.Join("parameters", name); {
+		case isSecret:
+			return b.Source.Errorf(at, "is secret in your version of the policy, but not in the copy in %s: everyone could read it", first)
+		case !known && s.isPointer(b.Parameters[name]):
+			return b.Source.Errorf(at, "is not in your version of the policy, and not secret in the copy in %s: everyone could read what the pointer gives", first)
 		}
-		ref, from = own.Policy.Extends, own.Address
 	}
+	where := "neither sends the secrets to a host"
+	if len(mine.Given.Hosts) > 0 {
+		where = "both send the secrets to " + hostList(mine.Given.Hosts)
+	}
+	s.engine.warn(b.Source.Errorf("policy", "your version of %s and the copy in %s differ; %s, and the recipient uses the copy", name, first, where).Error())
 	return nil
 }
 
-// sameParent compares two references as far as their text allows: only core
-// policies are always called the same.
-func sameParent(a, b string) bool {
-	return a == b || !policy.IsCore(a) && !policy.IsCore(b)
+// saySame compares two chains policy by policy. Comments and formatting are not
+// part of a loaded policy.
+func saySame(a, b []*policy.Loaded) bool {
+	return slices.EqualFunc(a, b, func(a, b *policy.Loaded) bool {
+		return equal(a.Policy.Vars, b.Policy.Vars) && equal(a.Policy.Parameters, b.Policy.Parameters)
+	})
+}
+
+// core returns the core policy of a binding with its chain.
+func core(b document.Binding, chain []*policy.Loaded) string {
+	if len(chain) == 0 {
+		return b.Policy
+	}
+	return chain[len(chain)-1].Policy.Extends
+}
+
+func hostList(hosts []string) string {
+	if len(hosts) == 0 {
+		return "no host"
+	}
+	var r []string
+	for _, h := range hosts {
+		r = append(r, printable(h))
+	}
+	return strings.Join(r, ", ")
 }
 
 // printable quotes a text from a profile if a terminal could act on it.

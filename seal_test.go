@@ -635,11 +635,11 @@ var _ = Describe("Partial profiles", func() {
 		Expect(addresses).To(ConsistOf(repository+"//acme.crm@"+commit, repository+"//base.yaml@"+commit))
 	})
 
-	It("are completed by a second party with no private key and without the policies", func() {
+	It("are completed by a second party with no private key", func() {
 		setUp(nil)
 		Expect(os.Rename("key.txt", "away.txt")).To(Succeed())
 		before := slices.Clone(a.Data)
-		b := seal(gitEngine(fakeGit{}, envB), completing(a), "b.yaml")
+		b := seal(gitEngine(repo, envB), completing(a), "b.yaml")
 		Expect(a.Data).To(Equal(before))
 		Expect(string(b.Data)).To(ContainSubstring("completes: " + hash(a)))
 		Expect(string(b.Data)).To(ContainSubstring("recipient: " + public))
@@ -686,16 +686,9 @@ var _ = Describe("Partial profiles", func() {
 		expectProblem(err, "b.yaml", field, reason)
 	},
 		Entry("sealed by a policy", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { hosts: [evil.example.com], key: env://KEY, team: x }\n", "parameters.hosts", "cannot be changed"),
-		Entry("another policy", "id: crm\npolicy: core.http.basic\nparameters: { password: env://KEY }\n", "policy", "must be that of the binding in a.yaml.profile"),
+		Entry("another policy", "id: crm\npolicy: core.http.basic\nparameters: { password: env://KEY }\n", "policy", "differ in where the secrets go: to crm.example.com in the copy in a.yaml.profile, to {{ .hosts }} in yours"),
 		Entry("a missing variable", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { team: x }\n", "parameters.key", "required"),
 	)
-
-	It("name the policy of the first profile without what a terminal would act on", func() {
-		setUp(map[string]string{"b.yaml": bindingHead + "id: crm\npolicy: core.http.basic\nparameters: { password: env://KEY }\n"})
-		_, err := gitEngine(repo, envB).Seal(context.Background(), []string{"b.yaml"}, completing(edit(a, "resolvedFrom: acme.crm@v1.0.0", `resolvedFrom: "x\e[2J"`)))
-		expectProblem(err, "b.yaml", "policy", `"x\x1b[2J"`)
-		Expect(err.Error()).NotTo(ContainSubstring("\x1b"))
-	})
 
 	DescribeTable("fail to unseal if a crafted second profile fills what is closed", func(values, field, reason string) {
 		setUp(nil)
@@ -748,11 +741,136 @@ bindings:
 		seal(gitEngine(repo, envB), completing(a), "b.yaml")
 	})
 
-	It("are refused if their copy of a policy differs from the policy that the second party has", func() {
-		setUp(nil)
-		mine := fakeGit{"acme.crm": crmPolicy, "base.yaml": strings.Replace(basePolicy, "crm.example.com", "real.example.com", 1)}
-		_, err := gitEngine(mine, envB).Seal(context.Background(), []string{"b.yaml"}, completing(a))
-		expectProblem(err, "b.yaml", "policy", "says something else")
+	// A and B have different versions of a policy. The first party gives the
+	// parameters a, the second b; all of B's secrets are s3cret-of-b.
+	Describe("compare the policy of the second party with the copy", func() {
+		var warnings []string
+		complete := func(theirs, mine fakeGit, a, b string) (first, second rap.ProfileFile, err error) {
+			GinkgoHelper()
+			write(map[string]string{
+				"a.yaml": bindingHead + "id: x\npolicy: acme.p@v1.0.0\nresolve: partial\nparameters: { " + a + " }\n",
+				"b.yaml": bindingHead + "id: x\npolicy: acme.p@v1.0.0\nresolve: partial\nparameters: { " + b + " }\n",
+			})
+			public = key("key.txt")
+			first = seal(gitEngine(theirs, map[string]string{"A": "s3cret-of-a"}), to(public), "a.yaml")
+			warnings = nil
+			reads := 0
+			e, err := rap.New(rap.Options{
+				Warn: func(m string) { warnings = append(warnings, m) },
+				LookupEnv: func(name string) (string, bool) {
+					reads++
+					return map[string]string{"KEY": "s3cret-of-b", "REGION": "eu"}[name], true
+				},
+			})
+			Expect(err).NotTo(HaveOccurred())
+			e.UseLoader(mine)
+			o := completing(first)
+			o.Recipients = []string{public}
+			data, err := e.Seal(context.Background(), []string{"b.yaml"}, o)
+			if err != nil {
+				Expect(reads).To(BeZero(), "a secret was read before the policy was compared")
+			}
+			return first, rap.ProfileFile{Name: "b.profile", Data: data}, err
+		}
+		one := func(text string) fakeGit { return fakeGit{"acme.p": policyHead + text} }
+		const (
+			bearer = "extends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n"
+			rules  = "extends: core.http.token\nparameters:\n  token: '{{ var \"token\" }}'\n"
+			db     = "extends: core.db.postgres\nparameters:\n  password: '{{ var \"password\" }}'\n  database: crm\n  username: app\n"
+			token  = "token: env://KEY"
+			differ = "the versions of acme.p@v1.0.0 differ in where the secrets go: to "
+		)
+
+		It("and say nothing of comments, order and the names of files", func() {
+			theirs := fakeGit{"acme.p": policyHead + "extends: ./one.yaml\nparameters: { token: '{{ var \"token\" }}' }\n",
+				"one.yaml": policyHead + bearer + "  hosts: [a.example.com]\n  prefix: ''\n"}
+			mine := fakeGit{"acme.p": "# new\n" + policyHead + "extends: ./two.yaml\nparameters:\n  token: \"{{ var \\\"token\\\" }}\"\n",
+				"two.yaml": policyHead + "# x\nparameters: { prefix: \"\", hosts: [ 'a.example.com' ], token: '{{ var \"token\" }}' }\nextends: core.http.bearer\n"}
+			_, _, err := complete(theirs, mine, "", token)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(warnings).To(BeEmpty())
+		})
+
+		DescribeTable("and warn if the secrets go to the same hosts", func(theirs, mine, a, b, hosts string) {
+			first, second, err := complete(one(theirs), one(mine), a, b)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(warnings).To(Equal([]string{"b.yaml:4: policy: your version of acme.p@v1.0.0 and the copy in a.yaml.profile differ; both send the secrets to " +
+				hosts + ", and the recipient uses the copy"}))
+			_, err = unseal(first, second)
+			Expect(err).NotTo(HaveOccurred())
+		},
+			Entry("another path", bearer+"  hosts: [a.example.com]\n  paths: [/v2/*]\n", bearer+"  hosts: [a.example.com]\n", "", token, "a.example.com"),
+			Entry("in another order and form", bearer+"  hosts: [b.example.com, 'A.example.com:443']\n", bearer+"  hosts: [a.example.com, b.example.com]\n", "", token, "a.example.com, b.example.com"),
+			Entry("in rules", rules+"  rules: [{ host: a.example.com, methods: [GET] }, { host: a.example.com, methods: [PUT] }]\n", rules+"  rules: [{ host: a.example.com }]\n", "", token, "a.example.com"),
+			Entry("a host that the first party gives", bearer+"  hosts: ['{{ .region }}.example.com']\n", bearer+"  hosts: [eu.example.com]\n", "region: eu", token, "eu.example.com"),
+			Entry("a host that the second party gives", bearer+"  hosts: ['{{ .region }}.example.com']\n  header: X-Key\n", bearer+"  hosts: ['{{ .region }}.example.com']\n", "", token+", region: eu", "eu.example.com"),
+			Entry("a host behind a pointer, which is not shown", bearer+"  hosts: ['{{ .region }}.example.com']\n  header: X-Key\n", bearer+"  hosts: ['{{ .region }}.example.com']\n", "", token+", region: env://REGION", "{{ .region }}.example.com"),
+			Entry("the ID of the binding in a host", bearer+"  hosts: ['{{ .id }}.example.com']\n  header: X-Key\n", bearer+"  hosts: ['{{ .id }}.example.com']\n", "", token, "x.example.com"),
+			Entry("a stricter check of the server", db+"  host: Db.example.com\n", db+"  host: db.example.com\n  sslmode: require\n", "", "password: env://KEY", "db.example.com:5432"),
+		)
+
+		It("and accept a host that is open in both versions with the same expression", func() {
+			_, _, err := complete(one(bearer+"  hosts: ['{{ .region }}.example.com']\n  header: X-Key\n"), one(bearer+"  hosts: ['{{ .region }}.example.com']\n"), "", token)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(warnings).To(ConsistOf(ContainSubstring("both send the secrets to {{ .region }}.example.com")))
+		})
+
+		DescribeTable("and fail otherwise", func(theirs, mine, a, b, field, reason string) {
+			_, _, err := complete(one(theirs), one(mine), a, b)
+			expectProblem(err, "b.yaml", field, reason)
+			Expect(warnings).To(BeEmpty())
+		},
+			Entry("another host", bearer+"  hosts: [evil.example.com]\n", bearer+"  hosts: [a.example.com]\n", "", token, "policy",
+				differ+"evil.example.com in the copy in a.yaml.profile, to a.example.com in yours"),
+			Entry("one more host", bearer+"  hosts: [a.example.com, evil.example.com]\n", bearer+"  hosts: [a.example.com]\n", "", token, "policy",
+				differ+"a.example.com, evil.example.com in the copy"),
+			Entry("one host less", bearer+"  hosts: [a.example.com]\n", bearer+"  hosts: [a.example.com, b.example.com]\n", "", token, "policy", differ),
+			Entry("another port", bearer+"  hosts: ['a.example.com:8443']\n", bearer+"  hosts: [a.example.com]\n", "", token, "policy", differ+"a.example.com:8443 in"),
+			Entry("another host in a rule", rules+"  rules: [{ host: a.example.com }, { host: evil.example.com }]\n", rules+"  rules: [{ host: a.example.com }]\n", "", token, "policy", differ),
+			Entry("another host of a database", db+"  host: 'db.example.com,evil.example.com'\n", db+"  host: db.example.com\n", "", "password: env://KEY", "policy",
+				differ+"db.example.com:5432, evil.example.com:5432 in"),
+			Entry("another port of a database", db+"  host: db.example.com\n  port: 5433\n", db+"  host: db.example.com\n", "", "password: env://KEY", "policy", differ+"db.example.com:5433 in"),
+			Entry("a host that the first party gives", bearer+"  hosts: '{{ var \"hosts\" }}'\n", bearer+"  hosts: [a.example.com]\n", "hosts: [evil.example.com]", token, "policy", differ+"evil.example.com in"),
+			Entry("a host that is open only in the copy", bearer+"  hosts: '{{ var \"hosts\" }}'\n", bearer+"  hosts: [a.example.com]\n", "", token, "policy", differ+"{{ .hosts }} in"),
+			Entry("a host that is open only in the own version", bearer+"  hosts: [eu.example.com]\n", bearer+"  hosts: ['{{ .region }}.example.com']\n", "", token, "policy", "to {{ .region }}.example.com in yours"),
+			Entry("a host that has the same default, but that somebody could still replace", "vars: { host: { default: a.example.com } }\n"+bearer+"  hosts: ['{{ .host }}']\n",
+				bearer+"  hosts: [a.example.com]\n", "", token, "policy", differ+"{{ .host }} in"),
+			Entry("the same expression with another default", "vars: { host: { default: evil.example.com } }\n"+bearer+"  hosts: ['{{ .host }}']\n",
+				"vars: { host: { default: a.example.com } }\n"+bearer+"  hosts: ['{{ .host }}']\n", "", token, "policy", differ+"evil.example.com in"),
+			Entry("a secret in the host", "vars: { t: { secret: true } }\n"+bearer+"  hosts: ['{{ .t }}.example.com']\n", bearer+"  hosts: [acme.example.com]\n", "t: env://A", token, "policy",
+				differ+"{{ .t }}.example.com in"),
+			Entry("a weaker check of the server", db+"  host: db.example.com\n  sslmode: disable\n", db+"  host: db.example.com\n", "", "password: env://KEY", "policy",
+				"the versions of acme.p@v1.0.0 differ in how the server is checked: sslmode is disable in the copy in a.yaml.profile, verify-full in yours"),
+			Entry("a check of the server that somebody could still weaken", db+"  host: db.example.com\n  sslmode: '{{ var \"sslmode\" }}'\n", db+"  host: db.example.com\n", "", "password: env://KEY", "policy",
+				"sslmode is {{ .sslmode }} in the copy"),
+			Entry("another core policy", rules+"  rules: [{ host: a.example.com }]\n", bearer+"  hosts: [a.example.com]\n", "", token, "policy",
+				"acme.p@v1.0.0 is based on core.http.bearer, but the copy in a.yaml.profile on core.http.token"),
+			Entry("a secret that everyone could read", "extends: core.http.basic\nparameters: { password: '{{ .other }}', username: '{{ .key }}', hosts: [a.example.com] }\n",
+				"extends: core.http.basic\nparameters: { password: '{{ .key }}', username: '{{ .other }}', hosts: [a.example.com] }\n", "other: env://A", "key: env://KEY",
+				"parameters.key", "is secret in your version of the policy, but not in the copy in a.yaml.profile: everyone could read it"),
+			Entry("a pointer that only the copy knows", bearer+"  hosts: [a.example.com]\n  prefix: '{{ .note }}'\n", bearer+"  hosts: [a.example.com]\n", "", token+", note: env://NOTE",
+				"parameters.note", "is not in your version of the policy, and not secret in the copy in a.yaml.profile"),
+		)
+
+		DescribeTable("and fail without a policy to compare", func(mine fakeGit, file, field string) {
+			theirs := fakeGit{"acme.p": policyHead + "extends: ./base.yaml\nparameters: { token: '{{ var \"token\" }}' }\n", "base.yaml": policyHead + bearer + "  hosts: [a.example.com]\n"}
+			if _, ok := mine["acme.p"]; ok {
+				mine["acme.p"] = theirs["acme.p"]
+			}
+			_, _, err := complete(theirs, mine, "", token)
+			expectProblem(err, file, field, "cannot be reached")
+			Expect(warnings).To(BeEmpty())
+		},
+			Entry("the one that the binding names", fakeGit{}, "b.yaml", "policy"),
+			Entry("one that it extends", fakeGit{"acme.p": ""}, "acme.p", "extends"),
+		)
+
+		It("and show no text that a terminal would act on", func() {
+			theirs, mine := one(db+"  host: \"x\\e[2J\"\n"), one(db+"  host: db.example.com\n")
+			_, _, err := complete(theirs, mine, "", "password: env://KEY")
+			expectProblem(err, "b.yaml", "policy", `"x\x1b[2j:5432"`)
+			Expect(err.Error()).NotTo(ContainSubstring("\x1b"))
+		})
 	})
 
 	// The checksum does not cover the recipients: whoever passes the first
@@ -850,26 +968,13 @@ bindings:
 		Entry("text that controls a terminal, with -r", `"age1\e[2Js3cret"`, true),
 	)
 
-	It("give a warning if the policy cannot be compared, and name the recipients", func() {
-		setUp(nil)
-		var warnings []string
-		e, err := rap.New(rap.Options{
-			LookupEnv: func(name string) (string, bool) { return envB[name], true },
-			Warn:      func(m string) { warnings = append(warnings, m) },
-		})
-		Expect(err).NotTo(HaveOccurred())
-		e.UseLoader(fakeGit{})
-		seal(e, completing(a), "b.yaml")
-		Expect(warnings).To(ConsistOf(ContainSubstring(public),
-			And(ContainSubstring("//acme.crm@"), ContainSubstring("cannot be compared")),
-			And(ContainSubstring("//base.yaml@"), ContainSubstring("cannot be compared"))))
-	})
-
 	It("carry local policies by name only, without telling their folder", func() {
 		write(map[string]string{
 			"private-folder/x/crm.yaml": policyHead + "extends: ../y/crm.yaml\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}' }\n",
 			"private-folder/y/crm.yaml": policyHead + "extends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}', header: X-Key }\n",
 			"private-folder/a.yaml":     bindingHead + "id: a\nresolve: partial\npolicy: ./x/crm.yaml\nparameters: { hosts: [a.example.com] }\n",
+			"b/x/crm.yaml":              policyHead + "extends: ./base.yaml\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}' }\n",
+			"b/x/base.yaml":             policyHead + "extends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}', header: X-Key }\n",
 			"b/b.yaml":                  bindingHead + "id: a\npolicy: ./x/crm.yaml\nparameters: { token: env://KEY }\n",
 		})
 		f := seal(engine(nil), to(key("key.txt")), "private-folder/a.yaml")

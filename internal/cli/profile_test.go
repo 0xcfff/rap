@@ -280,7 +280,9 @@ parameters:
 			"a/crm-b.yaml": head + "resolve: partial\nmetadata: { envName: CRM_KEY }\n",
 			"a/chat.yaml":  bindingHead + "id: chat\npolicy: core.http.bearer\nparameters: { token: env://CHAT, hosts: [chat.example.com] }\n",
 			"b/mine.yaml":  head + "resolve: partial\nparameters: { token: file://token }\n",
+			"b/crm.yaml":   crm,
 			"b/token":      "s3cret-of-b\n",
+			"c/crm.yaml":   "# the same\n" + crm,
 			"c/mine.yaml":  head + "parameters: { tenant: env://TENANT, region: us }\n",
 			"d/t.tmpl":     "{{ range .bindings }}{{ .metadata.envName | default .id }} {{ .secrets.token }} {{ toJson (.parameters.hosts) }}\n{{ end }}",
 		})

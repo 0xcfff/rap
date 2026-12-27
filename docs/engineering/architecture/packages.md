@@ -80,7 +80,7 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - Package `sops` imports its package `audit`, which reads `/etc/sops/audit.yaml` when the program starts, for every command. If the file names PostgreSQL databases, `rap` connects to them and ends when that fails. The cipher needs package `sops`, so this cannot be avoided without a copy of SOPS.
 - `Seal` is lenient with bindings that repeat what a first profile has: they are left out before anything is read. `Unseal` and `CheckProfiles` are strict, as a file from `Seal` never repeats anything.
 - A partial binding names its policy by the address in `policies`. That is repository, path and commit for Git; a local policy is called by its file name.
-- `Seal` compares the policies in a first profile with those of the second party, one by one from the binding's policy on. Below one that cannot be loaded it goes on with what is in the cache, and never downloads from an address that only the profile names: that would let the profile choose a server to connect to.
+- `Seal` compares the policies in a first profile with those that the second party's bindings name, and never loads an address that only the profile names: that would let the profile choose a server to connect to. If two versions differ, `policy.Evaluator.Outline` evaluates both with the same values, and `checkPolicy` in `compare.go` compares the targets. What is secret, behind a pointer or open stays an expression there, so nothing is read before the comparison and its messages can be shown. The targets are compared once without and once with defaults: a default that is not final yet counts as open.
 
 ## Errors
 

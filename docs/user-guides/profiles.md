@@ -154,9 +154,41 @@ rap unseal: first.profile.yaml:24: bindings[1].parameters.password: required, bu
 - A value that was given is final. `seal` leaves out what the bindings give for it again and does not read the pointer. It warns if a plain value differs from the one in the profile. `unseal` refuses a file that gives a value twice.
 - So several parties can use one folder of bindings, and each adds what is still open. Bindings that are complete in the profile are left out too, and those that it does not have give a warning. If nothing is left to add, `seal` fails.
 - The second party can fill **every** variable that is still open, also one that has a default. Defaults are applied only when everything is unsealed. If the first party cares about such a value, it must give it in its binding or fix it in the policy.
-- If the second party has the policy too and its copy differs from the carried one, `seal` fails. This includes every policy that it extends. What cannot be loaded is not compared, and the carried copy is used: with `--offline`, for example, a policy that is not in the cache. `seal` warns of each such copy, as the hosts in it decide where the secret goes. It does not warn of a local policy that the second party does not have. Run `rap fetch` and seal again to compare.
+- The second party must have the policy that its binding names, with everything that it extends. `seal` [compares it](#two-versions-of-a-policy) with the carried copy.
 - With the binding of the second party every variable must have a value or a default, unless it says `resolve: partial` too. A third file then completes the second. Whoever makes it needs all files before it: `--profile first --profile second`.
 - Bindings that are complete in the first file cannot be changed, and no new ones can be added. The same goes for entries of `metadata` that are there already.
+
+### Two versions of a policy
+
+The recipient uses the policies that the first file carries, and they decide where every secret goes. So `seal --profile` compares them with those that the second party has. If a policy is missing, `seal` fails, also with `--offline`: run `rap fetch --bindings PATH` before. It never downloads from an address that only the profile names.
+
+If both say the same, `seal` says nothing. Comments and formatting do not count. If they differ, the hosts decide, with their ports and with all values that both parties give:
+
+| Hosts | `seal` |
+| --- | --- |
+| The same | Gives a warning and writes the profile. |
+| Others | Fails and names the hosts of both. |
+| Still open in one version | Fails, unless the other has the same expression and the same default. |
+
+It also fails if the versions are based on different core policies, if the copy has a weaker `sslmode` for PostgreSQL, or if the copy does not treat as secret what your version does.
+
+Here the second party has a newer version of the policy, with another host:
+
+```console
+$ sed -i.bak 's/db.example.com/db.example.net/' policies/crm-database.yaml
+$ rap seal --profile first.profile.yaml --bindings second.yaml -R agent.pub --output third.profile.yaml
+rap seal: second.yaml:5: policy: the versions of ./policies/crm-database.yaml differ in where the secrets go: to db.example.com:5432 in the copy in first.profile.yaml, to db.example.net:5432 in yours
+$ mv policies/crm-database.yaml.bak policies/crm-database.yaml
+```
+
+With the same host and another database, it is a warning:
+
+```console
+$ sed -i.bak 's/database: crm/database: crm2/' policies/crm-database.yaml
+$ rap seal --profile first.profile.yaml --bindings second.yaml -R agent.pub --output third.profile.yaml
+rap seal: warning: second.yaml:5: policy: your version of ./policies/crm-database.yaml and the copy in first.profile.yaml differ; both send the secrets to db.example.com:5432, and the recipient uses the copy
+$ mv policies/crm-database.yaml.bak policies/crm-database.yaml
+```
 
 ## Metadata
 
@@ -182,6 +214,10 @@ What is not:
 
 - **Who made the profile.** There are no signatures yet. Anyone who knows a public key can seal a new profile for it, with other hosts and other secrets. Get profiles over a channel you trust, or compare the SHA-256 of the file over a second one.
 - **The list of recipients.** The checksum leaves it out, so it can be changed without notice. The second party seals for the recipients that the first file names. Somebody who has put in their own key could then read the secrets of the second party. Give `-r` or `-R` with a key you got from the recipient, as above: `seal` fails if the first file names others. Without them, compare the recipients in the warning yourself.
+- **Where your secret goes, if you are the second party.** The comparison above covers the policies, not everything:
+  - A host that the policy leaves open is up to whoever gives it. `seal` does not show the one that the first party gave. Look for it in the first file, or use a policy that fixes the host.
+  - A variable that is still open, also one with a default, can be filled by anyone who adds another file after yours. If it is part of a host, your secret goes to the host they choose. Give such a variable in your binding.
+  - With the same hosts, a copy can still have other paths, methods or places for the secret, or `require: false`. That is only the warning.
 - **Names of fields.** The checksum covers values, not their names or the borders between two neighbouring values. `rap` refuses unknown fields and missing parameters, which finds most changes, but not all. A renamed entry in `metadata` is not found:
 
 ```console

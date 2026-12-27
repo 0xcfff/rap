@@ -210,6 +210,19 @@ func shown(name string) string {
 // finish puts the values and the binding's ID into the parameters of the core
 // policy and checks them. Some can still be open.
 func (l *level) finish(values map[string]*value, id *value) (map[string]*value, error) {
+	params, err := l.put(values, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.core.check(params); err != nil {
+		return nil, err
+	}
+	l.core.complete(params)
+	return params, nil
+}
+
+// put is finish without the checks and the defaults inside the parameters.
+func (l *level) put(values map[string]*value, id *value) (map[string]*value, error) {
 	if err := l.checkSize(values); err != nil {
 		return nil, id.wrap(err)
 	}
@@ -223,9 +236,5 @@ func (l *level) finish(values map[string]*value, id *value) (map[string]*value, 
 			return nil
 		})
 	}
-	if err := l.core.check(params); err != nil {
-		return nil, err
-	}
-	l.core.complete(params)
 	return params, nil
 }
