@@ -64,6 +64,7 @@ var corePolicies = []*corePolicy{
 		{name: "rules", typ: document.List, check: checkRules, complete: completeRules},
 		placeholderVar,
 	}},
+	postgresPolicy,
 	{name: RenderSecrets, anyName: true},
 }
 
