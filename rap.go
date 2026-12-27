@@ -2,7 +2,20 @@
 // say how a system is accessed, with bindings, which say where the secrets
 // are, and renders the result through templates.
 //
-// The rap command is a thin layer over this package.
+// New returns an Engine. Its method Resolve reads bindings and returns them
+// with their values, Render fills a template with them, and Seal writes them to
+// an encrypted profile for another party. Unseal opens a profile, and
+// ResolveProfile returns its bindings for Render. Describe, Resolve with
+// SkipSecrets and CheckProfiles check and show without reading a secret.
+//
+// Problems in files are of type *Error, several of them joined. No error or
+// warning contains a secret that was read; the error output of a resolver
+// command is shown as it is. The values in a ResolvedBinding and what Render
+// and Unseal return do contain secrets.
+//
+// The rap command is a thin layer over this package. The guides for policies,
+// bindings, templates and profiles are in the folder docs/user-guides of the
+// repository.
 package rap
 
 import (
@@ -24,16 +37,33 @@ import (
 )
 
 type (
-	// Error is a problem in a file, with file, line, field and reason. Use
-	// errors.As to get it; several can be joined.
+	// Error is a problem in a file, with the fields File, Line (0 if unknown),
+	// Field (such as "bindings[1].parameters.token", empty for the whole file)
+	// and Reason. Use errors.As to get it; several can be joined.
 	Error = diag.Error
-	// Description says what a policy needs and what it fixes.
+	// Description says what a policy needs and what it fixes. Its fields are
+	// Chain, the references from the policy to its core policy; Open, a list of
+	// Variable; Fixed, a list of Parameter; and Unused, a warning for each
+	// variable that the policy declares and does not use.
 	Description = policy.Description
-	// Variable is an open variable of a policy.
+	// Variable is an open variable of a policy, with the fields Name, Type
+	// ("string", "number", "boolean", "list" or "object"), Secret, Required and
+	// Default.
 	Variable = policy.Variable
-	// Parameter is a parameter of a core policy with its value.
+	// Parameter is a parameter of a core policy, with the fields Name, Value and
+	// Secret. Value is a string, bool, int, float64, []any or map[string]any.
+	// Printing a Parameter with package fmt shows a secret as "<secret>";
+	// printing its Value shows the secret.
+	//
+	// StandIn is set if Value was not read but made up or left out. Expression
+	// is set for a secret whose Value is only the expression in the policies.
 	Parameter = policy.Parameter
-	// ResolvedBinding is a binding resolved to its core policy.
+	// ResolvedBinding is a binding resolved to its core policy. Its fields are
+	// ID; ResolvedFrom, the reference in the binding; Policy, the name of the
+	// core policy; Parameters, a list of Parameter with every value, defaults
+	// included; Metadata; and Source, the file it comes from. For a partial
+	// binding Open lists the variables without a value, and Pending the
+	// parameters that depend on them.
 	ResolvedBinding = policy.ResolvedBinding
 )
 

@@ -12,7 +12,8 @@ import (
 	"github.com/0xcfff/rap/internal/source"
 )
 
-// Fetched is a version of a repository in the cache, with its commit.
+// Fetched is a version of a repository in the cache, with the fields Repository,
+// Version, the tag or commit ID that was asked for, and Commit.
 type Fetched = git.Version
 
 // Fetch downloads the policies and templates that are named, and the policies
