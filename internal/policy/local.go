@@ -21,7 +21,7 @@ func (LocalLoader) Load(ctx context.Context, ref string, from Address) (*Loaded,
 	isLocal := strings.HasPrefix(ref, "./") || strings.HasPrefix(ref, "../")
 	switch {
 	case from.Repository != "", !isLocal && (strings.Contains(ref, "@") || strings.Contains(ref, "//")):
-		return nil, errors.New("policies from Git repositories are not supported yet")
+		return nil, errors.New("not a local file: policies from Git repositories need another loader")
 	case !isLocal:
 		return nil, errors.New("not a known reference: a local file starts with ./ or ../, and everything remote needs a version")
 	}
