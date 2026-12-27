@@ -104,44 +104,20 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	r := &ResolvedBinding{
 		Source: b.Source, ID: b.ID, ResolvedFrom: b.Policy, Policy: l.core.name, Metadata: b.Metadata,
 	}
-	at := origin{b.Source, "parameters"}
+	values, err := l.bind(b, p)
 	if l.core.anyName {
-		params, err := anyNames(at, b.Parameters, p)
 		if err == nil {
-			err = readPointers(ctx, b, p, params, func(string) Variable { return Variable{Type: document.String, Secret: true} })
+			err = readPointers(ctx, b, p, values, func(string) Variable { return Variable{Type: document.String, Secret: true} })
 		}
 		if err != nil {
 			return nil, err
 		}
-		r.Parameters = parameters(params, nil)
+		r.Parameters = parameters(values, nil)
 		return r, nil
 	}
 
-	values := map[string]*value{}
-	var errs []error
-	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
-		open := l.vars[name]
-		if open == nil {
-			errs = append(errs, at.nameErrorf(name, "%s", l.missing(name)))
-			continue
-		}
-		at := at.key(name)
-		v, err := bound(at, b.Parameters[name], p)
-		switch {
-		case err != nil:
-		case v.pointer && (open.Type == document.List || open.Type == document.Object):
-			err = at.errorf("must be %s: a pointer cannot give one", withArticle(open.Type))
-		case v.pointer:
-		case open.Secret:
-			err = at.errorf("is secret: use a pointer such as env://NAME, not the value itself")
-		default:
-			err = v.checkType(open.Type, nil)
-		}
-		if err != nil {
-			errs = append(errs, err)
-		}
-		values[name] = v
-	}
+	at := origin{b.Source, "parameters"}
+	errs := []error{err}
 	for _, name := range slices.Sorted(maps.Keys(l.vars)) {
 		if _, ok := b.Parameters[name]; ok {
 			continue
@@ -155,29 +131,17 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 			errs = append(errs, at.key(name).errorf("required, but has no value"))
 		}
 	}
-	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
 	}
 	if err := readPointers(ctx, b, p, values, func(name string) Variable { return l.vars[name].Variable }); err != nil {
 		return nil, err
 	}
 
-	// The ID comes last: defaults can contain it.
-	params := l.fill(values)
-	id := &value{origin: origin{b.Source, "id"}, scalar: b.ID}
-	for name, v := range params {
-		params[name] = v.substitute(func(n string) *value {
-			if n == idName {
-				return id
-			}
-			return nil
-		})
-	}
-	if err := l.core.check(params); err != nil {
+	params, err := l.finish(values, &value{origin: origin{b.Source, "id"}, scalar: b.ID})
+	if err != nil {
 		return nil, err
 	}
-	maps.DeleteFunc(params, func(_ string, v *value) bool { return v.hasReferences() })
-	l.core.complete(params)
 	r.Parameters = parameters(params, l.vars)
 	return r, nil
 }

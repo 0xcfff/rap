@@ -213,6 +213,9 @@ func (l *level) extend(p *document.Policy) (*level, error) {
 			set[name] = &marked
 		}
 	}
+	if err := l.checkSize(set); err != nil {
+		return nil, params.wrap(err)
+	}
 	next.params = l.fill(set)
 	return next, nil
 }
