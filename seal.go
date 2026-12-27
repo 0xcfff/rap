@@ -66,12 +66,17 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 			return nil, err
 		}
 		s.out.Completes = c[len(c)-1].hash
+		// The checksum does not cover the recipients of the first profile, and
+		// only one of them could check it. Someone may have put in others.
+		var first []string
+		for _, r := range c[0].profile.Sealed.Recipients {
+			first = append(first, r.Key)
+		}
 		if len(recipients) == 0 {
-			for _, r := range c[0].profile.Sealed.Recipients {
-				recipients = append(recipients, r.Key)
-			}
-			// The checksum does not cover them, and only a recipient could check it.
-			e.warn(fmt.Sprintf("sealing for the recipients that %s names; make sure that they are the right ones: %s", c[0].name, strings.Join(recipients, ", ")))
+			recipients = first
+			e.warn(fmt.Sprintf("sealing for the recipients that %s names; make sure that they are the right ones, or give the recipient yourself: %s", c[0].name, strings.Join(first, ", ")))
+		} else if !sameSet(recipients, first) {
+			e.warn(fmt.Sprintf("%s is sealed for others: %s; only the recipients given are used", c[0].name, strings.Join(first, ", ")))
 		}
 		err = s.complete(ctx, c, bindings)
 	}
@@ -96,6 +101,11 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 		return nil, err
 	}
 	return sopsfile.Encrypt(plain, recipients)
+}
+
+// sameSet compares two lists without order and repetition.
+func sameSet(a, b []string) bool {
+	return slices.Equal(slices.Compact(slices.Sorted(slices.Values(a))), slices.Compact(slices.Sorted(slices.Values(b))))
 }
 
 // sealing collects the content of a new profile.

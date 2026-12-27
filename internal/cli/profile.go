@@ -111,7 +111,7 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 	in.addTo(fs)
 	addProfilesTo(fs, &profiles, "partial profile `file` to complete; if it completes another one, give that too")
 	for _, name := range []string{"r", "recipient"} {
-		fs.Var(&recipients, name, "public age `key` to seal for; can be repeated (default with --profile: those of the first profile)")
+		fs.Var(&recipients, name, "public age `key` to seal for; can be repeated (default with --profile: those that the first profile names, which nothing proves; give -r if you know the key)")
 	}
 	for _, name := range []string{"R", "recipients-file"} {
 		fs.Var(&recipFiles, name, "`file` with public age keys, one on each line; can be repeated")

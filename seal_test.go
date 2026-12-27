@@ -659,6 +659,29 @@ bindings:
 		expectProblem(err, "b.yaml", "policy", "says something else")
 	})
 
+	// The checksum does not cover the recipients: whoever passes the first
+	// profile on can put in others.
+	It("are sealed only for the recipients given, with a warning if the first profile names others", func() {
+		setUp(nil)
+		var warnings []string
+		e, err := rap.New(rap.Options{
+			Warn:      func(m string) { warnings = append(warnings, m) },
+			LookupEnv: func(name string) (string, bool) { v, ok := envB[name]; return v, ok },
+		})
+		Expect(err).NotTo(HaveOccurred())
+		e.UseLoader(repo)
+		o := completing(a)
+		o.Recipients = []string{public}
+		seal(e, o, "b.yaml")
+		Expect(warnings).To(BeEmpty())
+
+		stranger := key("stranger.txt")
+		o.Completes[0] = edit(a, public, stranger)
+		b := string(seal(e, o, "b.yaml").Data)
+		Expect(b).To(And(ContainSubstring(public), Not(ContainSubstring(stranger))))
+		Expect(warnings).To(ConsistOf(And(ContainSubstring("a.yaml.profile is sealed for others"), ContainSubstring(stranger))))
+	})
+
 	It("give a warning if the policy cannot be compared, and name the recipients", func() {
 		setUp(nil)
 		var warnings []string
