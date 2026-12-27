@@ -1,0 +1,31 @@
+# Linters that find mistakes; none that only asks for another style.
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bidichk
+    - errorlint
+    - misspell
+    - nolintlint
+    - unconvert
+  settings:
+    errcheck:
+      exclude-functions:
+        - io.WriteString(fmt.State)
+    errorlint:
+      # internal/diag and internal/document assert the type of errors they have
+      # just made themselves.
+      asserts: false
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    staticcheck:
+      checks: [all, "-ST*", "-QF*"] # without style and quick fixes
+  exclusions:
+    presets:
+      - std-error-handling # unchecked Close, Flush, os.Remove and printing
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
