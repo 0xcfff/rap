@@ -35,6 +35,8 @@ go run ./cmd/rap version
 
 Run all checks before every commit.
 
+Tests use Ginkgo v2 with Gomega. Each package has one `suite_test.go`; write specs with `Describe`, `It` and `DescribeTable`, not new `Test...` functions.
+
 ## Specs
 
 - The product, its specs and the plan live in the `agentic-streams` repository, under `agentic-streams:product/`. Resource access policies are the feature `h3zx` there. Do not copy specs here.
