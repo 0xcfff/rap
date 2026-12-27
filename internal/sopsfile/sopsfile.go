@@ -18,8 +18,6 @@ import (
 	"time"
 
 	"filippo.io/age"
-	"github.com/getsops/sops/v3"
-	"github.com/getsops/sops/v3/aes"
 	sopsage "github.com/getsops/sops/v3/age"
 	"go.yaml.in/yaml/v3"
 
@@ -74,21 +72,18 @@ func Encrypt(plain []byte, recipients []string) ([]byte, error) {
 		ages = append(ages, map[string]string{"recipient": r, "enc": k.EncryptedKey})
 	}
 
-	branch, err := toBranch(root)
+	mac, err := walk(root, func(text, place string) (string, string, error) {
+		sealed, err := encrypt(text, key, place)
+		return text, sealed, err
+	})
 	if err != nil {
 		return nil, err
-	}
-	cipher := aes.NewCipher()
-	mac, err := tree(branch).Encrypt(key, cipher)
-	if err != nil {
-		return nil, errors.New("SOPS cannot encrypt the values") // the cause can quote one
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	mac, err = cipher.Encrypt(mac, key, now) // the time is authenticated with it
+	mac, err = encrypt(mac, key, now) // the time is authenticated with it
 	if err != nil {
 		return nil, err
 	}
-	apply(root, branch, 0)
 
 	var name, meta yaml.Node
 	name.SetString(document.SopsField)
@@ -115,35 +110,27 @@ func Decrypt(data []byte, m *document.Sealed, keys PrivateKeys) ([]byte, error) 
 			break
 		}
 	}
-	branch, err := toBranch(root)
-	if err != nil {
-		return nil, err
-	}
 	key, err := keys.dataKey(m.Recipients)
 	if err != nil {
 		return nil, err
 	}
 
-	// The same steps as in package decrypt of SOPS.
 	changed := errors.New("the file was changed after it was sealed: the SOPS checksum or a secret does not match")
-	cipher := aes.NewCipher()
-	mac, err := tree(branch).Decrypt(key, cipher)
+	mac, err := walk(root, func(sealed, place string) (string, string, error) {
+		text, err := decrypt(sealed, key, place)
+		return text, text, err
+	})
+	if errors.Is(err, errAlias) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, changed
 	}
-	want, err := cipher.Decrypt(m.MAC, key, m.LastModified.Format(time.RFC3339))
+	want, err := decrypt(m.MAC, key, m.LastModified.Format(time.RFC3339))
 	if err != nil || want != mac {
 		return nil, changed
 	}
-	if !apply(root, branch, yaml.DoubleQuotedStyle) {
-		return nil, changed // the type of a secret, which the checksum leaves out
-	}
 	return document.WriteYAML(doc)
-}
-
-// tree never takes its settings from a file.
-func tree(b sops.TreeBranch) sops.Tree {
-	return sops.Tree{Branches: sops.TreeBranches{b}, Metadata: sops.Metadata{EncryptedRegex: document.EncryptedRegex}}
 }
 
 func load(data []byte) (doc, root *yaml.Node, err error) {
@@ -152,78 +139,6 @@ func load(data []byte) (doc, root *yaml.Node, err error) {
 		return nil, nil, errors.New("not a YAML map")
 	}
 	return doc, doc.Content[0], nil
-}
-
-// toBranch converts a map as SOPS does when it reads a file, so that both
-// compute the same checksum. Comments are not part of that.
-func toBranch(n *yaml.Node) (sops.TreeBranch, error) {
-	branch := sops.TreeBranch{}
-	for i := 0; i < len(n.Content); i += 2 {
-		v, err := toValue(n.Content[i+1])
-		if err != nil {
-			return nil, err
-		}
-		branch = append(branch, sops.TreeItem{Key: n.Content[i].Value, Value: v})
-	}
-	return branch, nil
-}
-
-func toValue(n *yaml.Node) (any, error) {
-	switch n.Kind {
-	case yaml.MappingNode:
-		return toBranch(n)
-	case yaml.SequenceNode:
-		list := []any{}
-		for _, item := range n.Content {
-			v, err := toValue(item)
-			if err != nil {
-				return nil, err
-			}
-			list = append(list, v)
-		}
-		return list, nil
-	case yaml.ScalarNode:
-		var v any
-		if err := n.Decode(&v); err != nil {
-			return nil, errors.New("has a value that does not match its YAML tag")
-		}
-		return v, nil
-	}
-	return nil, errors.New("YAML aliases are not possible in a sealed file")
-}
-
-// apply writes the secrets of the branch, which SOPS has changed in place, back
-// to the map it was made from. It reports whether all of them are text.
-func apply(n *yaml.Node, branch sops.TreeBranch, style yaml.Style) bool {
-	ok := true
-	for i, item := range branch {
-		ok = applyValue(n.Content[2*i+1], item.Value, item.Key == document.SecretField, style) && ok
-	}
-	return ok
-}
-
-func applyValue(n *yaml.Node, v any, secret bool, style yaml.Style) bool {
-	switch v := v.(type) {
-	case sops.TreeBranch:
-		return !secret && apply(n, v, style)
-	case []any:
-		ok := !secret
-		for i, item := range v {
-			ok = applyValue(n.Content[i], item, false, style) && ok
-		}
-		return ok
-	}
-	if !secret {
-		return true
-	}
-	text, ok := v.(string)
-	if ok {
-		n.Kind, n.Tag, n.Style, n.Value = yaml.ScalarNode, "!!str", style, text
-		if text == "" {
-			n.Style = yaml.DoubleQuotedStyle
-		}
-	}
-	return ok
 }
 
 // PrivateKeys opens a file. The zero value looks in the usual SOPS places, such
