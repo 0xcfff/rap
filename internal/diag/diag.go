@@ -3,19 +3,9 @@
 package diag
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 )
-
-// ErrNotImplemented marks parts of the skeleton that are still missing.
-var ErrNotImplemented = errors.New("not implemented")
-
-// NotImplemented returns an error that names the missing part and matches
-// ErrNotImplemented.
-func NotImplemented(part string) error {
-	return fmt.Errorf("%s: %w", part, ErrNotImplemented)
-}
 
 // Error is a problem in a file. Reason never contains a secret or a value that
 // might be one: name the field, not what is in it.

@@ -1,0 +1,166 @@
+package cli_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
+
+// threeLevels has every case of the spec: fixed, sealed with a default, passed
+// on, new variable, changed default.
+var threeLevels = map[string]string{
+	"middle.yaml": policyHead + `extends: core.http.bearer
+vars:
+  tenant: {}
+  methods: { default: [GET] }
+parameters:
+  token: '{{ var "token" }}'
+  hosts: ['{{ .tenant }}.example.com']
+  header: X-Key
+  methods: '{{ .methods }}'
+`,
+	"leaf.yaml": policyHead + `extends: ./middle.yaml
+vars:
+  team: { type: number }
+parameters:
+  token: '{{ .apiKey }}'
+  tenant: team-{{ .team }}
+  methods: '{{ var "methods" }}'
+`,
+}
+
+func with(base map[string]string, name, text string) map[string]string {
+	files := map[string]string{name: text}
+	for n, t := range base {
+		files[n] = t
+	}
+	return files
+}
+
+var _ = Describe("validate", func() {
+	It("checks everything of one agent, from several folders", func() {
+		write(map[string]string{
+			"policies/telegram.yaml": telegramPolicy,
+			"base/telegram.yaml":     telegramBinding,
+			"agent1/extra.yaml":      bindingHead + "id: extra\npolicy: core.render.secrets\nparameters: { key: env://NOT_SET_ANYWHERE }\n",
+		})
+		Expect(succeed("validate", "--bindings", "base/", "--bindings", "agent1/")).To(Equal("valid: 2 bindings\n"))
+	})
+
+	It("checks policies given as arguments, mixed with flags", func() {
+		write(map[string]string{
+			"policies/telegram.yaml": telegramPolicy,
+			"base/telegram.yaml":     telegramBinding,
+		})
+		Expect(succeed("validate", "./policies/telegram.yaml", "--bindings", "base", "core.http.basic")).
+			To(Equal("valid: 1 binding, 2 policies\n"))
+		Expect(succeed("validate", "--", "./policies/telegram.yaml")).To(Equal("valid: 1 policy\n"))
+	})
+
+	It("takes what follows -- as arguments", func() {
+		code, _, stderr := run("validate", "--", "--bindings")
+		Expect(code).To(Equal(1))
+		Expect(stderr).To(ContainSubstring("--bindings"))
+	})
+
+	It("accepts a partial binding", func() {
+		write(map[string]string{"b.yaml": bindingHead + "id: api\npolicy: core.http.bearer\nresolve: partial\n"})
+		Expect(succeed("validate", "--bindings", "b.yaml")).To(Equal("valid: 1 binding\n"))
+	})
+
+	It("reports the problems of all inputs at once", func() {
+		write(map[string]string{
+			"p.yaml": policyHead + "extends: core.http.nothing\n",
+			"b.yaml": bindingHead + "id: api\npolicy: core.http.bearer\nparameters: { hosts: [a.example.com] }\n",
+		})
+		code, stdout, stderr := run("validate", "./p.yaml", "--bindings", "b.yaml")
+		Expect(code).To(Equal(1))
+		Expect(stdout).To(BeEmpty())
+		Expect(stderr).To(And(ContainSubstring("p.yaml:3: extends: "), ContainSubstring("b.yaml:5: parameters.token: ")))
+	})
+
+	It("warns about a folder without bindings", func() {
+		write(map[string]string{"agent1/notes.txt": ""})
+		code, stdout, stderr := run("validate", "--bindings", "agent1/")
+		Expect(code).To(Equal(0))
+		Expect(stdout).To(Equal("valid: 0 bindings\n"))
+		Expect(stderr).To(HavePrefix("rap validate: warning: agent1/: "))
+	})
+
+	It("accepts a binding of three levels", func() {
+		write(with(threeLevels, "b.yaml", bindingHead+"id: crm\npolicy: ./leaf.yaml\nparameters: { apiKey: env://K, team: 7 }\n"))
+		succeed("validate", "--bindings", "b.yaml")
+	})
+
+	DescribeTable("names file, field and reason of an error in a binding", func(text, place, reason string) {
+		files := with(threeLevels, "b.yaml", text)
+		files["telegram.yaml"] = telegramPolicy
+		write(files)
+		code, stdout, stderr := run("validate", "--bindings", "b.yaml")
+		Expect(code).To(Equal(1))
+		Expect(stdout).To(BeEmpty())
+		Expect(stderr).To(And(ContainSubstring("b.yaml:"), ContainSubstring(place+": "), ContainSubstring(reason)))
+	},
+		Entry("unknown field", bindingHead+"id: a\npolicy: ./telegram.yaml\nsecret: s3cret\n", "secret", "unknown field"),
+		Entry("no id", bindingHead+"policy: ./telegram.yaml\n", "id", "required"),
+		Entry("wrong id", bindingHead+"id: Tele_gram\npolicy: ./telegram.yaml\n", "id", "lowercase letters"),
+		Entry("id used twice", bindingsHead+"  - { id: a, policy: core.render.secrets }\n  - { id: a, policy: core.render.secrets }\n",
+			"bindings[1].id", "already used"),
+		Entry("no policy", bindingHead+"id: a\n", "policy", "required"),
+		Entry("missing file", bindingHead+"id: a\npolicy: ./nothing.yaml\n", "policy", "does not exist"),
+		Entry("unknown core policy", bindingHead+"id: a\npolicy: core.http.magic\n", "policy", "unknown core policy"),
+		Entry("core policy with a version", bindingHead+"id: a\npolicy: core.http.bearer@v1.0.0\n", "policy", "no version"),
+		Entry("short name without a version", bindingHead+"id: a\npolicy: std.telegram.bot\n", "policy", "needs a version"),
+		Entry("wrong resolve", bindingHead+"id: a\npolicy: ./telegram.yaml\nresolve: none\n", "resolve", "full or partial"),
+		Entry("missing value", bindingHead+"id: a\npolicy: ./telegram.yaml\n", "parameters.token", "required"),
+		Entry("literal for a secret", bindingHead+"id: a\npolicy: ./telegram.yaml\nparameters: { token: s3cret }\n", "parameters.token", "use a pointer"),
+		Entry("unknown variable", bindingHead+"id: a\npolicy: ./telegram.yaml\nparameters: { token: env://T, x: s3cret }\n", "parameters.x", "unknown variable"),
+		Entry("fixed variable", bindingHead+"id: a\npolicy: ./telegram.yaml\nparameters: { token: env://T, rules: [s3cret] }\n", "parameters.rules", "is fixed by telegram.yaml"),
+		Entry("variable sealed with its default", bindingHead+"id: a\npolicy: ./leaf.yaml\nparameters: { apiKey: env://K, team: 1, prefix: s3cret }\n",
+			"parameters.prefix", "is sealed by middle.yaml"),
+		Entry("wrong type", bindingHead+"id: a\npolicy: ./leaf.yaml\nparameters: { apiKey: env://K, team: s3cret }\n", "parameters.team", "must be a number"),
+		Entry("* with other methods", bindingHead+"id: a\npolicy: ./leaf.yaml\nparameters: { apiKey: env://K, team: 1, methods: ['*', GET] }\n",
+			"parameters.methods", "cannot be mixed"),
+		Entry("name in two core.render.secrets bindings",
+			bindingsHead+"  - { id: a, policy: core.render.secrets, parameters: { key: s3cret } }\n  - { id: b, policy: core.render.secrets, parameters: { key: env://K } }\n",
+			"bindings[1].parameters.key", `binding "a" in b.yaml has the same name`),
+	)
+
+	DescribeTable("names file, field and reason of an error in a policy", func(text, place, reason string) {
+		write(with(threeLevels, "p.yaml", policyHead+text))
+		code, stdout, stderr := run("validate", "./p.yaml")
+		Expect(code).To(Equal(1))
+		Expect(stdout).To(BeEmpty())
+		Expect(stderr).To(And(ContainSubstring("p.yaml:"), ContainSubstring(place+": "), ContainSubstring(reason)))
+	},
+		Entry("unknown field", "extends: core.http.token\nname: crm\n", "name", "unknown field"),
+		Entry("no parent", "parameters: {}\n", "extends", "required"),
+		Entry("cycle", "extends: ./p.yaml\n", "extends", "cycle: p.yaml -> p.yaml"),
+		Entry("two documents", "extends: core.http.token\n---\n"+policyHead+"extends: core.http.token\n", "p.yaml:5", "more than one document"),
+		Entry("parent variable not filled", "extends: core.http.bearer\nparameters: { hosts: [a.example.com] }\n", "parameters.token", "required by the parent policy"),
+		Entry("value for a sealed variable", "extends: ./leaf.yaml\nparameters: { prefix: s3cret }\n", "parameters.prefix", "is sealed by middle.yaml"),
+		Entry("value for an unknown variable", "extends: ./leaf.yaml\nparameters: { nothing: s3cret }\n", "parameters.nothing", "unknown variable"),
+		Entry("secret value", "extends: core.http.bearer\nparameters: { token: s3cret, hosts: [a.example.com] }\n", "parameters.token", "is secret"),
+		Entry("list inside a text", "extends: core.http.bearer\nvars: { l: { type: list } }\nparameters: { token: '{{ .t }}', hosts: ['x{{ .l }}'] }\n",
+			"parameters.hosts[0]", "cannot be part of a text"),
+		Entry("function in an expression", "extends: core.http.bearer\nparameters: { token: '{{ env \"T\" }}', hosts: [a.example.com] }\n",
+			"parameters.token", "not a valid expression"),
+		Entry("core.render.secrets as the parent", "extends: core.render.secrets\n", "extends", "cannot be extended"),
+	)
+
+	DescribeTable("names file, field and reason of an error in the settings file", func(text, place, reason string) {
+		write(map[string]string{"conf/rap.yaml": configHead + text})
+		code, _, stderr := run("validate", "core.http.bearer", "--config", "conf/rap.yaml")
+		Expect(code).To(Equal(1))
+		Expect(stderr).To(And(ContainSubstring("conf/rap.yaml:"), ContainSubstring(place+": "), ContainSubstring(reason)))
+	},
+		Entry("std", "sources: { std: github.com/acme/infra//x }\n", "sources.std", "cannot be redefined"),
+		Entry("core", "sources: { core: github.com/acme/infra//x }\n", "sources.core", "cannot be redefined"),
+		Entry("unknown field", "secrets: s3cret\n", "secrets", "unknown field"),
+	)
+
+	It("fails if the given settings file does not exist", func() {
+		code, _, stderr := run("validate", "core.http.bearer", "--config", "nothing.yaml")
+		Expect(code).To(Equal(1))
+		Expect(stderr).To(ContainSubstring("nothing.yaml"))
+	})
+})
