@@ -24,6 +24,7 @@ func runWith(ctx context.Context, terminal bool, args ...string) (code int, stdo
 	var out, errs bytes.Buffer
 	code = cli.Run(ctx, cli.Invocation{
 		Args: args, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errs, StdoutIsTerminal: terminal,
+		IsTerminal: func(*os.File) bool { return false },
 	})
 	Expect(errs.String()).NotTo(ContainSubstring("s3cret"), "a secret in a message")
 	return code, out.String(), errs.String()

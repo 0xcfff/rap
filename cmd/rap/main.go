@@ -21,8 +21,11 @@ func main() {
 		Stdin:            os.Stdin,
 		Stdout:           os.Stdout,
 		Stderr:           os.Stderr,
-		StdoutIsTerminal: term.IsTerminal(int(os.Stdout.Fd())),
+		StdoutIsTerminal: isTerminal(os.Stdout),
+		IsTerminal:       isTerminal,
 	})
 	stop()
 	os.Exit(code)
 }
+
+func isTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }

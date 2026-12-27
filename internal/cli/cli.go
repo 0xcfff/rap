@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 )
 
 // Exit codes.
@@ -25,6 +26,8 @@ type Invocation struct {
 	Stderr io.Writer
 	// StdoutIsTerminal makes render refuse to print secrets.
 	StdoutIsTerminal bool
+	// IsTerminal says whether an open file is a terminal, for --output.
+	IsTerminal func(*os.File) bool
 }
 
 // command runs with the arguments after its name. Wrong usage is reported with

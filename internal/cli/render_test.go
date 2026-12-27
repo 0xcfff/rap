@@ -1,12 +1,18 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"os"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+
+	"github.com/0xcfff/rap/internal/cli"
 )
 
 const secretsTemplate = "{{ range .bindings }}{{ .id }}={{ .secrets.token }}\n{{ end }}"
@@ -141,12 +147,158 @@ var _ = Describe("render", func() {
 			Expect(info.Mode() & os.ModeDevice).NotTo(BeZero())
 		})
 
+		It("creates the target of a symbolic link that does not exist yet", func() {
+			telegram()
+			Expect(os.Mkdir("real", 0o755)).To(Succeed())
+			Expect(os.Symlink("real", "folder")).To(Succeed())
+			Expect(os.Symlink("../target", "real/out")).To(Succeed())
+			succeed("render", "--bindings", "agent1", "--template", "secrets.tmpl", "--output", "folder/out")
+			Expect(read("target")).To(Equal("telegram=s3cret-value\n"))
+			Expect(mode("target")).To(Equal(os.FileMode(0o600)))
+			Expect(os.Readlink("real/out")).To(Equal("../target"))
+		})
+
+		It("refuses a folder before it reads a secret", func() {
+			telegram()
+			GinkgoT().Setenv("TELEGRAM_BOT_TOKEN", "") // reading it would be another error
+			code, _, stderr := run("render", "--bindings", "agent1", "--template", "secrets.tmpl", "--output", "agent1")
+			Expect(code).To(Equal(1))
+			Expect(stderr).To(ContainSubstring("cannot write agent1: it is a folder"))
+		})
+
 		It("names a file that it cannot write", func() {
 			telegram()
 			code, _, stderr := run("render", "--bindings", "agent1", "--template", "secrets.tmpl", "--output", "no/such/out")
 			Expect(code).To(Equal(1))
 			Expect(stderr).To(ContainSubstring("cannot write no/such/out: "))
 		})
+	})
+
+	// The process's own streams and devices, as in "--output /dev/stdout".
+	Context("with --output for something that is open already", func() {
+		// renderTo runs the command with stdout as its standard output. tty is
+		// the one path that is a terminal.
+		renderTo := func(stdout *os.File, tty string, args ...string) (int, string) {
+			GinkgoHelper()
+			var errs bytes.Buffer
+			code := cli.Run(context.Background(), cli.Invocation{
+				Args:   append([]string{"render", "--bindings", "agent1", "--template", "secrets.tmpl"}, args...),
+				Stdin:  strings.NewReader(""),
+				Stdout: stdout,
+				Stderr: &errs,
+				IsTerminal: func(f *os.File) bool {
+					opened, err := f.Stat()
+					Expect(err).NotTo(HaveOccurred())
+					info, err := os.Stat(tty)
+					return err == nil && os.SameFile(opened, info)
+				},
+			})
+			Expect(errs.String()).NotTo(ContainSubstring("s3cret"))
+			return code, errs.String()
+		}
+		create := func(name string, flags int) *os.File {
+			GinkgoHelper()
+			f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|flags, 0o644)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(f.Close)
+			return f
+		}
+		// descriptor is the path of an open file, as /dev/stdout is.
+		descriptor := func(f *os.File) string {
+			path := fmt.Sprintf("/proc/self/fd/%d", f.Fd())
+			if _, err := os.Stat(path); err != nil {
+				Skip("needs /proc")
+			}
+			return path
+		}
+
+		It("refuses a terminal before it reads a secret, also through a link", func() {
+			telegram()
+			GinkgoT().Setenv("TELEGRAM_BOT_TOKEN", "") // reading it would be another error
+			Expect(os.Symlink(os.DevNull, "link")).To(Succeed())
+			for _, output := range []string{os.DevNull, "link"} {
+				code, stderr := renderTo(create("stdout", 0), os.DevNull, "--output", output)
+				Expect(code).To(Equal(2))
+				Expect(stderr).To(ContainSubstring("terminal"))
+			}
+		})
+
+		It("writes made-up secrets to a terminal", func() {
+			telegram()
+			code, stderr := renderTo(create("stdout", 0), os.DevNull, "--output", os.DevNull, "--fake-secrets")
+			Expect(stderr).To(BeEmpty())
+			Expect(code).To(Equal(0))
+		})
+
+		It("continues standard output that goes to a file", func() {
+			telegram()
+			stdout := create("log", os.O_APPEND)
+			Expect(stdout.WriteString("before\n")).To(Equal(7))
+			before, err := stdout.Stat()
+			Expect(err).NotTo(HaveOccurred())
+			code, stderr := renderTo(stdout, "", "--output", descriptor(stdout))
+			Expect(stderr).To(BeEmpty())
+			Expect(code).To(Equal(0))
+			Expect(stdout.WriteString("after\n")).To(Equal(6))
+			Expect(read("log")).To(Equal("before\ntelegram=s3cret-value\nafter\n"))
+			after, err := os.Stat("log")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(os.SameFile(before, after)).To(BeTrue(), "the file was replaced")
+		})
+
+		It("refuses to replace a file that another descriptor has open", func() {
+			telegram()
+			other := create("other", 0)
+			Expect(other.WriteString("before\n")).To(Equal(7))
+			code, stderr := renderTo(create("stdout", 0), "", "--output", descriptor(other))
+			Expect(code).To(Equal(1))
+			Expect(stderr).To(ContainSubstring("is a file that is open already; give its own path"))
+			Expect(read("other")).To(Equal("before\n"))
+		})
+
+		It("writes to a pipe", func() {
+			telegram()
+			r, w, err := os.Pipe()
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(r.Close)
+			code, stderr := renderTo(create("stdout", 0), "", "--output", descriptor(w))
+			Expect(w.Close()).To(Succeed())
+			Expect(stderr).To(BeEmpty())
+			Expect(code).To(Equal(0))
+			Expect(io.ReadAll(r)).To(BeEquivalentTo("telegram=s3cret-value\n"))
+		})
+	})
+
+	DescribeTable("reports a file that it cannot read", func(want string, args ...string) {
+		telegram()
+		Expect(os.WriteFile("b.yaml", []byte(bindingHead+"id: extra\npolicy: core.render.secrets\n"), 0o644)).To(Succeed())
+		code, stdout, stderr := run(append([]string{"render", "--bindings", "b.yaml"}, args...)...)
+		Expect(code).To(Equal(1))
+		Expect(stdout).To(BeEmpty())
+		Expect(stderr).To(HavePrefix("rap render: " + want))
+	},
+		Entry("template", "no.tmpl: no such file", "--template", "no.tmpl"),
+		Entry("folder as template", "agent1: is a directory", "--template", "agent1"),
+		Entry("values", "no.yaml: no such file", "--template", "agent.env.tmpl", "--values", "no.yaml"),
+		Entry("settings", "no.yaml: no such file", "--template", "agent.env.tmpl", "--config", "no.yaml"),
+	)
+
+	It("fails for a secret with a wrong name in the template", func() {
+		telegram()
+		Expect(os.WriteFile("typo.tmpl", []byte("{{ range .bindings }}{{ .secrets.tokn | quote }}{{ end }}"), 0o644)).To(Succeed())
+		code, stdout, stderr := run("render", "--bindings", "agent1", "--template", "typo.tmpl")
+		Expect(code).To(Equal(1))
+		Expect(stdout).To(BeEmpty())
+		Expect(stderr).To(Equal("rap render: typo.tmpl:1: .secrets.tokn has no value\n"))
+	})
+
+	It("gives templates every field of a rule", func() {
+		write(map[string]string{
+			"b.yaml": bindingHead + "id: api\npolicy: core.http.token\nparameters: { token: env://T, rules: [{ host: a.example.com }] }\n",
+			"t.tmpl": "{{ range .bindings }}{{ range .parameters.rules }}{{ if .require }}required{{ end }} {{ .methods | toJson }} {{ .paths | toJson }} {{ .in | toJson }}{{ end }}{{ end }}",
+		})
+		Expect(succeed("render", "--bindings", "b.yaml", "--template", "t.tmpl", "--fake-secrets")).
+			To(Equal(`required ["*"] ["/*"] [{"header":"Authorization","prefix":"Bearer "}]`))
 	})
 
 	It("checks a value from a pointer once it is real", func() {
