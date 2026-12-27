@@ -164,6 +164,7 @@ func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) err
 		checked  []*ResolvedBinding // for warnings, which show no value that was read
 	)
 	for _, b := range bindings {
+		s.engine.warnOfSchemes(b)
 		r, err := s.engine.evaluator.Evaluate(ctx, b, s.pointers())
 		if err != nil {
 			errs = append(errs, err)
@@ -378,6 +379,7 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 			continue
 		}
 		b = s.stillOpen(m, b)
+		s.engine.warnOfSchemes(b)
 		adds := len(b.Parameters)+len(b.Metadata) > 0
 		if adds {
 			if err := s.checkPolicy(ctx, c, m, b); err != nil {

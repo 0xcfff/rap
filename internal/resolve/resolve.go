@@ -66,6 +66,34 @@ var scheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
 // whether there is a resolver for it or not.
 func LooksLikePointer(value string) bool { return scheme.MatchString(value) }
 
+// connectionSchemes are those of URLs and connection strings that can be a
+// secret themselves. One with a suffix, such as postgresql+psycopg or
+// mongodb+srv, counts as the part before the plus sign.
+var connectionSchemes = map[string]bool{
+	"http": true, "https": true, "ws": true, "wss": true, "ftp": true, "ftps": true, "sftp": true, "ssh": true, "git": true,
+	"tcp": true, "udp": true, "tls": true, "ssl": true, "unix": true, "socks5": true, "socks5h": true,
+	"postgres": true, "postgresql": true, "mysql": true, "mariadb": true, "sqlserver": true, "mssql": true, "oracle": true,
+	"sqlite": true, "cockroachdb": true, "clickhouse": true, "cassandra": true, "snowflake": true,
+	"mongodb": true, "redis": true, "rediss": true, "valkey": true, "valkeys": true, "memcached": true, "neo4j": true, "bolt": true,
+	"amqp": true, "amqps": true, "kafka": true, "nats": true, "mqtt": true, "mqtts": true, "pulsar": true,
+	"smtp": true, "smtps": true, "imap": true, "imaps": true, "pop3": true, "ldap": true, "ldaps": true,
+	"s3": true, "gs": true, "otpauth": true,
+}
+
+// UnknownScheme returns the scheme of a value that looks like a pointer without
+// a resolver. A connection string looks the same: for one with a well-known
+// scheme, and for every other value, it returns "".
+func (r *Registry) UnknownScheme(value string) string {
+	if r.IsPointer(value) || !LooksLikePointer(value) {
+		return ""
+	}
+	scheme, _, _ := strings.Cut(value, "://")
+	if name, _, _ := strings.Cut(scheme, "+"); connectionSchemes[name] {
+		return ""
+	}
+	return scheme
+}
+
 func (r *Registry) parse(value string) (target, bool) {
 	scheme, rest, ok := strings.Cut(value, "://")
 	if !ok {

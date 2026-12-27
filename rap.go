@@ -208,7 +208,8 @@ func (e *Engine) Describe(ctx context.Context, ref string, set map[string]any) (
 // Resolve reads the bindings in files and folders and resolves them to their
 // core policies. It reports the problems of all bindings, joined. Values that
 // are not read are not checked: only ReadSecrets finds what is wrong with them.
-// A folder or list without bindings is no error: Options.Warn is called for it.
+// Options.Warn is called for what is no error: a folder or list without bindings,
+// and a secret for templates that looks like a pointer without a resolver.
 func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*ResolvedBinding, error) {
 	bindings, err := document.LoadBindings(paths, e.warn)
 	if err != nil {
@@ -219,6 +220,7 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 		errs   []error
 	)
 	for _, b := range bindings {
+		e.warnOfSchemes(b)
 		r, err := e.evaluator.Evaluate(ctx, b, e.pointers(s))
 		if err != nil {
 			errs = append(errs, err)
@@ -234,6 +236,32 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 		return nil, err
 	}
 	return result, nil
+}
+
+// warnOfSchemes warns of secrets for templates that may be mistyped pointers. For
+// every other secret, text that is not a pointer is an error.
+func (e *Engine) warnOfSchemes(b document.Binding) {
+	if b.Policy != RenderSecrets {
+		return
+	}
+	var walk func(field string, v any)
+	walk = func(field string, v any) {
+		switch v := v.(type) {
+		case string:
+			if scheme := e.registry.UnknownScheme(v); scheme != "" {
+				e.warn(b.Source.Errorf(field, "looks like a pointer, but no resolver for %s:// is in the settings, looked for in %s; the text itself is used as the secret", scheme, e.places).Error())
+			}
+		case []any:
+			for i, item := range v {
+				walk(fmt.Sprintf("%s[%d]", field, i), item)
+			}
+		case map[string]any:
+			for _, name := range slices.Sorted(maps.Keys(v)) {
+				walk(diag.Join(field, name), v[name])
+			}
+		}
+	}
+	walk("parameters", b.Parameters)
 }
 
 // Warnings returns what is no error in any single binding, but makes the result

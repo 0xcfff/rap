@@ -23,15 +23,18 @@ var _ = Describe("Settings", func() {
 	// have defined x, as the folder of the script, relative to root.
 	answered := func(o rap.Options) string {
 		GinkgoHelper()
-		o.Warn = func(message string) { Fail("a warning: " + message) }
+		var warnings []string
+		o.Warn = func(message string) { warnings = append(warnings, message) }
 		e, err := rap.New(o)
 		Expect(err).NotTo(HaveOccurred())
 		got, err := resolve(e, rap.ReadSecrets, "b.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		value := values(got[0])["key"].(string)
 		if value == "x://a" {
+			Expect(warnings).To(ConsistOf(ContainSubstring("no resolver for x:// is in the settings")))
 			return "nobody"
 		}
+		Expect(warnings).To(BeEmpty())
 		Expect(e.InputFiles()).To(ContainElement(HaveSuffix(filepath.Base(value) + "/config.yaml")))
 		dir, err := filepath.EvalSymlinks(value)
 		Expect(err).NotTo(HaveOccurred())

@@ -57,8 +57,9 @@ What is valid but likely wrong is a warning; the exit code stays 0:
 - two bindings that can match [the same request](bindings.md#two-bindings-for-one-request)
 - a binding to `core.render.secrets` without parameters
 - a folder or a list [without bindings](bindings.md#several-bindings)
+- a secret in `core.render.secrets` that looks like [a pointer without a resolver](bindings.md#pointers-and-plain-values)
 
-`seal` gives the same warnings, with `--profile` for the bindings of both. `render` and `show` give only the last one.
+`seal` gives the same warnings, with `--profile` for the bindings of both. `render` and `show` give only the last two.
 
 For what it cannot see, read about [pointers](bindings.md#pointers-and-plain-values) and [profiles](profiles.md#check-a-profile).
 

@@ -84,6 +84,26 @@ A value that starts with the scheme of a known resolver, such as `env://`, is a 
 - For a number or boolean variable the text behind the pointer is converted.
 - Each pointer is read once in a run, even if several bindings use it.
 
+In `core.render.secrets` a mistyped scheme makes a plain value of a pointer, and that value becomes the secret. `rap` warns if the scheme has no resolver:
+
+```yaml
+# signing.yaml
+apiVersion: rap/v1
+kind: PolicyBinding
+id: signing
+policy: core.render.secrets
+parameters:
+  signingKey: evn://SIGNING_KEY
+```
+
+```console
+$ rap validate --bindings signing.yaml
+rap validate: warning: signing.yaml:7: parameters.signingKey: looks like a pointer, but no resolver for evn:// is in the settings, looked for in ...; the text itself is used as the secret
+valid: 1 binding
+```
+
+There is no warning for well-known schemes of URLs and connection strings, such as `https://` and `postgres://`: those can be the secret itself.
+
 `validate`, `show`, `fetch` and `--fake-secrets` read no pointer. Only `render` and `seal` find out that a variable is not set or that its value does not fit.
 
 ## Built-in resolvers

@@ -109,3 +109,7 @@ The second party must have the policy; two versions are compared by the hosts th
 ## [2026-12-27] change | user-guides/profiles.md, commands.md, library.md, engineering/architecture/packages.md
 
 `seal --force` and `SealOptions.OnReadableSecret` for a secret that is also in a readable field.
+
+## [2026-12-27] change | user-guides/bindings.md, commands.md, library.md, engineering/architecture/packages.md
+
+A warning for a secret in `core.render.secrets` that looks like a pointer without a resolver.

@@ -39,6 +39,26 @@ func expectError(err error, secret string, parts ...string) {
 }
 
 var _ = Describe("Registry", func() {
+	DescribeTable("names the scheme of what may be a mistyped pointer",
+		func(value, want string) {
+			r := resolve.New(map[string]document.ExternalResolver{"kpx": {Command: "resolve-kpx"}}, nil)
+			Expect(r.UnknownScheme(value)).To(Equal(want))
+		},
+		EntryDescription("%q: %q"),
+		Entry(nil, "evn://TOKEN", "evn"),
+		Entry(nil, "sops://secrets.yaml", "sops"),
+		Entry(nil, "my+store://x", "my+store"),
+		Entry(nil, "env://TOKEN", ""),
+		Entry(nil, "kpx://x", ""),
+		Entry(nil, "https://example.com", ""),
+		Entry(nil, "postgres://user:pw@host/db", ""),
+		Entry(nil, "postgresql+psycopg://user:pw@host/db", ""),
+		Entry(nil, "mongodb+srv://user:pw@host/db", ""),
+		Entry(nil, "ssh://git@example.com", ""),
+		Entry(nil, "see evn://TOKEN", ""),
+		Entry(nil, "made-up", ""),
+	)
+
 	DescribeTable("recognizes a pointer by its scheme",
 		func(value string, want bool) {
 			r := resolve.New(map[string]document.ExternalResolver{"kpx": {Command: "resolve-kpx"}}, nil)

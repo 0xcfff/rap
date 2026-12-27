@@ -153,6 +153,48 @@ var _ = Describe("a warning about bindings", func() {
 			MatchRegexp(`^sealed.yaml:\d+: bindings\[1\]: binding "y" and binding "x" at sealed.yaml:\d+ can match the same request: a.example.com, any method, any path$`)))
 	})
 
+	Context("whose secrets for templates look like pointers without a resolver", func() {
+		reason := func(scheme string) string {
+			return "looks like a pointer, but no resolver for " + scheme + ":// is in the settings, looked for in "
+		}
+		used := "; the text itself is used as the secret"
+		BeforeEach(func() {
+			write(map[string]string{
+				".rap/config.yaml": configHead + "resolvers: { known: { command: ./known.sh } }\n",
+				".rap/known.sh":    "#!/bin/sh\necho made-up\n",
+				"b.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\nparameters:\n" +
+					"  typo: evn://s3cret\n" +
+					"  list: [plain, { inner: 'vautl://s3cret' }]\n" +
+					"  right: known://x\n" +
+					"  database: postgres://user:s3cret@db.example.com/crm\n" +
+					"  driver: postgresql+psycopg://user:s3cret@db.example.com/crm\n" +
+					"  url: https://user:s3cret@example.com\n" +
+					"  text: see evn://s3cret\n",
+				"t.tmpl": "{{ .values.typo }}",
+			})
+			Expect(os.Chmod(".rap/known.sh", 0o700)).To(Succeed())
+		})
+		expected := And(HaveLen(2),
+			ContainElement(And(HavePrefix("b.yaml:6: parameters.typo: "+reason("evn")), HaveSuffix(used), Not(ContainSubstring("s3cret")))),
+			ContainElement(And(HavePrefix("b.yaml:7: parameters.list[1].inner: "+reason("vautl")), HaveSuffix(used), Not(ContainSubstring("s3cret")))))
+
+		It("names field and scheme in validate, render and seal, and uses the text", func() {
+			Expect(warnings("validate", "--bindings", "b.yaml")).To(expected)
+			Expect(warnings("render", "--bindings", "b.yaml", "--template", "t.tmpl", "--output", "out")).To(expected)
+			Expect(read("out")).To(Equal("evn://s3cret"))
+			Expect(warnings("render", "--bindings", "b.yaml", "--template", "t.tmpl", "--fake-secrets")).To(expected)
+			Expect(warnings("seal", "--bindings", "b.yaml", "-r", makeKey("key.txt"), "--output", "sealed")).To(expected)
+		})
+
+		It("names those that complete a profile, but not those that are left out", func() {
+			Expect(os.WriteFile("a.yaml", []byte(bindingHead+"id: extra\npolicy: core.render.secrets\nresolve: partial\nparameters: { typo: x }\n"), 0o600)).To(Succeed())
+			recipient := makeKey("key.txt")
+			succeed("seal", "--bindings", "a.yaml", "-r", recipient, "--output", "a.profile")
+			Expect(warnings("seal", "--profile", "a.profile", "-r", recipient, "--bindings", "b.yaml", "--output", "b.profile")).To(
+				ConsistOf(HavePrefix("b.yaml:7: parameters.list[1].inner: " + reason("vautl"))))
+		})
+	})
+
 	It("tells of a binding to core.render.secrets that names no secret", func() {
 		write(map[string]string{
 			"b.yaml":    bindingHead + "id: extra\npolicy: core.render.secrets\n",
