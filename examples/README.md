@@ -1,6 +1,6 @@
 # Examples
 
-Three policies on top of the core policies, bindings that connect them to their tokens, and a template. Everything works offline, and all tokens are made up. These are not the `std` policies.
+Policies on top of the core policies, bindings that connect them to their secrets, and templates. Everything works offline, and all secrets are made up. These are not the `std` policies.
 
 | File | Holds |
 | --- | --- |
@@ -9,7 +9,9 @@ Three policies on top of the core policies, bindings that connect them to their 
 | `policies/github-pat.yaml` | One token for two hosts: bearer for the API, basic authentication for Git |
 | `bindings.yaml` | Where each token is |
 | `rap.yaml`, `resolve-example.sh` | An external resolver for pointers that start with `example://` |
-| `proxy.yaml.tmpl` | The template |
+| `proxy.yaml.tmpl` | The template for a proxy |
+| `policies/crm-database.yaml`, `database.yaml` | A PostgreSQL database and its binding |
+| `database.env.tmpl` | The template for connection strings |
 
 Run the commands in this folder.
 
@@ -42,4 +44,19 @@ Render for real. Two tokens come from the environment, the third from the script
 export TELEGRAM_BOT_TOKEN=made-up-telegram-token
 export OPENROUTER_API_KEY=made-up-openrouter-key
 rap render --bindings bindings.yaml --template proxy.yaml.tmpl --output proxy.yaml
+```
+
+A PostgreSQL binding has no placeholder, as no proxy replaces its password: the program gets the connection string itself. The template encodes special characters in it:
+
+```sh
+export CRM_DATABASE_PASSWORD='made-up+100%/p@ss:word?#&'
+rap show ./policies/crm-database.yaml
+rap render --bindings database.yaml --template database.env.tmpl --output database.env
+```
+
+Both kinds of bindings can be used together. Each template takes those it is made for:
+
+```sh
+rap render --bindings bindings.yaml --bindings database.yaml --template proxy.yaml.tmpl --fake-secrets
+rap render --bindings bindings.yaml --bindings database.yaml --template database.env.tmpl --fake-secrets
 ```

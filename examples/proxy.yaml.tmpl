@@ -1,6 +1,7 @@
-# What a proxy needs to replace each placeholder with its secret.
+# What a proxy needs to replace each placeholder with its secret. Bindings
+# without a placeholder, such as those for databases, are skipped.
 credentials:
-{{- range .bindings }}
+{{- range .bindings }}{{ if .placeholder }}
   - id: {{ .id }}
     policy: {{ .policy }}
     clientVariable: {{ .metadata.envName | default (envName .id) }}
@@ -8,4 +9,4 @@ credentials:
     secret: {{ .secrets.token | quote }}
     parameters:
       {{- omit .parameters "placeholder" | toYaml | nindent 6 }}
-{{- end }}
+{{- end }}{{ end }}

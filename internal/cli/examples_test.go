@@ -23,7 +23,7 @@ var _ = Describe("examples", func() {
 			line = strings.TrimSpace(line)
 			if assignment, ok := strings.CutPrefix(line, "export "); ok {
 				name, value, _ := strings.Cut(assignment, "=")
-				GinkgoT().Setenv(name, value)
+				GinkgoT().Setenv(name, strings.Trim(value, "'"))
 			}
 			if command, ok := strings.CutPrefix(line, "rap "); ok {
 				By(line)
@@ -39,6 +39,9 @@ var _ = Describe("examples", func() {
 			ContainSubstring(`secret: "made-up-openrouter-key"`),
 			ContainSubstring(`secret: "made-up-github-token"`),
 		))
+		Expect(mode("database.env")).To(Equal(os.FileMode(0o600)))
+		Expect(read("database.env")).To(Equal(
+			"DATABASE_URL=postgres://crm-agent:made-up%2B100%25%2Fp%40ss%3Aword%3F%23%26@db.example.com:5432/crm?sslmode=verify-full\n"))
 	})
 
 	DescribeTable("have policies that ask only for a token", func(name, core, fixed string) {
@@ -61,6 +64,35 @@ var _ = Describe("examples", func() {
                github.com, secret in the password of basic authentication for user x-access-token
 `),
 	)
+
+	It("have a policy for a database that leaves open who connects", func() {
+		Expect(succeed("show", "./policies/crm-database.yaml")).To(Equal(`./policies/crm-database.yaml  ->  core.db.postgres
+
+Fill in:
+  password  string, secret, required
+  username  string, required
+
+Fixed:
+  database  crm
+  host      db.example.com
+  port      5432
+  sslmode   verify-full
+`))
+	})
+
+	It("have templates that take only the bindings they are made for", func() {
+		render := func(template string, bindings ...string) string {
+			GinkgoHelper()
+			args := []string{"render", "--fake-secrets", "--template", template}
+			for _, b := range bindings {
+				args = append(args, "--bindings", b)
+			}
+			return succeed(args...)
+		}
+		Expect(render("proxy.yaml.tmpl", "bindings.yaml", "database.yaml")).To(Equal(render("proxy.yaml.tmpl", "bindings.yaml")))
+		Expect(render("database.env.tmpl", "bindings.yaml", "database.yaml")).To(Equal(
+			"DATABASE_URL=postgres://crm-agent:fake-crm-database-password@db.example.com:5432/crm?sslmode=verify-full\n"))
+	})
 
 	It("render with made-up secrets", func() {
 		Expect(succeed("render", "--bindings", "bindings.yaml", "--template", "proxy.yaml.tmpl", "--fake-secrets")).To(MatchYAML(`

@@ -77,7 +77,7 @@ parameters:
       in: [{ path: true }]
 `
 	telegramBinding = bindingHead + "id: telegram\npolicy: ../policies/telegram.yaml\nparameters:\n  token: env://TELEGRAM_BOT_TOKEN\n"
-	envTemplate     = "{{ range .bindings }}{{ .metadata.envName | default (envName .id) }}={{ .placeholder }}\n{{ end }}"
+	envTemplate     = "{{ range .bindings }}{{ if .placeholder }}{{ .metadata.envName | default (envName .id) }}={{ .placeholder }}\n{{ end }}{{ end }}"
 )
 
 var _ = Describe("Run", func() {
