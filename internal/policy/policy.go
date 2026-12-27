@@ -123,14 +123,3 @@ type Evaluator struct {
 func NewEvaluator(l Loader) *Evaluator {
 	return &Evaluator{loader: l}
 }
-
-// Describe reports what the policy ref needs. ref is relative to the current
-// folder. set fills variables as a binding would, but may set secrets.
-func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any) (*Description, error) {
-	return nil, diag.NotImplemented("describing policies")
-}
-
-// Evaluate resolves a binding. It checks everything, including the values.
-func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers) (*ResolvedBinding, error) {
-	return nil, diag.NotImplemented("evaluating policies")
-}

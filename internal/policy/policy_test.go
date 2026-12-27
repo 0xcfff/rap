@@ -1,16 +1,24 @@
-package policy
+package policy_test
 
 import (
 	"fmt"
-	"strings"
-	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"github.com/0xcfff/rap/internal/policy"
 )
 
-func TestParameterHidesSecret(t *testing.T) {
-	b := &ResolvedBinding{Parameters: []Parameter{{Name: "token", Value: "s3cret", Secret: true}}}
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
-		if got := fmt.Sprintf(verb, b.Parameters); strings.Contains(got, "s3cret") || !strings.Contains(got, "<secret>") {
-			t.Errorf("%s prints %q", verb, got)
-		}
-	}
-}
+var _ = DescribeTable("a secret parameter is never printed", func(verb string) {
+	b := &policy.ResolvedBinding{Parameters: []policy.Parameter{{Name: "token", Value: "s3cret", Secret: true}}}
+	got := fmt.Sprintf(verb, b.Parameters)
+	Expect(got).NotTo(ContainSubstring("s3cret"))
+	Expect(got).To(ContainSubstring("<secret>"))
+},
+	Entry(nil, "%v"),
+	Entry(nil, "%+v"),
+	Entry(nil, "%#v"),
+	Entry(nil, "%s"),
+	Entry(nil, "%q"),
+	Entry(nil, "%x"),
+)

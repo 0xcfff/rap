@@ -1,0 +1,6 @@
+apiVersion: rap/v1
+kind: ResourceAccessPolicy
+extends: ./shared/base.yaml
+parameters:
+  token: '{{ var "token" }}'
+  tenant: crm

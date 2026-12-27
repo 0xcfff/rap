@@ -1,0 +1,3 @@
+apiVersion: rap/v1
+kind: ResourceAccessPolicy
+extends: ./cycle-a.yaml
