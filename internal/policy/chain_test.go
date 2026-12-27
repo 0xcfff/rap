@@ -29,7 +29,7 @@ func threeLevels() fakeLoader {
 				"hosts":   list{"{{ .tenant }}.example.com"},
 				"methods": "{{ .methods }}",
 				"header":  "X-Key", // fixed
-				// prefix, require and placeholder are sealed.
+				// prefix and require are sealed.
 			},
 		},
 		"p.yaml": {
@@ -61,9 +61,8 @@ var _ = Describe("policy chains", func() {
 		Expect(r.Policy).To(Equal("core.http.token"), "policy")
 		Expect(r.ResolvedFrom).To(Equal("./p.yaml"), "resolved from")
 		Expect(values(r.Parameters)).To(Equal(object{
-			"token":       secretValue,
-			"placeholder": "0000000000:rap-telegram-placeholder",
-			"rules":       list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
+			"token": secretValue,
+			"rules": list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
 		}), "values")
 		Expect(secrets(r.Parameters)).To(Equal("token"), "secrets")
 
@@ -72,8 +71,7 @@ var _ = Describe("policy chains", func() {
 		Expect(d.Chain).To(Equal([]string{"./p.yaml", "core.http.token"}), "chain")
 		Expect(d.Open).To(Equal([]policy.Variable{{Name: "token", Type: document.String, Secret: true, Required: true}}), "open")
 		Expect(values(d.Fixed)).To(Equal(object{
-			"placeholder": "0000000000:rap-{{ .id }}-placeholder",
-			"rules":       list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
+			"rules": list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
 		}), "fixed")
 	})
 
@@ -87,24 +85,22 @@ var _ = Describe("policy chains", func() {
 			{Name: "team", Type: document.Number, Required: true},
 		}), "open")
 		Expect(values(d.Fixed)).To(Equal(object{
-			"header":      "X-Key",
-			"hosts":       list{"team-{{ .team }}.example.com"},
-			"paths":       list{"/*"},
-			"placeholder": "rap-{{ .id }}-placeholder",
-			"prefix":      "Bearer ",
-			"require":     true,
+			"header":  "X-Key",
+			"hosts":   list{"team-{{ .team }}.example.com"},
+			"paths":   list{"/*"},
+			"prefix":  "Bearer ",
+			"require": true,
 		}), "fixed")
 
 		r := mustEvaluate(threeLevels(), binding("./p.yaml", object{"apiKey": "env://K", "team": 7}))
 		Expect(values(r.Parameters)).To(Equal(object{
-			"token":       secretValue,
-			"header":      "X-Key",
-			"hosts":       list{"team-7.example.com"},
-			"methods":     list{"GET"},
-			"paths":       list{"/*"},
-			"placeholder": "rap-crm-placeholder",
-			"prefix":      "Bearer ",
-			"require":     true,
+			"token":   secretValue,
+			"header":  "X-Key",
+			"hosts":   list{"team-7.example.com"},
+			"methods": list{"GET"},
+			"paths":   list{"/*"},
+			"prefix":  "Bearer ",
+			"require": true,
 		}), "values")
 		Expect(secrets(r.Parameters)).To(Equal("token"), "secrets")
 
@@ -230,7 +226,7 @@ var _ = Describe("policy chains", func() {
 		Expect(values(r.Parameters)).To(Equal(object{
 			"token": secretValue, "require": false, "paths": list{"/a"}, "methods": list{"*"},
 			"hosts": list{"b.example.com", "h1.5.example.com"}, "header": "Authorization",
-			"prefix": "1.5 false ", "placeholder": "rap-crm-placeholder",
+			"prefix": "1.5 false ",
 		}), "values")
 
 		// A whole value inside a list or object keeps its type too.
@@ -415,7 +411,7 @@ var _ = Describe("policy chains", func() {
 
 	It("read pointers, convert them and keep the cause of a failure", func() {
 		l := fakeLoader{"p.yaml": bearer(map[string]document.Var{"n": {Type: document.Number}, "f": {Type: document.Boolean}},
-			object{"header": "X-{{ .n }}", "require": "{{ .f }}", "prefix": `{{ var "prefix" }}`, "placeholder": "env://NEVER"})}
+			object{"header": "X-{{ .n }}", "require": "{{ .f }}", "prefix": `{{ var "prefix" }}`})}
 		params := object{"token": "env://T", "n": "env://N", "f": "env://F", "prefix": "https://x"}
 		p := &fakePointers{values: map[string]any{"env://N": "42", "env://F": "false"}}
 		r, err := policy.NewEvaluator(l).Evaluate(context.Background(), binding("./p.yaml", params), p)
@@ -424,7 +420,6 @@ var _ = Describe("policy chains", func() {
 		Expect(v["header"]).To(Equal("X-42"), "number")
 		Expect(v["require"]).To(Equal(false), "boolean")
 		Expect(v["prefix"]).To(Equal("https://x"), "literal")
-		Expect(v["placeholder"]).To(Equal("env://NEVER"), "text in a policy")
 		Expect(p.asked).To(Equal([]policy.Pointer{
 			{Text: "env://F", File: "b.yaml", Binding: "crm", Name: "f", Type: document.Boolean},
 			{Text: "env://N", File: "b.yaml", Binding: "crm", Name: "n", Type: document.Number},
@@ -450,6 +445,25 @@ var _ = Describe("policy chains", func() {
 			expectError(err, "b.yaml", "parameters.token", "env://T: is not set")
 			Expect(err).To(MatchError(cause))
 		}
+	})
+
+	It("do not take text in a policy for a pointer", func() {
+		l := fakeLoader{"p.yaml": bearer(nil, object{"prefix": "env://NEVER"})}
+		p := &fakePointers{}
+		r, err := policy.NewEvaluator(l).Evaluate(context.Background(), binding("./p.yaml", object{"token": "env://T"}), p)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(values(r.Parameters)).To(HaveKeyWithValue("prefix", "env://NEVER"))
+		Expect(p.asked).To(HaveLen(1), "only the token")
+	})
+
+	It("put the ID of the binding into values and defaults", func() {
+		l := fakeLoader{"p.yaml": bearer(vars("key", defaultVar("X-{{ .id }}")), object{"header": "{{ .key }}", "prefix": "{{ .id }}: "})}
+		d, err := describe(l, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(d.Open).To(ContainElement(policy.Variable{Name: "key", Type: document.String, Default: "X-{{ .id }}"}))
+		Expect(values(d.Fixed)).To(HaveKeyWithValue("prefix", "{{ .id }}: "))
+		r := mustEvaluate(l, binding("./p.yaml", object{"token": "env://T"}))
+		Expect(values(r.Parameters)).To(And(HaveKeyWithValue("header", "X-crm"), HaveKeyWithValue("prefix", "crm: ")))
 	})
 
 	It("leave missing values of a partial binding open", func() {
@@ -492,7 +506,6 @@ var _ = Describe("policy chains", func() {
 			{Name: "hosts", Type: document.List, Required: true},
 			{Name: "methods", Type: document.List, Default: list{"*"}},
 			{Name: "paths", Type: document.List, Default: list{"/*"}},
-			{Name: "placeholder", Type: document.String, Default: "rap-{{ .id }}-placeholder"},
 			{Name: "prefix", Type: document.String, Default: "Bearer "},
 			{Name: "require", Type: document.Boolean, Default: true},
 			{Name: "token", Type: document.String, Secret: true, Required: true},

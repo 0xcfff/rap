@@ -26,7 +26,7 @@ type coreVariable struct {
 	name   string
 	typ    document.Type
 	secret bool
-	def    any // nil if required; {{ .id }} can be used
+	def    any // nil if required
 	// check looks at a value of the right type that is known.
 	check func(*value) error
 	// complete adds the defaults inside a value that was checked.
@@ -39,11 +39,11 @@ const (
 )
 
 var (
-	methodsVar     = coreVariable{name: "methods", typ: document.List, def: []any{"*"}, check: checkMethods}
-	pathsVar       = coreVariable{name: "paths", typ: document.List, def: []any{"/*"}, check: checkPaths}
-	requireVar     = coreVariable{name: "require", typ: document.Boolean, def: true}
-	hostsVar       = coreVariable{name: "hosts", typ: document.List, check: checkHosts}
-	placeholderVar = coreVariable{name: "placeholder", typ: document.String, def: "rap-{{ .id }}-placeholder", check: checkLabel}
+	methodsVar = coreVariable{name: "methods", typ: document.List, def: []any{"*"}, check: checkMethods}
+	pathsVar   = coreVariable{name: "paths", typ: document.List, def: []any{"/*"}, check: checkPaths}
+	// A request without the client's stand-in for the secret must be refused.
+	requireVar = coreVariable{name: "require", typ: document.Boolean, def: true}
+	hostsVar   = coreVariable{name: "hosts", typ: document.List, check: checkHosts}
 )
 
 var corePolicies = []*corePolicy{
@@ -52,17 +52,16 @@ var corePolicies = []*corePolicy{
 		hostsVar,
 		{name: "header", typ: document.String, def: defaultHeader, check: checkHeader},
 		{name: "prefix", typ: document.String, def: defaultPrefix, check: checkOneLine},
-		methodsVar, pathsVar, requireVar, placeholderVar,
+		methodsVar, pathsVar, requireVar,
 	}},
 	{name: "core.http.basic", vars: []coreVariable{
 		{name: "username", typ: document.String, check: checkUsername},
 		{name: "password", typ: document.String, secret: true},
-		hostsVar, methodsVar, pathsVar, requireVar, placeholderVar,
+		hostsVar, methodsVar, pathsVar, requireVar,
 	}},
 	{name: "core.http.token", vars: []coreVariable{
 		{name: "token", typ: document.String, secret: true},
 		{name: "rules", typ: document.List, check: checkRules, complete: completeRules},
-		placeholderVar,
 	}},
 	postgresPolicy,
 	{name: RenderSecrets, anyName: true},
@@ -88,10 +87,7 @@ func (c *corePolicy) level() *level {
 	for _, v := range c.vars {
 		open := &variable{Variable: Variable{Name: v.name, Type: v.typ, Secret: v.secret}}
 		if v.def != nil {
-			def, err := newValue(at.key(v.name), v.def, (&expressions{}).parse)
-			if err != nil {
-				panic(err) // a mistake in corePolicies
-			}
+			def, _ := newValue(at.key(v.name), v.def, nil) // fails only when it parses
 			def.builtin = true
 			open.fallback = def
 		}

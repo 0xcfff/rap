@@ -59,7 +59,7 @@ vars:
 parameters:
   key: '{{ var "key" }}'
   user: '{{ var "user" }}'
-  placeholder: 'rap-{{ .id }}-{{ .team }}-{{ .region }}'
+  paths: ['/{{ .id }}/{{ .team }}/{{ .region }}']
 `
 	basePolicy = policyHead + `extends: core.http.basic
 vars:
@@ -68,7 +68,7 @@ parameters:
   password: '{{ .key }}'
   username: '{{ .user }}'
   hosts: [crm.example.com]
-  placeholder: '{{ var "placeholder" }}'
+  paths: '{{ var "paths" }}'
 `
 )
 
@@ -138,11 +138,11 @@ var _ = Describe("Sealing", func() {
 	const everything = bindingsHead + `
   - id: api
     policy: core.http.bearer
-    parameters: { token: env://TOKEN, hosts: [api.example.com, "[::1]:80"], prefix: "", placeholder: 'x env://x {{ .id }} "''é' }
+    parameters: { token: env://TOKEN, hosts: [api.example.com, "[::1]:80"], header: X-Key, prefix: 'x env://x {{ .id }} "''é' }
     metadata: { envName: API, size: 1.0, big: 1.0e+6, n: 3, on: true, none: null, date: "2026-01-01", list: [a, {b: ""}] }
   - id: chat
     policy: core.http.token
-    parameters: { token: env://MULTILINE, rules: [{ host: chat.example.com, in: [{ header: X-Key }] }] }
+    parameters: { token: env://MULTILINE, rules: [{ host: chat.example.com, in: [{ header: X-Key, prefix: "" }] }] }
   - id: extra
     policy: core.render.secrets
     parameters:
@@ -162,7 +162,7 @@ var _ = Describe("Sealing", func() {
 		"MULTILINE": "-----s3cret-----\r\n  a: b \n\n# \u0085\u2028\x00\x7f é\n",
 	}
 	const template = `{{ toYaml .bindings }}{{ toYaml .values }}{{ range $k, $v := .values }}{{ $k }}={{ kindOf $v }} {{ printf "%v" $v }}
-{{ end }}{{ range .bindings }}{{ .placeholder }}{{ end }}`
+{{ end }}{{ range .bindings }}{{ .parameters }}{{ end }}`
 
 	everythingFor := func() map[string]string {
 		return map[string]string{"b.yaml": everything, "t.tmpl": template}
@@ -263,7 +263,7 @@ vars: { tenant: { secret: true } }
 parameters:
   token: '{{ var "token" }}'
   hosts: ['{{ .tenant }}.example.com']
-  placeholder: 'rap-{{ .tenant }}'
+  prefix: 'rap-{{ .tenant }}'
 `
 			files["c.yaml"] = bindingHead + "id: tenant\npolicy: ./policy.yaml\nparameters: { token: env://TOKEN, tenant: env://TENANT }\n"
 			files["d.yaml"] = bindingHead + "id: open\nresolve: partial\npolicy: ./policy.yaml\nparameters: { tenant: env://TENANT }\n"
@@ -279,14 +279,14 @@ parameters:
 
 		It("keeps a parameter secret for the recipient if a secret feeds it", func() {
 			write(map[string]string{
-				"policy.yaml": policyHead + "extends: core.http.bearer\nvars: { tenant: { secret: true } }\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [a.example.com]\n  placeholder: 'rap-{{ .tenant }}'\n",
+				"policy.yaml": policyHead + "extends: core.http.bearer\nvars: { tenant: { secret: true } }\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [a.example.com]\n  prefix: 'rap-{{ .tenant }}'\n",
 				"b.yaml":      bindingHead + "id: a\npolicy: ./policy.yaml\nparameters: { token: env://TOKEN, tenant: env://TENANT }\n",
 			})
 			open, err := unseal(seal(engine(map[string]string{"TOKEN": secretValue, "TENANT": "s3cret-tenant"}), to(key("key.txt")), "b.yaml"))
 			Expect(err).NotTo(HaveOccurred())
 			got, err := rap.ResolveProfile(context.Background(), rap.ProfileFile{Name: "p", Data: open}, rap.ReadSecrets)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(got[0].Parameters).To(ContainElement(rap.Parameter{Name: "placeholder", Value: "rap-s3cret-tenant", Secret: true}))
+			Expect(got[0].Parameters).To(ContainElement(rap.Parameter{Name: "prefix", Value: "rap-s3cret-tenant", Secret: true}))
 		})
 
 		DescribeTable("is refused if it repeats a secret", func(binding, field string, meta map[string]string) {
@@ -298,8 +298,8 @@ parameters:
 		},
 			Entry("in --meta", "parameters: { token: env://TOKEN, hosts: [a.example.com] }\n", "metadata", map[string]string{"note": "x " + secretValue}),
 			Entry("in the metadata of a binding", "parameters: { token: env://TOKEN, hosts: [a.example.com] }\nmetadata: { note: s3cret-value }\n", "bindings[0].metadata", nil),
-			Entry("in a parameter", "parameters: { token: env://TOKEN, hosts: [a.example.com], placeholder: env://TOKEN }\n", "bindings[0].parameters", nil),
-			Entry("in a partial binding", "resolve: partial\nparameters: { token: env://TOKEN, placeholder: env://TOKEN }\n", "bindings[0].parameters", nil),
+			Entry("in a parameter", "parameters: { token: env://TOKEN, hosts: [a.example.com], prefix: env://TOKEN }\n", "bindings[0].parameters", nil),
+			Entry("in a partial binding", "resolve: partial\nparameters: { token: env://TOKEN, prefix: env://TOKEN }\n", "bindings[0].parameters", nil),
 		)
 
 		It("shows that a secret is empty, with a warning", func() {
@@ -387,7 +387,7 @@ parameters:
 
 	It("never treats a value in a profile as a pointer or an expression", func() {
 		write(map[string]string{
-			"b.yaml":   bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://P, hosts: [a.example.com], placeholder: env://Q }\n",
+			"b.yaml":   bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://P, hosts: [a.example.com], prefix: env://Q }\n",
 			"rap.yaml": configHead + "resolvers: { x: { command: ./fail.sh } }\n",
 			"fail.sh":  "#!/bin/sh\ntouch called\n",
 		})
@@ -396,7 +396,7 @@ parameters:
 		Expect(err).NotTo(HaveOccurred())
 		got, err := rap.ResolveProfile(context.Background(), rap.ProfileFile{Name: "p", Data: open}, rap.ReadSecrets)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(values(got[0])).To(And(HaveKeyWithValue("token", "file://key.txt"), HaveKeyWithValue("placeholder", "x://{{ .id }}")))
+		Expect(values(got[0])).To(And(HaveKeyWithValue("token", "file://key.txt"), HaveKeyWithValue("prefix", "x://{{ .id }}")))
 		Expect("called").NotTo(BeAnExistingFile())
 	})
 
@@ -555,7 +555,7 @@ var _ = Describe("Partial profiles", func() {
 
 		Expect(os.Rename("away.txt", "key.txt")).To(Succeed())
 		want := And(HaveKeyWithValue("password", "s3cret-of-b"), HaveKeyWithValue("username", "bot"),
-			HaveKeyWithValue("placeholder", "rap-crm-sales-eu"))
+			HaveKeyWithValue("paths", []any{"/crm/sales/eu"}))
 		Expect(parameters(a, b)).To(want)
 		Expect(parameters(b, a)).To(want)
 	})
@@ -563,7 +563,7 @@ var _ = Describe("Partial profiles", func() {
 	It("take a variable with a default from the second party, and the default only at the end", func() {
 		setUp(map[string]string{"b.yaml": strings.Replace(bBinding, "team:", "region: us, team:", 1)})
 		b := seal(gitEngine(repo, envB), completing(a), "b.yaml")
-		Expect(parameters(a, b)).To(HaveKeyWithValue("placeholder", "rap-crm-sales-us"))
+		Expect(parameters(a, b)).To(HaveKeyWithValue("paths", []any{"/crm/sales/us"}))
 	})
 
 	It("are completed by a third party after the second", func() {
@@ -727,7 +727,7 @@ bindings:
 		write(nil)
 		var b strings.Builder
 		b.WriteString(profileHead + "bindings: [{ id: a, resolvedFrom: x, policy: ./p60.yaml, resolved: false }]\npolicies:\n")
-		b.WriteString("  - { address: ./p0.yaml, extends: core.http.bearer, parameters: { token: '{{ var \"token\" }}', hosts: [a.example.com], placeholder: '{{ .v0 }}' } }\n")
+		b.WriteString("  - { address: ./p0.yaml, extends: core.http.bearer, parameters: { token: '{{ var \"token\" }}', hosts: [a.example.com], prefix: '{{ .v0 }}' } }\n")
 		for i := range 60 {
 			fmt.Fprintf(&b, "  - { address: ./p%d.yaml, extends: ./p%d.yaml, parameters: { token: '{{ var \"token\" }}', v%d: '{{ .v%d }}{{ .v%d }}' } }\n", i+1, i, i, i+1, i+1)
 		}

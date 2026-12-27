@@ -37,7 +37,6 @@ var _ = Describe("the std policies of this repository", func() {
 		Expect(bindings[0].Policy).To(Equal("core.http.token"))
 		Expect(values(bindings[0])).To(And(
 			HaveKeyWithValue("token", "made-up-token"),
-			HaveKeyWithValue("placeholder", "0000000000:rap-telegram-placeholder"),
 			HaveKeyWithValue("rules", ConsistOf(HaveKeyWithValue("host", "api.telegram.org"))),
 		))
 		Expect(values(bindings[1])["rules"]).To(Equal(values(bindings[0])["rules"]))

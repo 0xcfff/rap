@@ -109,9 +109,9 @@ func ruleText(v any) string {
 	switch require := rule["require"]; require {
 	case true:
 	case false:
-		text += ", placeholder not required"
+		text += ", stand-in not required"
 	default:
-		text += ", placeholder required: " + inline(require)
+		text += ", stand-in required: " + inline(require)
 	}
 	return text
 }

@@ -4,7 +4,6 @@ kind: ResourceAccessPolicy
 extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
-  placeholder: "0000000000:rap-{{ .id }}-placeholder"
   rules:
     - host: api.telegram.org
       in: [{ path: true }]

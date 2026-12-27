@@ -39,7 +39,7 @@ var _ = Describe("render", func() {
 
 	It("writes the environment file of the spec, first with made-up secrets", func() {
 		telegram()
-		const want = "TELEGRAM=0000000000:rap-telegram-placeholder\n"
+		const want = "TELEGRAM=stand-in-for-telegram\n"
 		Expect(succeed("render", "--bindings", "agent1/", "--template", "./agent.env.tmpl", "--fake-secrets")).To(Equal(want))
 		Expect(succeed("render", "--bindings", "agent1/", "--template", "./agent.env.tmpl", "--output", "agent1.env")).To(BeEmpty())
 		Expect(read("agent1.env")).To(Equal(want))
@@ -343,18 +343,6 @@ var _ = Describe("render", func() {
 		Entry("expandenv", `{{ expandenv "$HOME" }}`, `"expandenv"`),
 		Entry("getHostByName", `{{ getHostByName "localhost" }}`, `"getHostByName"`),
 	)
-
-	It("fails if a placeholder is part of another one", func() {
-		write(map[string]string{
-			"b.yaml": bindingsHead +
-				"  - { id: a, policy: core.http.bearer, parameters: { token: env://T, hosts: [a.example.com], placeholder: xx } }\n" +
-				"  - { id: b, policy: core.http.bearer, parameters: { token: env://T, hosts: [a.example.com], placeholder: xxx } }\n",
-			"t.tmpl": "x",
-		})
-		code, _, stderr := run("render", "--bindings", "b.yaml", "--template", "t.tmpl", "--fake-secrets")
-		Expect(code).To(Equal(1))
-		Expect(stderr).To(ContainSubstring("bindings[1].parameters.placeholder: "))
-	})
 
 	It("refuses a partial binding", func() {
 		write(map[string]string{"b.yaml": bindingHead + "id: api\npolicy: core.http.bearer\nresolve: partial\n", "t.tmpl": "x"})

@@ -56,8 +56,7 @@ Fill in:
   token   string, secret, required
 
 Fixed:
-  placeholder  0000000000:rap-{{ .id }}-placeholder
-  rules        api.telegram.org, secret in the URL path
+  rules   api.telegram.org, secret in the URL path
 `))
 	})
 
@@ -72,7 +71,7 @@ Fixed:
 		Expect(succeed("validate", "--offline", "--bindings", "b.yaml", "std.github.pat@v1.0.0")).To(Equal("valid: 2 bindings, 1 policy\n"))
 		Expect(succeed("show", "--offline", "--bindings", "b.yaml")).To(ContainSubstring("crm: acme.crm@v1.2.0  ->  core.http.bearer"))
 		Expect(succeed("render", "--offline", "--bindings", "b.yaml", "--template", address, "--fake-secrets")).To(Equal(
-			"TELEGRAM=0000000000:rap-telegram-placeholder\nCRM=rap-crm-placeholder\n"))
+			"TELEGRAM=stand-in-for-telegram\nCRM=stand-in-for-crm\n"))
 		Expect("called").NotTo(BeAnExistingFile(), "a resolver was called")
 	})
 

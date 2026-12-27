@@ -76,9 +76,8 @@ var _ = Describe("LocalLoader", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(r.Policy).To(Equal("core.http.token"))
 		Expect(values(r.Parameters)).To(Equal(object{
-			"token":       secretValue,
-			"placeholder": "0000000000:rap-telegram-placeholder",
-			"rules":       list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
+			"token": secretValue,
+			"rules": list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
 		}))
 		Expect(secrets(r.Parameters)).To(Equal("token"))
 	})

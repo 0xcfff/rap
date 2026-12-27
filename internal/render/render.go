@@ -6,7 +6,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"text/template"
 
 	"github.com/0xcfff/rap/internal/diag"
@@ -19,8 +18,7 @@ import (
 // Bindings to core.render.secrets become part of .values, all others are
 // listed in .bindings, where .parameters leaves out what is in .secrets. Of
 // several values files the later one wins. It is an error if a name is in both
-// a binding and a values file or in two bindings, if a binding is partial, or
-// if a placeholder is part of another one or equal to it.
+// a binding and a values file or in two bindings, or if a binding is partial.
 func Render(name, text string, bindings []*policy.ResolvedBinding, values []*document.Values) ([]byte, error) {
 	t, err := template.New(name).Funcs(funcs(text)).Parse(text)
 	if err != nil {
@@ -29,7 +27,7 @@ func Render(name, text string, bindings []*policy.ResolvedBinding, values []*doc
 	refuseMissing(t)
 
 	merged, valuesErr := mergeValues(bindings, values)
-	if err := errors.Join(checkComplete(bindings), checkPlaceholders(bindings), valuesErr); err != nil {
+	if err := errors.Join(checkComplete(bindings), valuesErr); err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer
@@ -42,8 +40,7 @@ func Render(name, text string, bindings []*policy.ResolvedBinding, values []*doc
 
 func givesAccess(b *policy.ResolvedBinding) bool { return b.Policy != policy.RenderSecrets }
 
-// bindingList is the content of .bindings. A binding whose core policy has no
-// placeholder has no key for it, so that using it is an error.
+// bindingList is the content of .bindings.
 func bindingList(bindings []*policy.ResolvedBinding) []any {
 	list := []any{}
 	for _, b := range bindings {
@@ -51,24 +48,20 @@ func bindingList(bindings []*policy.ResolvedBinding) []any {
 			continue
 		}
 		parameters, secrets := map[string]any{}, map[string]any{}
-		entry := map[string]any{
-			"id":         b.ID,
-			"policy":     b.Policy,
-			"parameters": parameters,
-			"secrets":    secrets,
-			"metadata":   cloneMap(b.Metadata),
-		}
 		for _, p := range b.Parameters {
 			if p.Secret {
 				secrets[p.Name] = clone(p.Value)
 			} else {
 				parameters[p.Name] = clone(p.Value)
 			}
-			if p.Name == "placeholder" {
-				entry["placeholder"] = p.Value
-			}
 		}
-		list = append(list, entry)
+		list = append(list, map[string]any{
+			"id":         b.ID,
+			"policy":     b.Policy,
+			"parameters": parameters,
+			"secrets":    secrets,
+			"metadata":   cloneMap(b.Metadata),
+		})
 	}
 	return list
 }
@@ -123,50 +116,6 @@ func checkComplete(bindings []*policy.ResolvedBinding) error {
 	for _, b := range bindings {
 		for _, v := range b.Open {
 			errs = append(errs, b.Source.Errorf("parameters."+v.Name, "has no value; a partial binding cannot be rendered"))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// checkPlaceholders makes sure that replacing one placeholder never touches
-// another. Equal ones are refused too: a request would not tell which of the
-// two secrets it needs. The values stay out of the error, as a secret may feed
-// a placeholder. Stand-ins are left out: they can be equal where the real
-// values are not.
-func checkPlaceholders(bindings []*policy.ResolvedBinding) error {
-	type holder struct {
-		*policy.ResolvedBinding
-		placeholder string
-	}
-	var (
-		seen []holder
-		errs []error
-	)
-	for _, b := range bindings {
-		if !givesAccess(b) {
-			continue
-		}
-		for _, p := range b.Parameters {
-			text, ok := p.Value.(string)
-			if p.Name != "placeholder" || !ok || p.StandIn {
-				continue
-			}
-			for _, o := range seen {
-				relation := ""
-				switch {
-				case text == o.placeholder:
-					relation = "is equal to"
-				case strings.Contains(o.placeholder, text):
-					relation = "is part of"
-				case strings.Contains(text, o.placeholder):
-					relation = "contains"
-				default:
-					continue
-				}
-				errs = append(errs, b.Source.Errorf("parameters.placeholder",
-					"the placeholder of binding %q %s that of binding %q in %s", b.ID, relation, o.ID, o.Source.File))
-			}
-			seen = append(seen, holder{b, text})
 		}
 	}
 	return errors.Join(errs...)

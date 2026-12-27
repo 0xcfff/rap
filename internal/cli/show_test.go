@@ -14,8 +14,7 @@ Fill in:
   token   string, secret, required
 
 Fixed:
-  placeholder  0000000000:rap-{{ .id }}-placeholder
-  rules        api.telegram.org, secret in the URL path
+  rules   api.telegram.org, secret in the URL path
 `))
 	})
 
@@ -25,14 +24,13 @@ Fixed:
 		Expect(succeed("show", "./policies/crm.yaml", "--set", "token=s3cret", "--set", "tenant=eu")).To(Equal(`./policies/crm.yaml  ->  core.http.bearer
 
 Fixed:
-  header       Authorization
-  hosts        eu.example.com
-  methods      *
-  paths        /*
-  placeholder  rap-{{ .id }}-placeholder
-  prefix       "Bearer "
-  require      true
-  token        <secret>
+  header   Authorization
+  hosts    eu.example.com
+  methods  *
+  paths    /*
+  prefix   "Bearer "
+  require  true
+  token    <secret>
 `))
 	})
 
@@ -46,12 +44,11 @@ Fill in:
   methods  list, default [GET]
 
 Fixed:
-  header       X-Key
-  hosts        team-{{ .team }}.example.com
-  paths        /*
-  placeholder  rap-{{ .id }}-placeholder
-  prefix       "Bearer "
-  require      true
+  header   X-Key
+  hosts    team-{{ .team }}.example.com
+  paths    /*
+  prefix   "Bearer "
+  require  true
 `))
 	})
 
@@ -59,13 +56,12 @@ Fixed:
 		Expect(succeed("show", "core.http.basic")).To(Equal(`core.http.basic
 
 Fill in:
-  hosts        list, required
-  password     string, secret, required
-  username     string, required
-  methods      list, default [*]
-  paths        list, default [/*]
-  placeholder  string, default rap-{{ .id }}-placeholder
-  require      boolean, default true
+  hosts     list, required
+  password  string, secret, required
+  username  string, required
+  methods   list, default [*]
+  paths     list, default [/*]
+  require   boolean, default true
 `))
 	})
 
@@ -84,9 +80,8 @@ Fill in:
 		Expect(succeed("show", "--bindings", "agent1")).To(Equal(`telegram: ../policies/telegram.yaml  ->  core.http.token
 
 Fixed:
-  placeholder  0000000000:rap-telegram-placeholder
-  rules        api.telegram.org, secret in the URL path
-  token        <secret>
+  rules   api.telegram.org, secret in the URL path
+  token   <secret>
 
 api: core.http.bearer
 
@@ -94,13 +89,12 @@ Fill in:
   token   string, secret, required
 
 Fixed:
-  header       <env://H>
-  hosts        a.example.com, b.example.com
-  methods      *
-  paths        /*
-  placeholder  rap-api-placeholder
-  prefix       "Bearer "
-  require      true
+  header   <env://H>
+  hosts    a.example.com, b.example.com
+  methods  *
+  paths    /*
+  prefix   "Bearer "
+  require  true
 
 extra: core.render.secrets
 
@@ -124,9 +118,9 @@ parameters:
       in: [{ basic: { username: me } }]
 `})
 		Expect(succeed("show", "./p.yaml")).To(HaveSuffix(`
-  rules        a.example.com, secret in the header Authorization after "Bearer "
-               b.example.com, methods [GET, POST], paths [/x/*], secret in the header X-Key or the header Authorization after "token " or the query parameter key, placeholder not required
-               c.example.com, secret in the password of basic authentication for user me
+  rules   a.example.com, secret in the header Authorization after "Bearer "
+          b.example.com, methods [GET, POST], paths [/x/*], secret in the header X-Key or the header Authorization after "token " or the query parameter key, stand-in not required
+          c.example.com, secret in the password of basic authentication for user me
 `))
 	})
 
@@ -136,7 +130,7 @@ parameters:
   token: '{{ var "token" }}'
   rules: [{ host: a.example.com, methods: ["*"], paths: ["/*"], require: true, in: [{ header: X-Key, prefix: "" }] }]
 `})
-		Expect(succeed("show", "./p.yaml")).To(HaveSuffix("\n  rules        a.example.com, secret in the header X-Key\n"))
+		Expect(succeed("show", "./p.yaml")).To(HaveSuffix("\n  rules   a.example.com, secret in the header X-Key\n"))
 	})
 
 	It("does not print the default of a secret variable", func() {

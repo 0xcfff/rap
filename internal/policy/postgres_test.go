@@ -16,7 +16,7 @@ func postgresWith(name string, value any) document.Binding {
 }
 
 var _ = Describe("core.db.postgres", func() {
-	It("has defaults for port and sslmode, and no placeholder", func() {
+	It("has defaults for port and sslmode", func() {
 		r := mustEvaluate(nil, postgresWith("host", "db.example.com"))
 		Expect(r.Policy).To(Equal("core.db.postgres"))
 		Expect(values(r.Parameters)).To(Equal(object{
@@ -78,7 +78,7 @@ var _ = Describe("core.db.postgres", func() {
 		Entry("an unknown sslmode", "sslmode", "s3cret", "verify-full"),
 		Entry("sslmode in capitals", "sslmode", "Require", "verify-full"),
 		Entry("a literal password", "password", "s3cret", "use a pointer"),
-		Entry("a placeholder", "placeholder", "s3cret", "unknown variable"),
+		Entry("a variable of the policies for HTTP", "prefix", "s3cret", "unknown variable"),
 	)
 
 	It("can be extended like the others", func() {

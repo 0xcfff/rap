@@ -74,7 +74,7 @@ var _ = Describe("profiles", func() {
 		Expect(read("agent1.profile.yaml")).NotTo(ContainSubstring("s3cret"))
 		opened := succeed("unseal", "--profile", "agent1.profile.yaml", "--private-key", "key.txt")
 		Expect(pipe(opened, "render", "--profile", "-", "--template", "./agent.env.tmpl", "--output", "agent1.env")).To(BeEmpty())
-		Expect(read("agent1.env")).To(Equal("BOT=0000000000:rap-telegram-placeholder\n"))
+		Expect(read("agent1.env")).To(Equal("BOT=stand-in-for-telegram\n"))
 		Expect(pipe(opened, "render", "--profile", "-", "--template", "secrets.tmpl")).To(Equal("telegram=s3cret-value\n"))
 		Expect(pipe(opened, "render", "--profile", "-", "--template", "secrets.tmpl", "--fake-secrets")).To(Equal("telegram=fake-telegram-token\n"))
 	})
@@ -177,7 +177,7 @@ vars: { tenant: { secret: true }, region: { default: eu } }
 parameters:
   token: '{{ var "token" }}'
   hosts: ['{{ .region }}.crm.example.com']
-  placeholder: 'rap-{{ .id }}-{{ .tenant }}'
+  prefix: '{{ .id }}-{{ .tenant }} '
 `
 		const head = bindingHead + "id: crm\npolicy: ./crm.yaml\n"
 		write(map[string]string{

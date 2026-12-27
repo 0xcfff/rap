@@ -18,14 +18,13 @@ import (
 const secret = "s3cr3t-hunter2"
 
 // access returns a binding that gives access with a token.
-func access(id, placeholder string, metadata map[string]any) *policy.ResolvedBinding {
+func access(id string, metadata map[string]any) *policy.ResolvedBinding {
 	return &policy.ResolvedBinding{
 		Source: diag.Source{File: id + ".yaml"},
 		ID:     id,
 		Policy: "core.http.bearer",
 		Parameters: []policy.Parameter{
 			{Name: "hosts", Value: []any{"api.example.com"}},
-			{Name: "placeholder", Value: placeholder},
 			{Name: "token", Value: secret, Secret: true},
 		},
 		Metadata: metadata,
@@ -70,20 +69,20 @@ var _ = Describe("Render", func() {
 		text, err := os.ReadFile("../../testdata/render/env.tmpl")
 		Expect(err).NotTo(HaveOccurred())
 		got, err := render.Render("env.tmpl", string(text), []*policy.ResolvedBinding{
-			access("telegram", "0000000000:rap-telegram-placeholder", map[string]any{"envName": "TELEGRAM_BOT_TOKEN"}),
-			access("github-token", "rap-github-token-placeholder", map[string]any{"team": "a"}),
-			access("crm", "rap-crm-placeholder", nil),
+			access("telegram", map[string]any{"envName": "TELEGRAM_BOT_TOKEN"}),
+			access("github-token", map[string]any{"team": "a"}),
+			access("crm", nil),
 		}, nil)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(string(got)).To(Equal("TELEGRAM_BOT_TOKEN=0000000000:rap-telegram-placeholder\n" +
-			"GITHUB_TOKEN=rap-github-token-placeholder\n" +
-			"CRM=rap-crm-placeholder\n\n"))
+		Expect(string(got)).To(Equal("TELEGRAM_BOT_TOKEN=stand-in-for-telegram\n" +
+			"GITHUB_TOKEN=stand-in-for-github-token\n" +
+			"CRM=stand-in-for-crm\n\n"))
 	})
 
 	DescribeTable("fills a template with",
 		func(text, want string) {
 			bindings := []*policy.ResolvedBinding{
-				access("telegram", "rap-telegram-placeholder", map[string]any{"team": "a", "nothing": nil}),
+				access("telegram", map[string]any{"team": "a", "nothing": nil}),
 				secrets("extra", map[string]string{"password": "p@ss /+:?#%"}),
 			}
 			files := []*document.Values{
@@ -158,7 +157,7 @@ var _ = Describe("Render", func() {
 	It("does not let a template change its input", func() {
 		meta := map[string]any{"nested": map[string]any{"a": "b"}, "list": []any{map[string]any{"a": "b"}}}
 		const text = `{{ range .bindings }}{{ $_ := set .metadata.nested "a" "x" }}{{ $_ := set (first .metadata.list) "a" "x" }}{{ end }}`
-		_, err := render.Render("t", text, []*policy.ResolvedBinding{access("a", "p", meta)}, nil)
+		_, err := render.Render("t", text, []*policy.ResolvedBinding{access("a", meta)}, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(meta).To(Equal(map[string]any{"nested": map[string]any{"a": "b"}, "list": []any{map[string]any{"a": "b"}}}))
 	})
@@ -185,7 +184,6 @@ var _ = Describe("Render", func() {
 			Entry(nil, `{{ if true }}{{ .values.nope }}{{ end }}`, ".values.nope"),
 			Entry(nil, `{{ if false }}{{ else }}{{ .values.nope }}{{ end }}`, ".values.nope"),
 			Entry(nil, `{{ with .bindings }}{{ $.values.nope }}{{ end }}`, "$.values.nope"),
-			Entry(nil, `{{ range .bindings }}{{ .placeholder }}{{ end }}`, ".placeholder"),
 			Entry(nil, `{{ range .bindings }}{{ .metadata.envName }}{{ end }}`, ".metadata.envName"),
 			Entry(nil, `{{ define "x" }}{{ .values.nope }}{{ end }}{{ template "x" . }}`, ".values.nope"),
 			Entry(nil, `{{ $x := .values.nope }}{{ $x }}`, ".values.nope"),
@@ -281,34 +279,8 @@ var _ = Describe("Render", func() {
 	})
 
 	It("refuses a partial binding", func() {
-		b := access("crm", "rap-crm-placeholder", nil)
+		b := access("crm", nil)
 		b.Open = []policy.Variable{{Name: "username"}}
 		expectFailure("", []*policy.ResolvedBinding{b}, nil, "crm.yaml", "username", "partial")
-	})
-
-	Context("with the placeholders of two bindings", func() {
-		It("accepts different ones", func() {
-			_, err := render.Render("t", "", []*policy.ResolvedBinding{
-				access("first", "rap-a-placeholder", nil),
-				access("second", "rap-b-placeholder", nil),
-			}, nil)
-			Expect(err).NotTo(HaveOccurred())
-		})
-
-		DescribeTable("refuses overlapping ones",
-			func(a, b string) {
-				expectFailure("", []*policy.ResolvedBinding{access("first", a, nil), access("second", b, nil)}, nil,
-					"first", "second", "parameters.placeholder")
-			},
-			Entry("prefix", "rap-a", "rap-a-b"),
-			Entry("other order", "x-rap-a-x", "rap-a"),
-			Entry("equal", "rap-a", "rap-a"),
-		)
-
-		It("does not show one that a secret feeds", func() {
-			a := access("first", secret, nil)
-			a.Parameters[1].Secret = true
-			expectFailure("", []*policy.ResolvedBinding{a, access("second", secret+"x", nil)}, nil, "first", "second")
-		})
 	})
 })

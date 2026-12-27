@@ -4,6 +4,5 @@ kind: ResourceAccessPolicy
 extends: core.http.bearer
 parameters:
   token: '{{ var "token" }}'
-  placeholder: "sk-or-v1-rap-{{ .id }}-placeholder"
   hosts: [openrouter.ai]
   paths: [/api/v1/*]

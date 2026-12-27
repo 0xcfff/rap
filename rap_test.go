@@ -84,7 +84,6 @@ var _ = Describe("Resolve", func() {
 		Expect(got).To(HaveLen(1))
 		Expect(got[0].Policy).To(Equal("core.http.token"))
 		Expect(got[0].Parameters).To(Equal([]rap.Parameter{
-			{Name: "placeholder", Value: "0000000000:rap-telegram-placeholder"},
 			{Name: "rules", Value: []any{map[string]any{
 				"host": "api.telegram.org", "in": []any{map[string]any{"path": true}},
 				"methods": []any{"*"}, "paths": []any{"/*"}, "require": true,
@@ -245,30 +244,5 @@ var _ = Describe("external resolvers", func() {
 		})
 		_, err := resolve(engine(nil), rap.ReadSecrets, "b.yaml")
 		Expect(err).NotTo(HaveOccurred())
-	})
-})
-
-var _ = Describe("Render", func() {
-	It("does not compare placeholders that are made up", func() {
-		write(map[string]string{
-			"p.yaml": "apiVersion: rap/v1\nkind: ResourceAccessPolicy\nextends: core.http.bearer\nvars: { n: { type: number } }\n" +
-				"parameters: { token: '{{ var \"token\" }}', hosts: [a.example.com], placeholder: 'p-{{ .n }}' }\n",
-			"b.yaml": bindingsHead +
-				"  - { id: a, policy: ./p.yaml, parameters: { token: env://A, n: env://N } }\n" +
-				"  - { id: b, policy: ./p.yaml, parameters: { token: env://A, n: env://M } }\n",
-			"t.tmpl": "{{ range .bindings }}{{ .placeholder }} {{ .secrets.token }}\n{{ end }}",
-		})
-		render := func(e *rap.Engine, s rap.Secrets) (string, error) {
-			got, err := resolve(e, s, "b.yaml")
-			Expect(err).NotTo(HaveOccurred())
-			out, err := e.Render(context.Background(), "t.tmpl", got, nil)
-			return string(out), err
-		}
-		out, err := render(engine(nil), rap.FakeSecrets)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(out).To(Equal("p-1 fake-a-token\np-1 fake-b-token\n"))
-
-		_, err = render(engine(map[string]string{"A": "x", "N": "5", "M": "5"}), rap.ReadSecrets)
-		expectProblem(err, "b.yaml", "bindings[1].parameters.placeholder", "is equal to")
 	})
 })

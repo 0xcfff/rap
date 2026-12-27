@@ -139,9 +139,8 @@ func telegram() *document.Policy {
 	return &document.Policy{
 		Extends: "core.http.token",
 		Parameters: object{
-			"token":       `{{ var "token" }}`,
-			"placeholder": "0000000000:rap-{{ .id }}-placeholder",
-			"rules":       list{object{"host": "api.telegram.org", "in": list{object{"path": true}}}},
+			"token": `{{ var "token" }}`,
+			"rules": list{object{"host": "api.telegram.org", "in": list{object{"path": true}}}},
 		},
 	}
 }

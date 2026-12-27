@@ -8,8 +8,8 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-// Specs for bindings that are special in a profile: without a placeholder, and
-// with an empty secret. The expected result is always that of render --bindings.
+// Specs for bindings that are special in a profile: with other parameters than
+// the rest, and with an empty secret. The expected result is always that of render --bindings.
 var _ = Describe("a profile gives the same result as its bindings", func() {
 	var recipient string
 	BeforeEach(func() {
@@ -120,18 +120,18 @@ parameters:
 		})
 	})
 
-	It("for a template with a binding that has no placeholder", func() {
+	It("for a template that uses what only some bindings have", func() {
 		GinkgoT().Setenv("DB_PASSWORD", "made-up-password")
 		prepare(map[string]string{
 			"b.yaml": bindingsHead +
 				"  - { id: db, policy: core.db.postgres, parameters: { host: db.example.com, database: crm, username: app, password: env://DB_PASSWORD } }\n" +
 				"  - { id: api, policy: core.http.bearer, parameters: { token: env://DB_PASSWORD, hosts: [a.example.com] } }\n",
-			"skip.tmpl":  envTemplate,
-			"print.tmpl": "{{ range .bindings }}{{ .placeholder }}{{ end }}",
+			"skip.tmpl":  "{{ range .bindings }}{{ if .parameters.hosts }}{{ .id }}={{ first .parameters.hosts }}\n{{ end }}{{ end }}",
+			"print.tmpl": "{{ range .bindings }}{{ .parameters.hosts }}{{ end }}",
 		})
 		succeed("seal", "--bindings", "b.yaml", "-r", recipient, "--output", "p.profile")
 		succeed("unseal", "--profile", "p.profile", "--output", "open.yaml")
-		Expect(succeed("render", "--profile", "open.yaml", "--template", "skip.tmpl")).To(Equal("API=rap-api-placeholder\n"))
+		Expect(succeed("render", "--profile", "open.yaml", "--template", "skip.tmpl")).To(Equal("api=a.example.com\n"))
 		Expect(fail(1, "render", "--profile", "open.yaml", "--template", "print.tmpl")).
 			To(Equal(fail(1, "render", "--bindings", "b.yaml", "--template", "print.tmpl")))
 	})

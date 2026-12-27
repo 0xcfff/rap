@@ -16,7 +16,7 @@ var _ = Describe("profiles with policies from Git", func() {
 		infra  = "github.com/acme/infra"
 		stdRap = "github.com/0xcfff/rap"
 		base   = policyHead + "extends: core.http.bearer\nvars: { team: {} }\nparameters:\n  token: '{{ var \"token\" }}'\n" +
-			"  hosts: ['{{ .team }}.crm.example.com']\n  placeholder: 'rap-{{ .id }}-{{ .team }}'\n"
+			"  hosts: ['{{ .team }}.crm.example.com']\n  paths: ['/{{ .id }}/{{ .team }}']\n"
 		settings = configHead + "sources: { acme: " + infra + "//access }\n"
 	)
 	var (
@@ -49,7 +49,7 @@ var _ = Describe("profiles with policies from Git", func() {
 			"access/crm.yaml":  policyHead + "extends: ../shared/base.yaml\nparameters:\n  team: sales\n  token: '{{ var \"token\" }}'\n",
 			"access/bot.yaml":  policyHead + "extends: std.telegram.bot@v1.0.0\nparameters:\n  token: '{{ var \"token\" }}'\n",
 			"shared/base.yaml": base,
-			"agent.tmpl":       "{{ range .bindings }}{{ .id }} {{ .secrets.token }} {{ .placeholder }}\n{{ end }}",
+			"agent.tmpl":       "{{ range .bindings }}{{ .id }} {{ .secrets.token }} {{ with .parameters.paths }}{{ first . }}{{ else }}{{ (first .parameters.rules).host }}{{ end }}\n{{ end }}",
 		})
 		remote.Git("tag", "v1.2.0")
 
@@ -74,11 +74,11 @@ var _ = Describe("profiles with policies from Git", func() {
 		Expect(code).To(Equal(0), stderr)
 		return stderr
 	}
-	const wanted = "crm s3cret-of-b rap-crm-sales\nbot s3cret-of-b 0000000000:rap-bot-placeholder\n"
+	const wanted = "crm s3cret-of-b /crm/sales\nbot s3cret-of-b api.telegram.org\n"
 	// open unseals without any repository, and renders with a local template.
 	open := func() string {
 		GinkgoHelper()
-		Expect(os.WriteFile("t.tmpl", []byte("{{ range .bindings }}{{ .id }} {{ .secrets.token }} {{ .placeholder }}\n{{ end }}"), 0o600)).To(Succeed())
+		Expect(os.WriteFile("t.tmpl", []byte("{{ range .bindings }}{{ .id }} {{ .secrets.token }} {{ with .parameters.paths }}{{ first . }}{{ else }}{{ (first .parameters.rules).host }}{{ end }}\n{{ end }}"), 0o600)).To(Succeed())
 		disconnect()
 		Expect(os.Remove("rap.yaml")).To(Succeed())
 		Expect(succeed("validate", "--profile", "a.profile", "--profile", "b.profile")).To(Equal("valid: 2 profiles\n"))

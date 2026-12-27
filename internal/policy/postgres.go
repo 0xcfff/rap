@@ -8,8 +8,7 @@ import (
 	"github.com/0xcfff/rap/internal/document"
 )
 
-// postgresPolicy is a connection to a PostgreSQL database. It has no
-// placeholder: no proxy replaces the password on the way.
+// postgresPolicy is a connection to a PostgreSQL database.
 var postgresPolicy = &corePolicy{name: "core.db.postgres", vars: []coreVariable{
 	{name: "host", typ: document.String, check: checkHostOnly},
 	{name: "port", typ: document.Number, def: 5432, check: checkPort},

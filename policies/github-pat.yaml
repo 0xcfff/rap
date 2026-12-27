@@ -4,7 +4,6 @@ kind: ResourceAccessPolicy
 extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
-  placeholder: "github_pat_rap-{{ .id }}-placeholder"
   rules:
     - host: api.github.com
       in: [{ header: Authorization, prefix: "Bearer " }]
