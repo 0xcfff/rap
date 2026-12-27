@@ -44,6 +44,7 @@ func commands() []command {
 		{"render", "write files from bindings or a profile through a template", render},
 		{"seal", "write a profile for a recipient, or complete a partial one", seal},
 		{"unseal", "open a profile with the recipient's private key", unseal},
+		{"fetch", "download the referenced policies and templates to the cache", fetch},
 		{"version", "show the tool and format versions", version},
 	}
 }

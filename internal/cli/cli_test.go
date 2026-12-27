@@ -124,24 +124,4 @@ var _ = Describe("Run", func() {
 		Entry("--private-key outside unseal", "render", "--profile", "p", "--template", "t", "--private-key", "k"),
 		Entry("an empty path, as from an unset shell variable", "render", "--bindings", "b", "--template", "t", "--output", ""),
 	)
-
-	DescribeTable("says what is not supported yet, with exit code 1", func(want string, args ...string) {
-		write(map[string]string{
-			"b.yaml":     bindingHead + "id: extra\npolicy: core.render.secrets\n",
-			"git.yaml":   bindingHead + "id: git\npolicy: std.telegram.bot@v1.0.0\n",
-			"local.yaml": policyHead + "extends: github.com/acme/infra//access/crm.yaml@v1.2.0\n",
-			"t.tmpl":     "x",
-		})
-		code, stdout, stderr := run(args...)
-		Expect(code).To(Equal(1))
-		Expect(stdout).To(BeEmpty())
-		Expect(stderr).To(And(ContainSubstring("not supported yet"), ContainSubstring(want)))
-	},
-		Entry("a short name", "std.telegram.bot@v1.0.0", "show", "std.telegram.bot@v1.0.0"),
-		Entry("a policy from Git in a binding", "git.yaml:4: policy", "validate", "--bindings", "git.yaml"),
-		Entry("the same with --offline", "git.yaml:4: policy", "validate", "--offline", "--bindings", "git.yaml"),
-		Entry("extends from Git", "local.yaml:3: extends", "validate", "./local.yaml"),
-		Entry("a template from Git", "github.com/acme/infra//t.tmpl@v1.0.0",
-			"render", "--bindings", "b.yaml", "--template", "github.com/acme/infra//t.tmpl@v1.0.0"),
-	)
 })

@@ -15,7 +15,7 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 	flags := newFlags("render")
 	in.addTo(flags)
 	addProfilesTo(flags, &profiles, "`file` with a complete profile whose secrets are readable, as unseal writes it")
-	flags.Var(&template, "template", "template `file`")
+	flags.Var(&template, "template", "template: a local `file`, or a full address with a version such as github.com/acme/infra//agent.tmpl@v1.0.0")
 	flags.Var(&values, "values", "YAML `file` with extra values for the template, not secret; can be repeated, the later one wins")
 	flags.Var(&output, "output", "`file` for the result, which only its owner can read (default: stdout)")
 	fake := flags.Bool("fake-secrets", false, "replace every secret with a made-up value and read none")

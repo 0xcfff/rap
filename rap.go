@@ -16,9 +16,11 @@ import (
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
+	"github.com/0xcfff/rap/internal/git"
 	"github.com/0xcfff/rap/internal/policy"
 	"github.com/0xcfff/rap/internal/render"
 	"github.com/0xcfff/rap/internal/resolve"
+	"github.com/0xcfff/rap/internal/source"
 )
 
 type (
@@ -50,6 +52,13 @@ type Options struct {
 	Warn func(message string)
 	// LookupEnv serves env:// pointers. Default: os.LookupEnv.
 	LookupEnv func(name string) (string, bool)
+	// CacheDir holds what is downloaded. Default: rap in the user cache folder.
+	CacheDir string
+	// Offline forbids downloads: only what is in the cache can be used.
+	Offline bool
+	// GitEnv has environment variables for git, as NAME=value, on top of those
+	// of the process.
+	GitEnv []string
 }
 
 // Secrets says what Resolve does with pointers.
@@ -71,6 +80,8 @@ const (
 type Engine struct {
 	evaluator *policy.Evaluator
 	registry  *resolve.Registry
+	loader    *source.Loader
+	store     *git.Store
 	warn      func(string)
 }
 
@@ -84,9 +95,20 @@ func New(o Options) (*Engine, error) {
 	if warn == nil {
 		warn = func(string) {}
 	}
+	dir, err := cacheDir(o.CacheDir)
+	if err != nil {
+		return nil, err
+	}
+	store := &git.Store{Dir: dir, Offline: o.Offline, Env: o.GitEnv, Warn: warn}
+	loader, err := source.NewLoader(config, store)
+	if err != nil {
+		return nil, err
+	}
 	return &Engine{
-		evaluator: policy.NewEvaluator(policy.LocalLoader{}),
+		evaluator: policy.NewEvaluator(loader),
 		registry:  resolve.New(config.Resolvers, o.LookupEnv),
+		loader:    loader,
+		store:     store,
 		warn:      warn,
 	}, nil
 }
@@ -132,6 +154,9 @@ func locateCommands(c *document.Config, file string) error {
 // relative to the current folder. set fills variables for a try and, unlike a
 // binding, may hold literals for secrets.
 func (e *Engine) Describe(ctx context.Context, ref string, set map[string]any) (*Description, error) {
+	if err := checkReference(ref); err != nil {
+		return nil, err
+	}
 	return e.evaluator.Describe(ctx, ref, set)
 }
 
@@ -165,15 +190,12 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 	return result, nil
 }
 
-// Render fills the template file with bindings and with values files. A
-// template from a Git repository is not supported yet.
-func (e *Engine) Render(ctx context.Context, templateFile string, bindings []*ResolvedBinding, valuesFiles []string) ([]byte, error) {
-	if isRemote(templateFile) {
-		return nil, &diag.Error{File: templateFile, Reason: "templates from Git repositories are not supported yet"}
-	}
-	text, err := os.ReadFile(templateFile)
+// Render fills a template with bindings and with values files. The template is
+// a local file or the full address of one in a repository.
+func (e *Engine) Render(ctx context.Context, template string, bindings []*ResolvedBinding, valuesFiles []string) ([]byte, error) {
+	name, text, err := e.readTemplate(ctx, template)
 	if err != nil {
-		return nil, diag.FileError(templateFile, err)
+		return nil, err
 	}
 	var values []*document.Values
 	for _, file := range valuesFiles {
@@ -187,13 +209,7 @@ func (e *Engine) Render(ctx context.Context, templateFile string, bindings []*Re
 		}
 		values = append(values, v)
 	}
-	return render.Render(templateFile, string(text), bindings, values)
-}
-
-// isRemote reports whether a template is given by its full address. A local
-// path that contains // must start with / or a dot.
-func isRemote(template string) bool {
-	return strings.Contains(template, "//") && !strings.HasPrefix(template, ".") && !filepath.IsAbs(template)
+	return render.Render(name, string(text), bindings, values)
 }
 
 // pointers implements policy.Pointers for each kind of Secrets.

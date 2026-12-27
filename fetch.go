@@ -1,0 +1,91 @@
+package rap
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/0xcfff/rap/internal/diag"
+	"github.com/0xcfff/rap/internal/document"
+	"github.com/0xcfff/rap/internal/git"
+	"github.com/0xcfff/rap/internal/source"
+)
+
+// Fetched is a version of a repository in the cache, with its commit.
+type Fetched = git.Version
+
+// Fetch downloads the policies and templates that are named, and the policies
+// of the bindings in files and folders, with everything they extend. Unlike
+// the other methods it asks for the commit of every tag again and warns when
+// one has moved. It returns every version it has met, sorted.
+func (e *Engine) Fetch(ctx context.Context, policies, bindings, templates []string) ([]Fetched, error) {
+	if e.store.Offline {
+		return nil, errors.New("nothing can be fetched with Options.Offline")
+	}
+	list, err := document.LoadBindings(bindings)
+	if err != nil {
+		return nil, err
+	}
+	e.store.Recheck()
+	var errs []error
+	for _, ref := range policies {
+		if err := checkReference(ref); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, e.evaluator.Follow(ctx, ref))
+	}
+	for _, b := range list {
+		errs = append(errs, e.evaluator.FollowBinding(ctx, b))
+	}
+	for _, t := range templates {
+		if source.IsAddress(t) {
+			_, _, err := e.readTemplate(ctx, t)
+			errs = append(errs, err)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return e.store.Versions(), nil
+}
+
+// readTemplate reads a local template or one in a repository. name is what
+// errors in it call the file.
+func (e *Engine) readTemplate(ctx context.Context, template string) (name string, text []byte, err error) {
+	if !source.IsAddress(template) {
+		if text, err = os.ReadFile(template); err != nil {
+			return "", nil, diag.FileError(template, err)
+		}
+		return template, text, nil
+	}
+	name, text, err = e.loader.Template(ctx, template)
+	if err != nil {
+		return "", nil, &diag.Error{File: source.Printable(template), Reason: err.Error()}
+	}
+	return name, text, nil
+}
+
+// checkReference refuses a reference from the command line that no message may
+// show.
+func checkReference(ref string) error {
+	if p := source.Printable(ref); p != ref {
+		return &diag.Error{File: p, Reason: source.CheckAddress(ref).Error()}
+	}
+	return nil
+}
+
+// cacheDir returns the cache folder as an absolute path, as git runs in it.
+// Without a home folder there is none, which is an error only when it is used:
+// local policies need no cache.
+func cacheDir(dir string) (string, error) {
+	if dir != "" {
+		return filepath.Abs(dir)
+	}
+	user, err := os.UserCacheDir()
+	if err != nil {
+		return "", nil
+	}
+	return filepath.Join(user, "rap"), nil
+}
