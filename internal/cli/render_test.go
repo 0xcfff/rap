@@ -62,10 +62,27 @@ var _ = Describe("render", func() {
 			To(Equal("s3cret-value eu 2"))
 	})
 
+	It("takes an empty value as a value, all the way to the file", func() {
+		write(map[string]string{
+			"rap.yaml":  configHead + "resolvers: { x: { command: ./quiet.sh } }\n",
+			"quiet.sh":  "#!/bin/sh\n",
+			"empty.txt": "",
+			"b.yaml": bindingsHead +
+				"  - { id: env, policy: core.http.bearer, parameters: { token: env://EMPTY, hosts: [a.example.com], prefix: env://EMPTY } }\n" +
+				"  - { id: file, policy: core.http.bearer, parameters: { token: file://empty.txt, hosts: [a.example.com] } }\n" +
+				"  - { id: command, policy: core.http.bearer, parameters: { token: x://a, hosts: [a.example.com] } }\n" +
+				"  - { id: extra, policy: core.render.secrets, parameters: { key: env://EMPTY } }\n",
+			"t.tmpl": "{{ range .bindings }}{{ .id }}={{ .secrets.token }}{{ .secrets.token | quote }}\n{{ end }}key={{ .values.key }};",
+		})
+		GinkgoT().Setenv("EMPTY", "")
+		Expect(succeed("render", "--bindings", "b.yaml", "--template", "t.tmpl", "--output", "out")).To(BeEmpty())
+		Expect(read("out")).To(Equal("env=\"\"\nfile=\"\"\ncommand=\"\"\nkey=;"))
+	})
+
 	Context("on a terminal", func() {
 		It("refuses to print secrets and reads none", func() {
 			telegram()
-			GinkgoT().Setenv("TELEGRAM_BOT_TOKEN", "") // reading it would be another error
+			Expect(os.Unsetenv("TELEGRAM_BOT_TOKEN")).To(Succeed()) // reading it would be another error
 			code, stdout, stderr := runWith(context.Background(), true, "render", "--bindings", "agent1", "--template", "secrets.tmpl")
 			Expect(code).To(Equal(2))
 			Expect(stdout).To(BeEmpty())
@@ -160,7 +177,7 @@ var _ = Describe("render", func() {
 
 		It("refuses a folder before it reads a secret", func() {
 			telegram()
-			GinkgoT().Setenv("TELEGRAM_BOT_TOKEN", "") // reading it would be another error
+			Expect(os.Unsetenv("TELEGRAM_BOT_TOKEN")).To(Succeed()) // reading it would be another error
 			code, _, stderr := run("render", "--bindings", "agent1", "--template", "secrets.tmpl", "--output", "agent1")
 			Expect(code).To(Equal(1))
 			Expect(stderr).To(ContainSubstring("cannot write agent1: it is a folder"))
@@ -214,7 +231,7 @@ var _ = Describe("render", func() {
 
 		It("refuses a terminal before it reads a secret, also through a link", func() {
 			telegram()
-			GinkgoT().Setenv("TELEGRAM_BOT_TOKEN", "") // reading it would be another error
+			Expect(os.Unsetenv("TELEGRAM_BOT_TOKEN")).To(Succeed()) // reading it would be another error
 			Expect(os.Symlink(os.DevNull, "link")).To(Succeed())
 			for _, output := range []string{os.DevNull, "link"} {
 				code, stderr := renderTo(create("stdout", 0), os.DevNull, "--output", output)

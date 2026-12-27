@@ -70,7 +70,7 @@ func (r *Registry) parse(value string) (target, bool) {
 
 // Read returns the value behind pointer. file is the file that contains the
 // pointer; relative paths start at its folder. Errors name the pointer, never
-// the value. An empty value is an error.
+// the value. An empty value is valid: only a failure to read is an error.
 func (r *Registry) Read(ctx context.Context, pointer, file string) (string, error) {
 	t, ok := r.parse(pointer)
 	if !ok {
@@ -130,25 +130,14 @@ func (r *Registry) once(ctx context.Context, t target) (string, error) {
 }
 
 func (r *Registry) load(ctx context.Context, t target) (string, error) {
-	var (
-		value string
-		err   error
-	)
 	switch t.scheme {
 	case schemeEnv:
-		value, err = r.readEnv(t.rest)
+		return r.readEnv(t.rest)
 	case schemeFile:
-		value, err = readFile(t.rest)
+		return readFile(t.rest)
 	default:
-		value, err = runCommand(ctx, r.external[t.scheme], t.scheme+"://"+t.rest)
+		return runCommand(ctx, r.external[t.scheme], t.scheme+"://"+t.rest)
 	}
-	if err == nil && value == "" {
-		err = errors.New("the value is empty")
-	}
-	if err != nil {
-		return "", err
-	}
-	return value, nil
 }
 
 func (r *Registry) readEnv(name string) (string, error) {

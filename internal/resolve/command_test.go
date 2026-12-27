@@ -113,10 +113,14 @@ var _ = Describe("External command", func() {
 		Expect(withScript("lines.sh", 0).Read(context.Background(), "x://a", "b.yaml")).To(Equal("one\ntwo\n"))
 	})
 
-	It("must print a value", func() {
-		_, err := withScript("empty.sh", 0).Read(context.Background(), "x://a", "b.yaml")
-		expectError(err, "", "x://a", "empty")
-	})
+	DescribeTable("gives an empty value if it prints nothing", func(body string) {
+		script := filepath.Join(GinkgoT().TempDir(), "quiet.sh")
+		Expect(os.WriteFile(script, []byte("#!/bin/sh\n"+body), 0o700)).To(Succeed())
+		Expect(withCommand(script, 0).Read(context.Background(), "x://a", "b.yaml")).To(BeEmpty())
+	},
+		Entry("at all", ""),
+		Entry("but a line break", "echo\n"),
+	)
 
 	It("reports a failure with the error output, but not the output", func() {
 		_, err := withScript("fail.sh", 0).Read(context.Background(), "x://a", "b.yaml")

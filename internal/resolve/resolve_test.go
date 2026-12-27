@@ -73,13 +73,16 @@ var _ = Describe("Registry", func() {
 			Expect(resolve.New(nil, vars).Read(context.Background(), "env://TOKEN", "b.yaml")).To(Equal("s3cret\n"))
 		})
 
+		It("takes an empty variable as an empty value", func() {
+			Expect(resolve.New(nil, vars).Read(context.Background(), "env://EMPTY", "b.yaml")).To(BeEmpty())
+		})
+
 		DescribeTable("refuses a variable that is",
 			func(pointer, reason string) {
 				_, err := resolve.New(nil, vars).Read(context.Background(), pointer, "b.yaml")
 				expectError(err, "", pointer, reason)
 			},
 			Entry("missing", "env://MISSING", "not set"),
-			Entry("empty", "env://EMPTY", "empty"),
 			Entry("not named", "env://", "no variable name"),
 		)
 
@@ -103,7 +106,8 @@ var _ = Describe("Registry", func() {
 				write(filepath.Join(dir, "token"), "above\n\n")
 				write(filepath.Join(dir, "a b&c%20"), "odd name")
 				write(filepath.Join(dir, "crlf"), "windows\r\n")
-				write(filepath.Join(dir, "empty"), "\n")
+				write(filepath.Join(dir, "empty"), "")
+				write(filepath.Join(dir, "blank"), "\n")
 			})
 
 			DescribeTable("reads",
@@ -115,6 +119,8 @@ var _ = Describe("Registry", func() {
 				Entry("a file above, without one line break", "file://../token", "above\n"),
 				Entry("an absolute path", "file://{dir}/token", "above\n"),
 				Entry("an odd name as it is", "file://{dir}/a b&c%20", "odd name"),
+				Entry("an empty file", "file://../empty", ""),
+				Entry("a file with only a line break", "file://../blank", ""),
 				Entry("a file with a Windows line break", "file://{dir}/crlf", "windows"),
 			)
 
@@ -124,7 +130,6 @@ var _ = Describe("Registry", func() {
 					expectError(err, "", pointer, inDir(reason))
 				},
 				Entry("a missing file", "file://missing", filepath.Join("{dir}", "bindings", "missing")),
-				Entry("an empty file", "file://../empty", "empty"),
 				Entry("a folder", "file://..", "directory"),
 				Entry("an empty path", "file://", "no path"),
 			)
