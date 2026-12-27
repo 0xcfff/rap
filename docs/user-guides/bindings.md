@@ -46,7 +46,9 @@ For a binding with `resolve: partial`, "Fill in" lists every variable that is st
 
 Use the kind `PolicyBindings` for a list in one file, as [bindings.yaml](../../examples/bindings.yaml) does, or several YAML documents in one file, or several files. `--bindings` takes a file or a folder and can be repeated.
 
-In a folder all `*.yaml` and `*.yml` files are read, but not the folders in it. Policies, settings and profiles there are allowed and are not used as bindings. Other YAML files are errors. A folder without any binding is an error too, as the path is probably wrong.
+In a folder all `*.yaml` and `*.yml` files are read, but not the folders in it. Policies, settings and profiles there are allowed and are not used as bindings. Other YAML files are errors.
+
+A folder without bindings and an empty list, `bindings: []`, give a warning, and the run goes on with what there is. Only `seal` fails if there is no binding at all. A path that does not exist is an error, and so is a file given by itself that is not for bindings, such as a policy.
 
 ## Pointers and plain values
 

@@ -91,20 +91,48 @@ var _ = Describe("validate", func() {
 		Expect(stderr).To(And(ContainSubstring("p.yaml:3: extends: "), ContainSubstring("b.yaml:5: parameters.token: ")))
 	})
 
-	DescribeTable("fails for a folder without bindings and names it", func(paths ...string) {
-		write(map[string]string{"agent1/notes.txt": "", "base/b.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\n"})
-		args := []string{"validate"}
-		for _, path := range paths {
-			args = append(args, "--bindings", path)
-		}
-		code, stdout, stderr := run(args...)
-		Expect(code).To(Equal(1))
-		Expect(stdout).To(BeEmpty())
-		Expect(stderr).To(Equal("rap validate: agent1/: holds no bindings; folders in it are not read\n"))
-	},
-		Entry("alone", "agent1/"),
-		Entry("next to one with bindings", "base/", "agent1/"),
-	)
+	Context("with nothing in it to bind", func() {
+		BeforeEach(func() {
+			write(map[string]string{
+				"agent1/notes.txt": "", "none.yaml": "apiVersion: rap/v1\nkind: PolicyBindings\nbindings: []\n",
+				"base/b.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\nparameters: { key: env://K }\n",
+				"policy.yaml": policyHead + "extends: core.http.bearer\n", "t.tmpl": "{{ len .bindings }}",
+			})
+		})
+
+		DescribeTable("warns and goes on with what there is", func(want, warning string, args ...string) {
+			code, stdout, stderr := run(args...)
+			Expect(stderr).To(Equal("rap " + args[0] + ": warning: " + warning + "\n"))
+			Expect(code).To(Equal(0))
+			Expect(stdout).To(Equal(want))
+		},
+			Entry("a folder", "valid: 0 bindings\n", "agent1/: holds no bindings; folders in it are not read", "validate", "--bindings", "agent1/"),
+			Entry("a folder next to one with bindings", "valid: 1 binding\n", "agent1/: holds no bindings; folders in it are not read",
+				"validate", "--bindings", "base/", "--bindings", "agent1/"),
+			Entry("an empty list", "valid: 0 bindings\n", "none.yaml:3: bindings: is empty", "validate", "--bindings", "none.yaml"),
+			Entry("show", "", "none.yaml:3: bindings: is empty", "show", "--bindings", "none.yaml"),
+			Entry("render", "0", "none.yaml:3: bindings: is empty", "render", "--bindings", "none.yaml", "--template", "t.tmpl"),
+			Entry("fetch", "nothing to fetch: everything is local\n", "none.yaml:3: bindings: is empty", "fetch", "--bindings", "none.yaml"),
+		)
+
+		DescribeTable("still fails for", func(path, reason string) {
+			code, stdout, stderr := run("validate", "--bindings", "base", "--bindings", path)
+			Expect(code).To(Equal(1))
+			Expect(stdout).To(BeEmpty())
+			Expect(stderr).To(Equal("rap validate: " + path + ": " + reason + "\n"))
+		},
+			Entry("a missing folder", "agent2/", "no such file or directory"),
+			Entry("a missing file", "agent2.yaml", "no such file or directory"),
+			Entry("a file of another kind", "policy.yaml", "holds no PolicyBinding or PolicyBindings"),
+		)
+
+		It("cannot seal nothing: a profile has at least one binding", func() {
+			code, stdout, stderr := run("seal", "--bindings", "none.yaml", "-r", "age1x")
+			Expect(code).To(Equal(1))
+			Expect(stdout).To(BeEmpty())
+			Expect(stderr).To(HaveSuffix("rap seal: there are no bindings to seal\n"))
+		})
+	})
 
 	It("accepts a binding of three levels", func() {
 		write(with(threeLevels, "b.yaml", bindingHead+"id: crm\npolicy: ./leaf.yaml\nparameters: { apiKey: env://K, team: 7 }\n"))

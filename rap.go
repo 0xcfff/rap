@@ -238,8 +238,9 @@ func (e *Engine) Describe(ctx context.Context, ref string, set map[string]any) (
 // Resolve reads the bindings in files and folders and resolves them to their
 // core policies. It reports the problems of all bindings, joined. Values that
 // are not read are not checked: only ReadSecrets finds what is wrong with them.
+// A folder or list without bindings is no error: Options.Warn is called for it.
 func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*ResolvedBinding, error) {
-	bindings, err := document.LoadBindings(paths)
+	bindings, err := document.LoadBindings(paths, e.warn)
 	if err != nil {
 		return nil, err
 	}

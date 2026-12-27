@@ -13,10 +13,15 @@ import (
 // LoadBindings reads the bindings in the given files and folders, in order.
 // Folders are not searched recursively; their *.yaml and *.yml files are read
 // by name. IDs are unique over all paths. Other rap documents in a folder are
-// checked and left out. A file given by itself must hold a binding, and so must
-// every folder: a wrong path would otherwise give an empty result.
-func LoadBindings(paths []string) ([]Binding, error) {
-	l := loader{seen: map[string]string{}}
+// checked and left out. A file given by itself must be one for bindings.
+//
+// An empty list and a folder without bindings can be meant so, or the path can
+// be wrong: warn is called for each. It can be nil.
+func LoadBindings(paths []string, warn func(message string)) ([]Binding, error) {
+	l := loader{seen: map[string]string{}, warn: warn}
+	if warn == nil {
+		l.warn = func(string) {}
+	}
 	for _, path := range paths {
 		l.path(path)
 	}
@@ -31,6 +36,8 @@ type loader struct {
 	bindings []Binding
 	seen     map[string]string // binding ID to position
 	errs     []error
+	warn     func(string)
+	empty    int // lists without an entry
 }
 
 func (l *loader) path(path string) {
@@ -50,7 +57,7 @@ func (l *loader) path(path string) {
 		l.fail(path, err)
 		return
 	}
-	bindings, problems := len(l.bindings), len(l.errs)
+	bindings, problems, empty := len(l.bindings), len(l.errs), l.empty
 	for _, e := range entries {
 		if ext := filepath.Ext(e.Name()); ext != ".yaml" && ext != ".yml" {
 			continue
@@ -63,9 +70,10 @@ func (l *loader) path(path string) {
 			l.file(file)
 		}
 	}
-	// With other problems, the bindings may be in a file that cannot be read.
-	if len(l.bindings) == bindings && len(l.errs) == problems {
-		l.errs = append(l.errs, &diag.Error{File: path, Reason: "holds no bindings; folders in it are not read"})
+	// With other problems, the bindings may be in a file that cannot be read. An
+	// empty list has its own warning.
+	if len(l.bindings) == bindings && len(l.errs) == problems && l.empty == empty {
+		l.warn((&diag.Error{File: path, Reason: "holds no bindings; folders in it are not read"}).Error())
 	}
 }
 
@@ -126,6 +134,10 @@ func (l *loader) list(f fields) {
 	case nil:
 		f.add("bindings", "is required")
 	case []any:
+		if len(list) == 0 {
+			l.empty++
+			l.warn(f.problem("bindings", "is empty").Error())
+		}
 		for i, v := range list {
 			src := f.src
 			src.Prefix = fmt.Sprintf("bindings[%d]", i)

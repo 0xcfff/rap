@@ -22,7 +22,7 @@ type Fetched = git.Version
 // one has moved. It returns every version it has met, sorted. With
 // Options.Offline it downloads nothing and fails for what is not in the cache.
 func (e *Engine) Fetch(ctx context.Context, policies, bindings, templates []string) ([]Fetched, error) {
-	list, err := document.LoadBindings(bindings)
+	list, err := document.LoadBindings(bindings, e.warn)
 	if err != nil {
 		return nil, err
 	}

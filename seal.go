@@ -41,7 +41,7 @@ type SealOptions struct {
 // sealed profile. With Completes the bindings fill open variables of the
 // partial bindings with the same ID; no private key is needed for that.
 func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byte, error) {
-	bindings, err := document.LoadBindings(paths)
+	bindings, err := document.LoadBindings(paths, e.warn)
 	if err != nil {
 		return nil, err
 	}

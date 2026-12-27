@@ -28,7 +28,7 @@ func write(files map[string]string) {
 var _ = Describe("LoadBindings", func() {
 	It("reads all bindings of a folder with their positions", func() {
 		dir := filepath.Join("..", "..", "testdata", "documents", "agent")
-		got, err := document.LoadBindings([]string{dir})
+		got, err := document.LoadBindings([]string{dir}, nil)
 		Expect(err).NotTo(HaveOccurred())
 
 		list, several := filepath.Join(dir, "10-list.yaml"), filepath.Join(dir, "20-several.yml")
@@ -60,7 +60,7 @@ var _ = Describe("LoadBindings", func() {
 		})
 		load := func(file string) document.Binding {
 			GinkgoHelper()
-			b, err := document.LoadBindings([]string{file})
+			b, err := document.LoadBindings([]string{file}, nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(b).To(HaveLen(1))
 			Expect(b[0].Source.File).To(Equal(file))
@@ -80,7 +80,7 @@ var _ = Describe("LoadBindings", func() {
 		Expect(os.Symlink("../z.yaml", "d/link.txt")).To(Succeed())
 		Expect(os.Mkdir("d/folder.yaml", 0o755)).To(Succeed())
 
-		got, err := document.LoadBindings([]string{"z.yaml", "d"})
+		got, err := document.LoadBindings([]string{"z.yaml", "d"}, nil)
 		Expect(err).NotTo(HaveOccurred())
 		var ids []string
 		for _, b := range got {
@@ -94,12 +94,12 @@ var _ = Describe("LoadBindings", func() {
 			"d/b.yaml": bindingHead + "id: b\npolicy: x\n",
 			"d/p.yaml": "apiVersion: rap/v1\nkind: ResourceAccessProfile\nbindings: []\n",
 		})
-		got, err := document.LoadBindings([]string{"d"})
+		got, err := document.LoadBindings([]string{"d"}, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(got).To(HaveLen(1))
 	})
 
-	It("reports every folder without bindings", func() {
+	It("warns of every folder without bindings and every empty list", func() {
 		const nothing = "holds no bindings; folders in it are not read"
 		write(map[string]string{
 			"notes/notes.txt":    "",
@@ -107,16 +107,26 @@ var _ = Describe("LoadBindings", func() {
 			"list/b.yaml":        "apiVersion: rap/v1\nkind: PolicyBindings\nbindings: []\n",
 			"profile/p.yaml":     "apiVersion: rap/v1\nkind: ResourceAccessProfile\nbindings: []\n",
 			"full/b.yaml":        bindingHead + "id: b\npolicy: x\n",
+			"full/none.yaml":     "apiVersion: rap/v1\nkind: PolicyBindings\nbindings: []\n",
 			"broken/b.yaml":      "a: [", // its own problem is enough
 		})
-		got, err := document.LoadBindings([]string{"notes", "full", "list", "profile", "broken"})
-		expectProblems(err,
-			"notes: "+nothing,
-			"list: "+nothing,
-			"profile: "+nothing,
-			"broken/b.yaml: not valid YAML, near line 1",
-		)
-		Expect(got).To(BeNil())
+		var warnings []string
+		warn := func(message string) { warnings = append(warnings, message) }
+		got, err := document.LoadBindings([]string{"notes", "full", "list", "profile", "list/b.yaml"}, warn)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got).To(HaveLen(1))
+		Expect(warnings).To(Equal([]string{
+			"notes: " + nothing,
+			"full/none.yaml:3: bindings: is empty",
+			"list/b.yaml:3: bindings: is empty",
+			"profile: " + nothing,
+			"list/b.yaml:3: bindings: is empty",
+		}))
+
+		warnings = nil
+		_, err = document.LoadBindings([]string{"broken"}, warn)
+		expectProblems(err, "broken/b.yaml: not valid YAML, near line 1")
+		Expect(warnings).To(BeEmpty())
 	})
 
 	Context("with problems in a file", func() {
@@ -128,7 +138,7 @@ var _ = Describe("LoadBindings", func() {
 		DescribeTable("reports them and returns no bindings",
 			func(in string, want ...string) {
 				write(map[string]string{"d/b.yaml": in})
-				got, err := document.LoadBindings([]string{"d"})
+				got, err := document.LoadBindings([]string{"d"}, nil)
 				expectProblems(err, want...)
 				Expect(got).To(BeNil(), "bindings are returned with the error")
 			},
@@ -170,7 +180,7 @@ var _ = Describe("LoadBindings", func() {
 			"agent/c.yaml": bindingHead + "id: c\n",
 			"policy.yaml":  policyHead + "extends: x\n",
 		})
-		_, err := document.LoadBindings([]string{"base", "agent", "missing", "policy.yaml"})
+		_, err := document.LoadBindings([]string{"base", "agent", "missing", "policy.yaml"}, nil)
 		expectProblems(err,
 			"agent/a.yaml:4: bindings[0].id: is already used at base/a.yaml:3",
 			"agent/b.yaml: not valid YAML, near line 1",

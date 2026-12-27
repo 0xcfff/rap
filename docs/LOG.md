@@ -65,3 +65,7 @@ Follows the command: warnings for policies that were not compared, `fetch --offl
 ## [2026-12-27] change | INDEX.md, AGENTS.md, engineering/INDEX.md
 
 `engineering/` also says how the code is checked and released.
+
+## [2026-12-27] change | user-guides/bindings.md
+
+A folder or list without bindings gives a warning, no error.
