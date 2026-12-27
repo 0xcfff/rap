@@ -4,255 +4,244 @@ package resolve_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"testing"
 	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"github.com/0xcfff/rap/internal/document"
 	"github.com/0xcfff/rap/internal/resolve"
 )
 
-const secret = "s3cret-value" // what the scripts print
+const (
+	secret = "s3cret-value" // what the scripts print
 
-// withScript returns a registry whose scheme "x" runs a script of testdata.
-func withScript(t *testing.T, script string, timeout time.Duration) *resolve.Registry {
-	t.Helper()
+	// patience limits waits that end early on success, so it can be long
+	// enough for a loaded machine.
+	patience = 15 * time.Second
+	// tooLong is well above what any limit in these specs allows and below
+	// the 20 seconds and more that the scripts would hang.
+	tooLong = 10 * time.Second
+	// survival is how long to look for a child that should be dead: hang.sh
+	// needs 2 seconds to show that it is alive.
+	survival = 2500 * time.Millisecond
+)
+
+// withCommand returns a registry whose scheme "x" runs the command.
+func withCommand(command string, timeout time.Duration) *resolve.Registry {
+	return resolve.New(map[string]document.ExternalResolver{"x": {Command: command, Timeout: timeout}}, nil)
+}
+
+// withScript is withCommand for a script of testdata.
+func withScript(script string, timeout time.Duration) *resolve.Registry {
+	GinkgoHelper()
 	path, err := filepath.Abs(filepath.Join("../../testdata/resolve", script))
-	if err != nil {
-		t.Fatal(err)
+	Expect(err).NotTo(HaveOccurred())
+	return withCommand(path, timeout)
+}
+
+// withGate is withCommand for a script like count.sh that, instead of taking a
+// fixed time, prints the value only once open was called.
+func withGate() (r *resolve.Registry, open func()) {
+	GinkgoHelper()
+	dir := GinkgoT().TempDir()
+	script, gate := filepath.Join(dir, "gate.sh"), filepath.Join(dir, "open")
+	Expect(os.WriteFile(script, []byte(`#!/bin/sh
+echo call >> "${1#*://}"
+while [ ! -e "${0%/*}/open" ]; do sleep 0.05; done
+echo "`+secret+`"
+`), 0o700)).To(Succeed())
+	return withCommand(script, time.Minute), func() {
+		GinkgoHelper()
+		write(gate, "")
 	}
-	return resolve.New(map[string]document.ExternalResolver{"x": {Command: path, Timeout: timeout}}, nil)
 }
 
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// waitFor waits until the file exists.
-func waitFor(t *testing.T, path string) {
-	t.Helper()
-	for range 500 {
-		if exists(path) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("%s was not created", path)
-}
-
-func calls(t *testing.T, path string) int {
-	t.Helper()
+func calls(path string) int {
+	GinkgoHelper()
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	Expect(err).NotTo(HaveOccurred())
 	return strings.Count(string(data), "\n")
 }
 
-func TestCommandGetsPointerAsOnlyArgument(t *testing.T) {
-	t.Parallel()
-	r := withScript(t, "args.sh", 0)
-	marker := filepath.Join(t.TempDir(), "marker")
-	for _, pointer := range []string{
-		"x://Group/Entry",
-		"x://",
-		"x://My Group/An  Entry ",
-		"x://a&b;c|d>e<f",
-		"x://a; touch " + marker,
-		"x://$(touch " + marker + ")`touch " + marker + "`",
-		`x://"double" 'single' \back $HOME * ?`,
-		"x://line\nbreak",
-	} {
-		got, err := r.Read(context.Background(), pointer, "b.yaml")
-		if want := "1[" + pointer + "]"; err != nil || got != want {
-			t.Errorf("got %q, %v, want %q", got, err, want)
-		}
-	}
-	if exists(marker) {
-		t.Error("a shell has run a part of the pointer")
-	}
+type result struct {
+	value string
+	err   error
 }
 
-func TestCommandLineIsNotSplit(t *testing.T) {
-	t.Parallel()
-	r := resolve.New(map[string]document.ExternalResolver{"x": {Command: "echo hello"}}, nil)
-	_, err := r.Read(context.Background(), "x://a", "b.yaml")
-	wantError(t, err, "", "x://a", "echo hello")
-}
-
-func TestCommandOutputLosesOneLineBreak(t *testing.T) {
-	t.Parallel()
-	got, err := withScript(t, "lines.sh", 0).Read(context.Background(), "x://a", "b.yaml")
-	if want := "one\ntwo\n"; err != nil || got != want {
-		t.Errorf("got %q, %v, want %q", got, err, want)
-	}
-}
-
-func TestCommandWithoutValue(t *testing.T) {
-	t.Parallel()
-	_, err := withScript(t, "empty.sh", 0).Read(context.Background(), "x://a", "b.yaml")
-	wantError(t, err, "", "x://a", "empty")
-}
-
-func TestCommandFails(t *testing.T) {
-	t.Parallel()
-	_, err := withScript(t, "fail.sh", 0).Read(context.Background(), "x://a", "b.yaml")
-	wantError(t, err, secret, "x://a", "fail.sh", "exit status 3", "entry not found\nis the store open?")
-}
-
-func TestCommandIsMissing(t *testing.T) {
-	t.Parallel()
-	_, err := withScript(t, "no-such.sh", 0).Read(context.Background(), "x://a", "b.yaml")
-	wantError(t, err, "", "x://a", "no-such.sh")
-}
-
-func TestCommandTimeoutEndsChildren(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	start := time.Now()
-	_, err := withScript(t, "hang.sh", time.Second).Read(context.Background(), "x://"+dir, "b.yaml")
-	wantError(t, err, secret, "x://"+dir, "hang.sh", "1s", "waiting for the store")
-	if took := time.Since(start); took > 10*time.Second {
-		t.Errorf("took %v", took)
-	}
-	if !exists(filepath.Join(dir, "started")) {
-		t.Fatal("the child has not started")
-	}
-	time.Sleep(2500 * time.Millisecond)
-	if exists(filepath.Join(dir, "survived")) {
-		t.Error("the child has survived")
-	}
-}
-
-func TestCommandTimeoutWithOutputHeldOpen(t *testing.T) {
-	t.Parallel()
-	if _, err := exec.LookPath("setsid"); err != nil {
-		t.Skip("no setsid")
-	}
-	start := time.Now()
-	_, err := withScript(t, "detach.sh", 300*time.Millisecond).Read(context.Background(), "x://a", "b.yaml")
-	wantError(t, err, "", "x://a", "300ms")
-	if took := time.Since(start); took > 10*time.Second {
-		t.Errorf("took %v", took)
-	}
-}
-
-// The output may be incomplete then, so it is not used.
-func TestCommandLeavesChildWithOutput(t *testing.T) {
-	t.Parallel()
-	start := time.Now()
-	_, err := withScript(t, "leave.sh", 0).Read(context.Background(), "x://a", "b.yaml")
-	wantError(t, err, secret, "x://a", "leave.sh", "output open")
-	if took := time.Since(start); took > 10*time.Second {
-		t.Errorf("took %v", took)
-	}
-}
-
-func TestCommandIsCancelled(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+// readInBackground sends the result of Read once it is there.
+func readInBackground(ctx context.Context, r *resolve.Registry, pointer string) <-chan result {
+	results := make(chan result, 1)
 	go func() {
-		for !exists(filepath.Join(dir, "started")) && ctx.Err() == nil {
-			time.Sleep(10 * time.Millisecond)
-		}
-		cancel()
+		defer GinkgoRecover()
+		value, err := r.Read(ctx, pointer, "b.yaml")
+		results <- result{value, err}
 	}()
-	_, err := withScript(t, "hang.sh", 20*time.Second).Read(ctx, "x://"+dir, "b.yaml")
-	wantError(t, err, secret, "x://"+dir)
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("got %v, want context.Canceled", err)
-	}
-	time.Sleep(2500 * time.Millisecond)
-	if exists(filepath.Join(dir, "survived")) {
-		t.Error("the child has survived")
-	}
+	return results
 }
 
-func TestCommandRunsOnce(t *testing.T) {
-	t.Parallel()
-	log := filepath.Join(t.TempDir(), "calls")
-	r := withScript(t, "count.sh", 0)
-	var wg sync.WaitGroup
-	for range 20 {
-		wg.Go(func() {
-			if got, err := r.Read(context.Background(), "x://"+log, "b.yaml"); err != nil || got != secret {
-				t.Errorf("got %q, %v", got, err)
-			}
+var _ = Describe("External command", func() {
+	DescribeTable("gets the pointer as its only argument, without a shell",
+		func(pointer string) {
+			marker := filepath.Join(GinkgoT().TempDir(), "marker")
+			pointer = strings.ReplaceAll(pointer, "{marker}", marker)
+			Expect(withScript("args.sh", 0).Read(context.Background(), pointer, "b.yaml")).To(Equal("1[" + pointer + "]"))
+			Expect(marker).NotTo(BeAnExistingFile(), "a shell has run a part of the pointer")
+		},
+		EntryDescription("%q"),
+		Entry(nil, "x://Group/Entry"),
+		Entry(nil, "x://"),
+		Entry(nil, "x://My Group/An  Entry "),
+		Entry(nil, "x://a&b;c|d>e<f"),
+		Entry(nil, "x://a; touch {marker}"),
+		Entry(nil, "x://$(touch {marker})`touch {marker}`"),
+		Entry(nil, `x://"double" 'single' \back $HOME * ?`),
+		Entry(nil, "x://line\nbreak"),
+	)
+
+	It("is not split into words", func() {
+		_, err := withCommand("echo hello", 0).Read(context.Background(), "x://a", "b.yaml")
+		expectError(err, "", "x://a", "echo hello")
+	})
+
+	It("loses one line break of its output", func() {
+		Expect(withScript("lines.sh", 0).Read(context.Background(), "x://a", "b.yaml")).To(Equal("one\ntwo\n"))
+	})
+
+	It("must print a value", func() {
+		_, err := withScript("empty.sh", 0).Read(context.Background(), "x://a", "b.yaml")
+		expectError(err, "", "x://a", "empty")
+	})
+
+	It("reports a failure with the error output, but not the output", func() {
+		_, err := withScript("fail.sh", 0).Read(context.Background(), "x://a", "b.yaml")
+		expectError(err, secret, "x://a", "fail.sh", "exit status 3", "entry not found\nis the store open?")
+	})
+
+	It("is reported if it is missing", func() {
+		_, err := withScript("no-such.sh", 0).Read(context.Background(), "x://a", "b.yaml")
+		expectError(err, "", "x://a", "no-such.sh")
+	})
+
+	Context("when it hangs", func() {
+		It("is ended after the timeout together with its children", func() {
+			r := withScript("hang.sh", time.Second)
+			var dir string
+			// On a loaded machine the timeout can come before the child has
+			// started. Such a run shows nothing about children: try again.
+			Eventually(func(g Gomega) {
+				dir = GinkgoT().TempDir()
+				start := time.Now()
+				_, err := r.Read(context.Background(), "x://"+dir, "b.yaml")
+				took := time.Since(start)
+				g.Expect(filepath.Join(dir, "started")).To(BeAnExistingFile(), "the child has not started")
+				expectError(err, secret, "x://"+dir, "hang.sh", "1s", "waiting for the store")
+				Expect(took).To(BeNumerically("<=", tooLong))
+			}).WithTimeout(patience).Should(Succeed())
+			Consistently(filepath.Join(dir, "survived")).WithTimeout(survival).WithPolling(50*time.Millisecond).
+				ShouldNot(BeAnExistingFile(), "the child has survived")
 		})
-	}
-	wg.Wait()
-	if got, err := r.Read(context.Background(), "x://"+log, "other/b.yaml"); err != nil || got != secret {
-		t.Errorf("got %q, %v", got, err)
-	}
-	if n := calls(t, log); n != 1 {
-		t.Errorf("the command ran %d times", n)
-	}
-}
 
-func TestFailingCommandRunsOnce(t *testing.T) {
-	t.Parallel()
-	log := filepath.Join(t.TempDir(), "calls")
-	r := withScript(t, "count-fail.sh", 0)
-	for range 2 {
-		_, err := r.Read(context.Background(), "x://"+log, "b.yaml")
-		wantError(t, err, "", "exit status 1")
-	}
-	if n := calls(t, log); n != 1 {
-		t.Errorf("the command ran %d times", n)
-	}
-}
+		It("is given up after the timeout even if a detached child holds the output open", func() {
+			if _, err := exec.LookPath("setsid"); err != nil {
+				Skip("no setsid")
+			}
+			start := time.Now()
+			_, err := withScript("detach.sh", 300*time.Millisecond).Read(context.Background(), "x://a", "b.yaml")
+			took := time.Since(start)
+			expectError(err, "", "x://a", "300ms")
+			Expect(took).To(BeNumerically("<=", tooLong))
+		})
 
-// A caller that gives up must not take the value away from the others.
-func TestCancelledCallerDoesNotAffectOthers(t *testing.T) {
-	t.Parallel()
-	log := filepath.Join(t.TempDir(), "calls")
-	r := withScript(t, "count.sh", 0)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		if _, err := r.Read(ctx, "x://"+log, "b.yaml"); !errors.Is(err, context.Canceled) {
-			t.Errorf("got %v, want context.Canceled", err)
-		}
+		It("is ended with its children when the caller is cancelled", func() {
+			dir := GinkgoT().TempDir()
+			ctx, cancel := context.WithCancel(context.Background())
+			DeferCleanup(cancel)
+			results := readInBackground(ctx, withScript("hang.sh", 20*time.Second), "x://"+dir)
+			Eventually(filepath.Join(dir, "started")).WithTimeout(patience).Should(BeAnExistingFile())
+			cancel()
+			var got result
+			Eventually(results).WithTimeout(patience).Should(Receive(&got))
+			expectError(got.err, secret, "x://"+dir)
+			Expect(got.err).To(MatchError(context.Canceled))
+			Consistently(filepath.Join(dir, "survived")).WithTimeout(survival).WithPolling(50*time.Millisecond).
+				ShouldNot(BeAnExistingFile(), "the child has survived")
+		})
 	})
-	waitFor(t, log)
-	wg.Go(func() {
-		if got, err := r.Read(context.Background(), "x://"+log, "b.yaml"); err != nil || got != secret {
-			t.Errorf("got %q, %v", got, err)
-		}
-	})
-	cancel()
-	wg.Wait()
-}
 
-// A waiting caller can give up while another one reads.
-func TestWaitingCallerIsCancelled(t *testing.T) {
-	t.Parallel()
-	log := filepath.Join(t.TempDir(), "calls")
-	r := withScript(t, "count.sh", 0)
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		if got, err := r.Read(context.Background(), "x://"+log, "b.yaml"); err != nil || got != secret {
-			t.Errorf("got %q, %v", got, err)
-		}
+	// The output may be incomplete then, so it is not used.
+	It("fails if it leaves a child that holds the output open", func() {
+		start := time.Now()
+		_, err := withScript("leave.sh", 0).Read(context.Background(), "x://a", "b.yaml")
+		took := time.Since(start)
+		expectError(err, secret, "x://a", "leave.sh", "output open")
+		Expect(took).To(BeNumerically("<=", tooLong))
 	})
-	waitFor(t, log)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if _, err := r.Read(ctx, "x://"+log, "b.yaml"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("got %v, want context.DeadlineExceeded", err)
-	}
-	wg.Wait()
-	if n := calls(t, log); n != 1 {
-		t.Errorf("the command ran %d times", n)
-	}
-}
+
+	Context("with several callers", func() {
+		var log string
+
+		BeforeEach(func() { log = filepath.Join(GinkgoT().TempDir(), "calls") })
+
+		It("runs once", func() {
+			r := withScript("count.sh", 0)
+			var wg sync.WaitGroup
+			for range 20 {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					Expect(r.Read(context.Background(), "x://"+log, "b.yaml")).To(Equal(secret))
+				})
+			}
+			wg.Wait()
+			Expect(r.Read(context.Background(), "x://"+log, "other/b.yaml")).To(Equal(secret))
+			Expect(calls(log)).To(Equal(1))
+		})
+
+		It("runs once if it fails", func() {
+			r := withScript("count-fail.sh", 0)
+			for range 2 {
+				_, err := r.Read(context.Background(), "x://"+log, "b.yaml")
+				expectError(err, "", "exit status 1")
+			}
+			Expect(calls(log)).To(Equal(1))
+		})
+
+		It("gives the others the value when the first one is cancelled", func(spec SpecContext) {
+			r, open := withGate()
+			ctx, cancel := context.WithCancel(spec)
+			DeferCleanup(cancel)
+
+			first := readInBackground(ctx, r, "x://"+log)
+			Eventually(log).WithTimeout(patience).Should(BeAnExistingFile())
+			second := readInBackground(spec, r, "x://"+log)
+			Consistently(second).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
+
+			cancel()
+			var got result
+			Eventually(first).WithTimeout(patience).Should(Receive(&got))
+			Expect(got.err).To(MatchError(context.Canceled))
+			open()
+			Eventually(second).WithTimeout(patience).Should(Receive(Equal(result{value: secret})))
+		}, SpecTimeout(time.Minute))
+
+		It("lets a waiting one give up while another one reads", func(spec SpecContext) {
+			r, open := withGate()
+			first := readInBackground(spec, r, "x://"+log)
+			Eventually(log).WithTimeout(patience).Should(BeAnExistingFile())
+
+			ctx, cancel := context.WithTimeout(spec, 20*time.Millisecond)
+			DeferCleanup(cancel)
+			_, err := r.Read(ctx, "x://"+log, "b.yaml")
+			Expect(err).To(MatchError(context.DeadlineExceeded))
+
+			open()
+			Eventually(first).WithTimeout(patience).Should(Receive(Equal(result{value: secret})))
+			Expect(calls(log)).To(Equal(1))
+		}, SpecTimeout(time.Minute))
+	})
+})

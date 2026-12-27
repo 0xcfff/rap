@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"github.com/0xcfff/rap/internal/document"
 	"github.com/0xcfff/rap/internal/resolve"
@@ -18,148 +20,144 @@ func env(vars map[string]string) func(string) (string, bool) {
 	}
 }
 
-func write(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+func write(path, content string) {
+	GinkgoHelper()
+	Expect(os.MkdirAll(filepath.Dir(path), 0o700)).To(Succeed())
+	Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
 }
 
-// wantError checks that err has all parts and does not have the secret.
-func wantError(t *testing.T, err error, secret string, parts ...string) {
-	t.Helper()
-	if err == nil {
-		t.Fatal("no error")
-	}
+// expectError checks that err has all parts and does not have the secret.
+func expectError(err error, secret string, parts ...string) {
+	GinkgoHelper()
+	Expect(err).To(HaveOccurred())
 	for _, part := range parts {
-		if !strings.Contains(err.Error(), part) {
-			t.Errorf("error %q does not contain %q", err, part)
-		}
+		Expect(err.Error()).To(ContainSubstring(part))
 	}
-	if secret != "" && strings.Contains(err.Error(), secret) {
-		t.Errorf("error %q contains the secret", err)
+	if secret != "" {
+		Expect(err.Error()).NotTo(ContainSubstring(secret), "the error contains the secret")
 	}
 }
 
-func TestIsPointer(t *testing.T) {
-	r := resolve.New(map[string]document.ExternalResolver{"kpx": {Command: "resolve-kpx"}}, nil)
-	for value, want := range map[string]bool{
-		"env://TOKEN":            true,
-		"file://token.txt":       true,
-		"file:///run/token":      true,
-		"kpx://Entry/Password":   true,
-		"https://example.com":    false,
-		"sops://secrets.yaml":    false,
-		"env:TOKEN":              false,
-		"env":                    false,
-		"ENV://TOKEN":            false,
-		" env://TOKEN":           false,
-		"see env://TOKEN":        false,
-		"://x":                   false,
-		"":                       false,
-		"https://x/?u=env://TOK": false,
-	} {
-		if got := r.IsPointer(value); got != want {
-			t.Errorf("IsPointer(%q) = %v, want %v", value, got, want)
-		}
-	}
-}
+var _ = Describe("Registry", func() {
+	DescribeTable("recognizes a pointer by its scheme",
+		func(value string, want bool) {
+			r := resolve.New(map[string]document.ExternalResolver{"kpx": {Command: "resolve-kpx"}}, nil)
+			Expect(r.IsPointer(value)).To(Equal(want))
+		},
+		EntryDescription("%q: %v"),
+		Entry(nil, "env://TOKEN", true),
+		Entry(nil, "file://token.txt", true),
+		Entry(nil, "file:///run/token", true),
+		Entry(nil, "kpx://Entry/Password", true),
+		Entry(nil, "https://example.com", false),
+		Entry(nil, "sops://secrets.yaml", false),
+		Entry(nil, "env:TOKEN", false),
+		Entry(nil, "env", false),
+		Entry(nil, "ENV://TOKEN", false),
+		Entry(nil, " env://TOKEN", false),
+		Entry(nil, "see env://TOKEN", false),
+		Entry(nil, "://x", false),
+		Entry(nil, "", false),
+		Entry(nil, "https://x/?u=env://TOK", false),
+	)
 
-func TestReadLiteral(t *testing.T) {
-	_, err := resolve.New(nil, nil).Read(context.Background(), "s3cret", "b.yaml")
-	wantError(t, err, "s3cret", "not a pointer")
-}
+	It("does not quote a literal, which may be a secret", func() {
+		_, err := resolve.New(nil, nil).Read(context.Background(), "s3cret", "b.yaml")
+		expectError(err, "s3cret", "not a pointer")
+	})
 
-func TestReadEnv(t *testing.T) {
-	r := resolve.New(nil, env(map[string]string{"TOKEN": "s3cret\n", "EMPTY": ""}))
-	// A variable is taken as it is, line break included.
-	if got, err := r.Read(context.Background(), "env://TOKEN", "b.yaml"); err != nil || got != "s3cret\n" {
-		t.Errorf("got %q, %v", got, err)
-	}
-	for pointer, reason := range map[string]string{
-		"env://MISSING": "not set",
-		"env://EMPTY":   "empty",
-		"env://":        "no variable name",
-	} {
-		_, err := r.Read(context.Background(), pointer, "b.yaml")
-		wantError(t, err, "", pointer, reason)
-	}
-}
+	Describe("env://", func() {
+		vars := env(map[string]string{"TOKEN": "s3cret\n", "EMPTY": ""})
 
-func TestReadEnvOfProcess(t *testing.T) {
-	t.Setenv("RAP_TEST_TOKEN", "s3cret")
-	if got, err := resolve.New(nil, nil).Read(context.Background(), "env://RAP_TEST_TOKEN", "b.yaml"); err != nil || got != "s3cret" {
-		t.Errorf("got %q, %v", got, err)
-	}
-}
+		It("takes a variable as it is, line break included", func() {
+			Expect(resolve.New(nil, vars).Read(context.Background(), "env://TOKEN", "b.yaml")).To(Equal("s3cret\n"))
+		})
 
-func TestReadFile(t *testing.T) {
-	dir := t.TempDir()
-	binding := filepath.Join(dir, "bindings", "b.yaml")
-	write(t, filepath.Join(dir, "bindings", "token"), "near\n")
-	write(t, filepath.Join(dir, "token"), "above\n\n")
-	write(t, filepath.Join(dir, "a b&c%20"), "odd name")
-	write(t, filepath.Join(dir, "crlf"), "windows\r\n")
-	write(t, filepath.Join(dir, "empty"), "\n")
+		DescribeTable("refuses a variable that is",
+			func(pointer, reason string) {
+				_, err := resolve.New(nil, vars).Read(context.Background(), pointer, "b.yaml")
+				expectError(err, "", pointer, reason)
+			},
+			Entry("missing", "env://MISSING", "not set"),
+			Entry("empty", "env://EMPTY", "empty"),
+			Entry("not named", "env://", "no variable name"),
+		)
 
-	r := resolve.New(nil, nil)
-	for pointer, want := range map[string]string{
-		"file://token":                "near",
-		"file://./token":              "near",
-		"file://../token":             "above\n",
-		"file://" + dir + "/token":    "above\n",
-		"file://" + dir + "/a b&c%20": "odd name",
-		"file://" + dir + "/crlf":     "windows",
-	} {
-		if got, err := r.Read(context.Background(), pointer, binding); err != nil || got != want {
-			t.Errorf("%s: got %q, %v, want %q", pointer, got, err, want)
-		}
-	}
-	for pointer, reason := range map[string]string{
-		"file://missing":  filepath.Join(dir, "bindings", "missing"),
-		"file://../empty": "empty",
-		"file://..":       "directory",
-		"file://":         "no path",
-	} {
-		_, err := r.Read(context.Background(), pointer, binding)
-		wantError(t, err, "", pointer, reason)
-	}
-}
+		It("reads the environment of the process by default", func() {
+			GinkgoT().Setenv("RAP_TEST_TOKEN", "s3cret")
+			Expect(resolve.New(nil, nil).Read(context.Background(), "env://RAP_TEST_TOKEN", "b.yaml")).To(Equal("s3cret"))
+		})
+	})
 
-func TestSameRelativePointerInTwoFolders(t *testing.T) {
-	dir := t.TempDir()
-	r := resolve.New(nil, nil)
-	for _, name := range []string{"one", "two"} {
-		write(t, filepath.Join(dir, name, "token"), name)
-		got, err := r.Read(context.Background(), "file://token", filepath.Join(dir, name, "b.yaml"))
-		if err != nil || got != name {
-			t.Errorf("%s: got %q, %v", name, got, err)
-		}
-	}
-}
+	Describe("file://", func() {
+		Context("with a binding in a folder", func() {
+			var dir, binding string
 
-func TestFileIsReadOnce(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token")
-	r := resolve.New(nil, nil)
-	for _, content := range []string{"first", "second"} {
-		write(t, path, content)
-		if got, err := r.Read(context.Background(), "file://token", path); err != nil || got != "first" {
-			t.Errorf("got %q, %v", got, err)
-		}
-	}
-}
+			// inDir puts the folder of this spec into a table value.
+			inDir := func(s string) string { return strings.ReplaceAll(s, "{dir}", dir) }
 
-func TestBuiltInResolversCannotBeReplaced(t *testing.T) {
-	other := document.ExternalResolver{Command: "/nonexistent/other"}
-	path := filepath.Join(t.TempDir(), "token")
-	write(t, path, "from file")
-	r := resolve.New(map[string]document.ExternalResolver{"env": other, "file": other}, env(map[string]string{"A": "from env"}))
-	for pointer, want := range map[string]string{"env://A": "from env", "file://" + path: "from file"} {
-		if got, err := r.Read(context.Background(), pointer, "b.yaml"); err != nil || got != want {
-			t.Errorf("%s: got %q, %v", pointer, got, err)
-		}
-	}
-}
+			BeforeEach(func() {
+				dir = GinkgoT().TempDir()
+				binding = filepath.Join(dir, "bindings", "b.yaml")
+				write(filepath.Join(dir, "bindings", "token"), "near\n")
+				write(filepath.Join(dir, "token"), "above\n\n")
+				write(filepath.Join(dir, "a b&c%20"), "odd name")
+				write(filepath.Join(dir, "crlf"), "windows\r\n")
+				write(filepath.Join(dir, "empty"), "\n")
+			})
+
+			DescribeTable("reads",
+				func(pointer, want string) {
+					Expect(resolve.New(nil, nil).Read(context.Background(), inDir(pointer), binding)).To(Equal(want))
+				},
+				Entry("a file next to the binding", "file://token", "near"),
+				Entry("a path that starts with a dot", "file://./token", "near"),
+				Entry("a file above, without one line break", "file://../token", "above\n"),
+				Entry("an absolute path", "file://{dir}/token", "above\n"),
+				Entry("an odd name as it is", "file://{dir}/a b&c%20", "odd name"),
+				Entry("a file with a Windows line break", "file://{dir}/crlf", "windows"),
+			)
+
+			DescribeTable("refuses",
+				func(pointer, reason string) {
+					_, err := resolve.New(nil, nil).Read(context.Background(), pointer, binding)
+					expectError(err, "", pointer, inDir(reason))
+				},
+				Entry("a missing file", "file://missing", filepath.Join("{dir}", "bindings", "missing")),
+				Entry("an empty file", "file://../empty", "empty"),
+				Entry("a folder", "file://..", "directory"),
+				Entry("an empty path", "file://", "no path"),
+			)
+		})
+
+		It("tells equal relative pointers in two folders apart", func() {
+			dir := GinkgoT().TempDir()
+			r := resolve.New(nil, nil)
+			for _, name := range []string{"one", "two"} {
+				write(filepath.Join(dir, name, "token"), name)
+				Expect(r.Read(context.Background(), "file://token", filepath.Join(dir, name, "b.yaml"))).To(Equal(name))
+			}
+		})
+
+		It("reads a file once", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "token")
+			r := resolve.New(nil, nil)
+			for _, content := range []string{"first", "second"} {
+				write(path, content)
+				Expect(r.Read(context.Background(), "file://token", path)).To(Equal("first"))
+			}
+		})
+	})
+
+	DescribeTable("does not let an external resolver replace",
+		func(pointer, want string) {
+			path := filepath.Join(GinkgoT().TempDir(), "token")
+			write(path, "from file")
+			other := document.ExternalResolver{Command: "/nonexistent/other"}
+			r := resolve.New(map[string]document.ExternalResolver{"env": other, "file": other}, env(map[string]string{"A": "from env"}))
+			Expect(r.Read(context.Background(), strings.ReplaceAll(pointer, "{path}", path), "b.yaml")).To(Equal(want))
+		},
+		Entry("env", "env://A", "from env"),
+		Entry("file", "file://{path}", "from file"),
+	)
+})
