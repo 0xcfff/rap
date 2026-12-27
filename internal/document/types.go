@@ -1,5 +1,5 @@
 // Package document reads the YAML files that users write: policies, bindings,
-// rap.yaml and values files. It checks everything that can be checked by
+// rap.yaml and values files, and reads and writes profiles. It checks everything that can be checked by
 // looking at one file; what needs the parent policy is checked by package
 // policy.
 //
