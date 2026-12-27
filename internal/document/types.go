@@ -1,0 +1,74 @@
+// Package document reads the YAML files that users write: policies, bindings,
+// rap.yaml and values files. It checks everything that can be checked by
+// looking at one file; what needs the parent policy is checked by package
+// policy.
+//
+// Values in parameters, defaults and metadata are plain Go values: string,
+// bool, int, float64, []any and map[string]any.
+package document
+
+import (
+	"time"
+
+	"github.com/0xcfff/rap/internal/diag"
+)
+
+// APIVersion is the only accepted apiVersion.
+const APIVersion = "rap/v1"
+
+// Type is the type of a policy variable.
+type Type string
+
+const (
+	String  Type = "string"
+	Number  Type = "number"
+	Boolean Type = "boolean"
+	List    Type = "list"
+	Object  Type = "object"
+)
+
+// Policy is a document of kind ResourceAccessPolicy. Expressions in it are
+// still text.
+type Policy struct {
+	Source     diag.Source
+	Extends    string
+	Vars       map[string]Var
+	Parameters map[string]any
+}
+
+// Var is an entry of a policy's vars.
+type Var struct {
+	Type       Type // empty if not given
+	Default    any  // may contain expressions
+	HasDefault bool // tells "default: null" and no default apart
+	Secret     bool
+}
+
+// Binding is a PolicyBinding or one entry of PolicyBindings.
+type Binding struct {
+	Source     diag.Source
+	ID         string
+	Policy     string // the reference as written
+	Parameters map[string]any
+	Partial    bool // resolve: partial
+	Metadata   map[string]any
+}
+
+// Config is the settings file rap.yaml.
+type Config struct {
+	Source    diag.Source
+	Sources   map[string]string           // prefix to repository and folder
+	Resolvers map[string]ExternalResolver // by scheme, without "://"
+}
+
+// ExternalResolver is a command that reads pointers of one scheme.
+type ExternalResolver struct {
+	Command string
+	Timeout time.Duration // 0 if not given
+}
+
+// Values is the content of a file given with --values.
+type Values struct {
+	Source diag.Source
+	Data   map[string]any
+}

@@ -1,0 +1,136 @@
+// Package policy evaluates policy chains: it follows a policy to its core
+// policy, applies what every level fixes, seals or passes on, and fills the
+// rest from a binding.
+package policy
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/0xcfff/rap/internal/diag"
+	"github.com/0xcfff/rap/internal/document"
+)
+
+// RenderSecrets is the core policy that carries secrets for templates and
+// gives no access. It cannot be extended.
+const RenderSecrets = "core.render.secrets"
+
+// Address identifies a policy file. It is comparable, which is how cycles are
+// found. Repository and Commit are empty for a file on this machine.
+type Address struct {
+	Repository string // e.g. "github.com/acme/infra"
+	Commit     string // full commit ID
+	Path       string // cleaned; inside Repository, or on this machine
+}
+
+// Loader finds the policies that are not built in. The evaluator handles core
+// policies itself and never asks for them. Implementations: LocalLoader; later
+// one for Git and one for the policies carried in a profile.
+type Loader interface {
+	// Load reads the policy that ref names. from is the file that contains
+	// ref: local references are relative to it, and a remote file may not use
+	// the prefixes of rap.yaml. Errors about ref say only the reason; the
+	// evaluator adds the file and field.
+	Load(ctx context.Context, ref string, from Address) (*Loaded, error)
+}
+
+// Loaded is a policy together with where it was found.
+type Loaded struct {
+	Address Address
+	Policy  *document.Policy
+}
+
+// Pointers gives the evaluator the values behind pointers such as env://NAME.
+// What it does decides whether secrets are read, made up or left out.
+type Pointers interface {
+	// IsPointer reports whether a string starts with a known scheme.
+	IsPointer(value string) bool
+	// Value returns a value for p. A string for a number or boolean variable
+	// is converted by the evaluator.
+	Value(ctx context.Context, p Pointer) (any, error)
+}
+
+// Pointer is a pointer in a binding and the variable it fills.
+type Pointer struct {
+	Text    string // e.g. "env://TOKEN"
+	File    string // the binding's file, for relative paths
+	Binding string // the binding's ID
+	Name    string // the variable
+	Type    document.Type
+	Secret  bool
+}
+
+// Variable is an open variable: something a binding or a later policy fills.
+type Variable struct {
+	Name     string
+	Type     document.Type
+	Secret   bool
+	Required bool
+	Default  any // if not Required
+}
+
+// Parameter is a parameter of the core policy with its value. Printing one
+// with package fmt never shows a secret.
+type Parameter struct {
+	Name   string
+	Value  any
+	Secret bool
+	// Pointer is set if the value is exactly that of one pointer.
+	Pointer string
+}
+
+// Format implements fmt.Formatter for every verb.
+func (p Parameter) Format(f fmt.State, _ rune) {
+	if p.Secret {
+		io.WriteString(f, p.Name+"=<secret>")
+		return
+	}
+	fmt.Fprintf(f, "%s=%v", p.Name, p.Value)
+}
+
+// Description says what a policy needs and what it fixes. Lists are sorted by
+// name.
+type Description struct {
+	Chain []string // references from the given policy to its core policy
+	Open  []Variable
+	// Fixed are the parameters nobody can change any more. Expressions that
+	// depend on open variables or the binding's ID are left as text.
+	Fixed []Parameter
+}
+
+// ResolvedBinding is a binding resolved to its core policy.
+type ResolvedBinding struct {
+	Source       diag.Source
+	ID           string
+	ResolvedFrom string // the reference in the binding
+	Policy       string // the core policy
+	// Parameters has every parameter of the core policy that has a value,
+	// defaults included, sorted by name.
+	Parameters []Parameter
+	// Open are the variables without a value and without a default. It is
+	// empty unless the binding is partial.
+	Open     []Variable
+	Metadata map[string]any
+}
+
+// Evaluator evaluates policies.
+type Evaluator struct {
+	loader Loader
+}
+
+// NewEvaluator returns an evaluator that finds policies with l.
+func NewEvaluator(l Loader) *Evaluator {
+	return &Evaluator{loader: l}
+}
+
+// Describe reports what the policy ref needs. ref is relative to the current
+// folder. set fills variables as a binding would, but may set secrets.
+func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any) (*Description, error) {
+	return nil, diag.NotImplemented("describing policies")
+}
+
+// Evaluate resolves a binding. It checks everything, including the values.
+func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers) (*ResolvedBinding, error) {
+	return nil, diag.NotImplemented("evaluating policies")
+}

@@ -1,0 +1,6 @@
+apiVersion: rap/v1
+kind: PolicyBinding
+id: telegram
+policy: ./policy.yaml
+parameters:
+  token: env://TELEGRAM_BOT_TOKEN

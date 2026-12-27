@@ -1,0 +1,126 @@
+// Package cli is the rap command, runnable in-process: everything it reads
+// from or writes to the outside comes in through Invocation, except files.
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+)
+
+// Exit codes.
+const (
+	exitOK     = 0
+	exitFailed = 1
+	exitUsage  = 2
+)
+
+// Invocation is one run of the command.
+type Invocation struct {
+	Args   []string // without the program name
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+	// StdoutIsTerminal makes render refuse to print secrets.
+	StdoutIsTerminal bool
+}
+
+// command runs with the arguments after its name. Wrong usage is reported with
+// usagef, everything else with any other error.
+type command struct {
+	name, summary string
+	run           func(ctx context.Context, inv *Invocation, args []string) error
+}
+
+func commands() []command {
+	return []command{
+		{"validate", "check policies and bindings", validate},
+		{"show", "show what a policy needs or what a binding resolves to", show},
+		{"render", "write files from bindings through a template", render},
+		{"version", "show the tool and format versions", version},
+	}
+}
+
+// Run executes the command and returns its exit code.
+func Run(ctx context.Context, inv Invocation) int {
+	if len(inv.Args) == 0 {
+		usage(inv.Stderr)
+		return exitUsage
+	}
+	name, args := inv.Args[0], inv.Args[1:]
+	switch name {
+	case "help", "-h", "-help", "--help":
+		usage(inv.Stdout)
+		return exitOK
+	}
+	for _, c := range commands() {
+		if c.name != name {
+			continue
+		}
+		err := c.run(ctx, &inv, args)
+		var wrong usageError
+		switch {
+		case err == nil, errors.Is(err, flag.ErrHelp):
+			return exitOK
+		case errors.As(err, &wrong):
+			fmt.Fprintf(inv.Stderr, "rap %s: %v\n", name, err)
+			return exitUsage
+		default:
+			fmt.Fprintf(inv.Stderr, "rap %s: %v\n", name, err)
+			return exitFailed
+		}
+	}
+	fmt.Fprintf(inv.Stderr, "rap: unknown command %q\n", name)
+	usage(inv.Stderr)
+	return exitUsage
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, "Usage: rap <command> [flags]\n\nCommands:\n")
+	for _, c := range commands() {
+		fmt.Fprintf(w, "  %-10s %s\n", c.name, c.summary)
+	}
+}
+
+type usageError struct{ msg string }
+
+func (e usageError) Error() string { return e.msg }
+
+func usagef(format string, args ...any) error {
+	return usageError{fmt.Sprintf(format, args...)}
+}
+
+// newFlags returns an empty flag set for a command; parse it with parseFlags.
+func newFlags(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet("rap "+name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+// parseFlags parses args and returns the positional ones. Unlike flag alone it
+// accepts flags after them, as in "rap show POLICY --set a=b". Help goes to
+// stdout.
+func parseFlags(inv *Invocation, fs *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				fmt.Fprintf(inv.Stdout, "Usage of %s:\n", fs.Name())
+				fs.SetOutput(inv.Stdout)
+				fs.PrintDefaults()
+				return nil, err
+			}
+			return nil, usagef("%v", err)
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			return positional, nil
+		}
+		if n := len(args) - len(rest); n > 0 && args[n-1] == "--" {
+			return append(positional, rest...), nil
+		}
+		positional, args = append(positional, rest[0]), rest[1:]
+	}
+}
