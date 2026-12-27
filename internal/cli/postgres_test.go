@@ -46,6 +46,27 @@ var _ = Describe("a PostgreSQL connection string", func() {
 		Entry("with a host name", "db.example.com", "db.example.com:5433"),
 		Entry("with an IPv4 address", "192.0.2.1", "192.0.2.1:5433"),
 		Entry("with an IPv6 address", "2001:db8::1", "[2001:db8::1]:5433"),
+		Entry("with a host name that has a port", "db.example.com:5440", "db.example.com:5440"),
+		Entry("with an IPv6 address that has a port", "[2001:db8::1]:5440", "[2001:db8::1]:5440"),
+		Entry("with an IPv6 address in brackets", "[::1]", "[::1]:5433"),
+	)
+
+	DescribeTable("has other hosts and their ports as parameters", func(host, wantHosts, wantPorts string) {
+		text := renderURL(host, 5433, "db", "user", "pw"+oddText, "disable")
+		Expect(text).To(MatchRegexp(`^[A-Za-z0-9%:/@?=&._~-]+$`))
+		u, err := url.Parse(text)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(u.Host).To(BeEmpty())
+		Expect(u.Path).To(Equal("/db"))
+		Expect(u.Query()).To(Equal(url.Values{"host": {wantHosts}, "port": {wantPorts}, "sslmode": {"disable"}}))
+	},
+		Entry("a socket folder", "/var/run/postgresql", "/var/run/postgresql", "5433"),
+		Entry("a socket folder with a port", "/var/run/postgresql:5440", "/var/run/postgresql", "5440"),
+		Entry("a list", "db1,db2", "db1,db2", "5433,5433"),
+		Entry("a list in which some have a port", "db1:5440,2001:db8::1,[::1]:5441,/tmp", "db1,2001:db8::1,::1,/tmp", "5440,5433,5441,5433"),
+		Entry("an IPv6 address with a zone", "fe80::1%eth0", "fe80::1%eth0", "5433"),
+		Entry("special characters", "/tmp/a b+c&d#e", "/tmp/a b+c&d#e", "5433"),
+		Entry("nothing, for the default of the client", "", "", "5433"),
 	)
 })
 

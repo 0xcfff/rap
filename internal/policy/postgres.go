@@ -1,7 +1,6 @@
 package policy
 
 import (
-	"net/netip"
 	"slices"
 	"strings"
 
@@ -10,7 +9,9 @@ import (
 
 // postgresPolicy is a connection to a PostgreSQL database.
 var postgresPolicy = &corePolicy{name: "core.db.postgres", vars: []coreVariable{
-	{name: "host", typ: document.String, check: checkHostOnly},
+	// Not checked: PostgreSQL takes names, addresses, socket folders and lists,
+	// also with ports, and what it takes is up to the client.
+	{name: "host", typ: document.String},
 	{name: "port", typ: document.Number, def: 5432, check: checkPort},
 	{name: "database", typ: document.String, check: checkLabel},
 	{name: "username", typ: document.String, check: checkLabel},
@@ -20,15 +21,6 @@ var postgresPolicy = &corePolicy{name: "core.db.postgres", vars: []coreVariable{
 
 // sslModes are the values that libpq knows, the weakest first.
 var sslModes = []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
-
-// checkHostOnly checks a host whose port is a variable of its own.
-func checkHostOnly(v *value) error {
-	s := v.scalar.(string)
-	if _, err := netip.ParseAddr(s); err != nil && strings.Contains(s, ":") {
-		return v.errorf("not a valid host: use only a name or an IP address; the port has its own variable")
-	}
-	return checkHost(v)
-}
 
 func checkPort(v *value) error {
 	if n, ok := v.scalar.(int); !ok || n < 1 || n > 65535 {

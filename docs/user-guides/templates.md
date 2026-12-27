@@ -46,6 +46,33 @@ A template writes text and knows nothing about the format around it. A secret wi
 - YAML or JSON: `{{ .secrets.token | toJson }}` for a string, `toYaml` for lists and maps.
 - URLs: `{{ .secrets.password | urlquery | replace "+" "%20" }}`. `urlquery` writes a space as `+`, which is wrong before the `?`.
 
+## PostgreSQL connection strings
+
+[database.env.tmpl](../../examples/database.env.tmpl) writes a URL for `libpq` and the clients that read the same form. One name or IP address stands before the database, as in the output above. A socket folder or a list of hosts goes behind the `?`, each host with its port:
+
+```yaml
+# replicas.yaml
+apiVersion: rap/v1
+kind: PolicyBindings
+bindings:
+  - id: replicas
+    policy: core.db.postgres
+    parameters: { host: "db1.example.com,db2.example.com:5433", database: crm, username: app, password: env://CRM_DATABASE_PASSWORD }
+  - id: socket
+    policy: core.db.postgres
+    parameters: { host: /var/run/postgresql, database: crm, username: app, password: env://CRM_DATABASE_PASSWORD }
+```
+
+```console
+$ rap render --bindings replicas.yaml --template database.env.tmpl --fake-secrets
+REPLICAS=postgres://app:fake-replicas-password@/crm?host=db1.example.com%2Cdb2.example.com&port=5432%2C5433&sslmode=verify-full
+SOCKET=postgres://app:fake-socket-password@/crm?host=%2Fvar%2Frun%2Fpostgresql&port=5432&sslmode=verify-full
+```
+
+- Such a URL contains `&`. A shell that reads the file needs quotes around it; `docker --env-file` must not have them.
+- Clients do not use TLS on a socket, whatever `sslmode` says.
+- A client that does not know this form needs a template of its own.
+
 ## Values that are not secret
 
 Put them into a YAML file and name it with `--values`. It is a plain map without `apiVersion`. Pointers in it are not read.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -69,6 +71,37 @@ func connect(ctx context.Context, url string) *pgx.Conn {
 	DeferCleanup(func(ctx context.Context) error { return conn.Close(ctx) })
 	return conn
 }
+
+// forward passes connections to on and at to the server until the spec ends. It
+// returns the address that it listens on.
+func forward(on, at, network, address string) net.Addr {
+	GinkgoHelper()
+	l, err := net.Listen(on, at)
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(l.Close)
+	go func() {
+		for {
+			client, err := l.Accept()
+			if err != nil {
+				return // closed
+			}
+			server, err := net.Dial(network, address)
+			if err != nil {
+				client.Close()
+				continue
+			}
+			pass := func(to, from net.Conn) {
+				_, _ = io.Copy(to, from)
+				to.Close()
+			}
+			go pass(server, client)
+			go pass(client, server)
+		}
+	}()
+	return l.Addr()
+}
+
+func portOf(a net.Addr) int { return a.(*net.TCPAddr).Port }
 
 var _ = Describe("a spec that cannot reach the PostgreSQL server", func() {
 	It("fails without telling the password", func(ctx context.Context) {
@@ -144,5 +177,45 @@ var _ = Describe("a PostgreSQL server", Ordered, func() {
 		Entry("with every special character", oddText, oddText),
 		Entry("with text that looks encoded", "%2B+%20", "%2B+%20%%25"),
 		Entry("with spaces and quotes at the ends", ` "x' `, ` '"x"' `),
+	)
+
+	// The server can run elsewhere, so each host is a port or socket of this
+	// machine that leads to it. port is the parameter of the binding.
+	DescribeTable("is reached through", func(ctx context.Context, hosts func(forward func(network, address string) net.Addr) (host string, port int)) {
+		name := "rap" + rand.Text()[:8]
+		execute(ctx, "CREATE ROLE %I LOGIN PASSWORD %L", name, oddText)
+		DeferCleanup(func(ctx context.Context) { execute(ctx, "DROP ROLE %I", name) })
+
+		server := admin.Config()
+		network, address := pgconn.NetworkAddress(server.Host, server.Port)
+		host, port := hosts(func(on, at string) net.Addr {
+			GinkgoHelper()
+			return forward(on, at, network, address)
+		})
+		var user string
+		Expect(connect(ctx, renderURL(host, port, server.Database, name, oddText, sslmode)).
+			QueryRow(ctx, "SELECT current_user").Scan(&user)).To(Succeed())
+		Expect(user).To(Equal(name))
+	},
+		Entry("a name", func(forward func(network, address string) net.Addr) (string, int) {
+			return "localhost", portOf(forward("tcp", "127.0.0.1:0"))
+		}),
+		Entry("an IPv6 address", func(forward func(network, address string) net.Addr) (string, int) {
+			return "::1", portOf(forward("tcp", "[::1]:0"))
+		}),
+		Entry("an IPv6 address with a port", func(forward func(network, address string) net.Addr) (string, int) {
+			return fmt.Sprintf("[::1]:%d", portOf(forward("tcp", "[::1]:0"))), 1
+		}),
+		Entry("a socket folder", func(forward func(network, address string) net.Addr) (string, int) {
+			dir := GinkgoT().TempDir()
+			forward("unix", filepath.Join(dir, ".s.PGSQL.5433"))
+			return dir, 5433
+		}),
+		Entry("the second host of a list with one port", func(forward func(network, address string) net.Addr) (string, int) {
+			return GinkgoT().TempDir() + ",127.0.0.1", portOf(forward("tcp", "127.0.0.1:0"))
+		}),
+		Entry("the last host of a list with a port for some", func(forward func(network, address string) net.Addr) (string, int) {
+			return fmt.Sprintf("127.0.0.1:1,localhost,[::1]:%d", portOf(forward("tcp", "[::1]:0"))), 1
+		}),
 	)
 })

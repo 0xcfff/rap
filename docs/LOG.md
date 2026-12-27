@@ -69,3 +69,7 @@ Follows the command: warnings for policies that were not compared, `fetch --offl
 ## [2026-12-27] change | user-guides/bindings.md
 
 A folder or list without bindings gives a warning, no error.
+
+## [2026-12-27] change | user-guides/policy-reference.md, templates.md
+
+`host` of `core.db.postgres` takes socket folders and lists too; how the connection string looks for them.

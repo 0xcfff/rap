@@ -108,9 +108,10 @@ Fill in:
   sslmode   string, default verify-full
 ```
 
-- `host` is one name or IP address, without a port. Socket paths and lists of hosts are errors.
+- `host` is whatever PostgreSQL supports: a name, an IP address, the folder of a socket such as `/var/run/postgresql`, or a list such as `db1,db2`. `rap` does not check it.
+- `port` is one number for all hosts. To give a host its own, write it in `host`: `db1:5433,db2` or `[2001:db8::1]:5433`.
 - `sslmode` is one of `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. Only the last checks both the certificate and the host name.
-- The program that connects gets the password itself. [database.env.tmpl](../../examples/database.env.tmpl) renders a connection string.
+- The program that connects gets the password itself. [database.env.tmpl](../../examples/database.env.tmpl) renders a [connection string](templates.md#postgresql-connection-strings) for every kind of host.
 
 ### core.render.secrets
 
