@@ -23,9 +23,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
@@ -113,6 +116,46 @@ type Engine struct {
 	loader    *source.Loader
 	store     *git.Store
 	warn      func(string)
+	inputs    *fileSet
+}
+
+// fileSet collects the names of files. It is safe for concurrent use.
+type fileSet struct {
+	mu    sync.Mutex
+	names map[string]bool
+}
+
+func (s *fileSet) add(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.names == nil {
+		s.names = map[string]bool{}
+	}
+	s.names[name] = true
+}
+
+// noteLocal is a policy.Loader that collects the local files it has read.
+type noteLocal struct {
+	policy.Loader
+	files *fileSet
+}
+
+func (l noteLocal) Load(ctx context.Context, ref string, from policy.Address) (*policy.Loaded, error) {
+	p, err := l.Loader.Load(ctx, ref, from)
+	if err == nil && p.Address.Repository == "" {
+		l.files.add(p.Address.Path)
+	}
+	return p, err
+}
+
+// InputFiles returns the local files that the bindings and policies used so far
+// refer to: policies, and what file:// pointers name, also if it was not read.
+// A program that writes a file should not replace one of them, nor a file that
+// it named itself.
+func (e *Engine) InputFiles() []string {
+	e.inputs.mu.Lock()
+	defer e.inputs.mu.Unlock()
+	return slices.Sorted(maps.Keys(e.inputs.names))
 }
 
 // New returns an Engine.
@@ -134,12 +177,14 @@ func New(o Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	inputs := &fileSet{}
 	return &Engine{
-		evaluator: policy.NewEvaluator(loader),
+		evaluator: policy.NewEvaluator(noteLocal{loader, inputs}),
 		registry:  resolve.New(config.Resolvers, o.LookupEnv),
 		loader:    loader,
 		store:     store,
 		warn:      warn,
+		inputs:    inputs,
 	}, nil
 }
 
@@ -203,7 +248,7 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 		errs   []error
 	)
 	for _, b := range bindings {
-		r, err := e.evaluator.Evaluate(ctx, b, pointers{e.registry, s})
+		r, err := e.evaluator.Evaluate(ctx, b, e.pointers(s))
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -246,11 +291,17 @@ func (e *Engine) Render(ctx context.Context, template string, bindings []*Resolv
 type pointers struct {
 	registry *resolve.Registry
 	secrets  Secrets
+	files    *fileSet
 }
+
+func (e *Engine) pointers(s Secrets) policy.Pointers { return pointers{e.registry, s, e.inputs} }
 
 func (p pointers) IsPointer(value string) bool { return p.registry.IsPointer(value) }
 
 func (p pointers) Value(ctx context.Context, ptr policy.Pointer) (any, error) {
+	if name, ok := p.registry.File(ptr.Text, ptr.File); ok {
+		p.files.add(name)
+	}
 	if p.secrets == ReadSecrets {
 		return p.registry.Read(ctx, ptr.Text, ptr.File)
 	}

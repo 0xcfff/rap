@@ -20,7 +20,7 @@ Flags can be written with one or two hyphens, as `--flag value` or `--flag=value
 | --- | --- |
 | 0 | Success. There can be warnings. |
 | 1 | The input is wrong or a step failed. |
-| 2 | Wrong usage: an unknown command or flag, a missing or contradicting flag, or secrets that would go to a terminal. |
+| 2 | Wrong usage: an unknown command or flag, a missing or contradicting flag, an output that is also an input, or secrets that would go to a terminal. |
 
 Results go to standard output or `--output`; errors and warnings go to standard error. An error in a file starts with the file, line and field. Errors and warnings contain no secrets, except what an [external resolver](bindings.md#external-resolvers) writes to its error output.
 
@@ -34,7 +34,7 @@ Results go to standard output or `--output`; errors and warnings go to standard 
 
 `--profile -` reads a profile from standard input.
 
-`--output FILE` of `render`, `seal` and `unseal` replaces the file as a whole, with mode `0600`. A failed run leaves an existing file as it is. A pipe or a device such as `/dev/null` is written to. `seal` and `unseal` refuse to replace a profile they read. Nothing protects other input files: do not name a template or binding.
+`--output FILE` of `render`, `seal` and `unseal` replaces the file as a whole, with mode `0600`. A failed run leaves an existing file as it is. A pipe or a device such as `/dev/null` is written to. An input file is never replaced: a profile, template, binding, policy, values, settings, recipients or key file, a file that a `file://` pointer names, or a link to one of them. That is an error with exit code 2. The script of an external resolver is not protected.
 
 ## validate
 

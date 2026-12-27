@@ -47,5 +47,5 @@ result, err := engine.Render(ctx, "examples/database.env.tmpl", bindings, nil)
 - Warnings are dropped unless you set `Options.Warn`.
 - Errors in files are of type `*rap.Error` with file, line, field and reason. Several are joined: `errors.As` gives the first.
 - Printing a `Parameter` hides a secret. Its field `Value`, and what `Render` and `Unseal` return, do not.
-- The library does not refuse terminals and does not set file modes. That is up to you.
+- The library does not refuse terminals and does not set file modes. That is up to you. `Engine.InputFiles` names policies and files behind pointers that you should not replace with a result.
 - The package imports the SOPS library, which reads [`/etc/sops/audit.yaml`](commands.md#files-and-environment) when your program starts.

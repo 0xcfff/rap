@@ -68,20 +68,33 @@ func (r *Registry) parse(value string) (target, bool) {
 	return target{scheme, rest}, external || scheme == schemeEnv || scheme == schemeFile
 }
 
-// Read returns the value behind pointer. file is the file that contains the
-// pointer; relative paths start at its folder. Errors name the pointer, never
-// the value. An empty value is valid: only a failure to read is an error.
-func (r *Registry) Read(ctx context.Context, pointer, file string) (string, error) {
+// locate is parse with the path of a file made relative to the current folder.
+func (r *Registry) locate(pointer, file string) (target, bool) {
 	t, ok := r.parse(pointer)
-	if !ok {
-		// Do not quote it: it may be a secret in the wrong place.
-		return "", errors.New("not a pointer of a known resolver")
-	}
 	if t.scheme == schemeFile && t.rest != "" {
 		if !filepath.IsAbs(t.rest) {
 			t.rest = filepath.Join(filepath.Dir(file), t.rest)
 		}
 		t.rest = filepath.Clean(t.rest)
+	}
+	return t, ok
+}
+
+// File returns the file that a file:// pointer names, and false for another
+// pointer. The arguments are those of Read.
+func (r *Registry) File(pointer, file string) (string, bool) {
+	t, ok := r.locate(pointer, file)
+	return t.rest, ok && t.scheme == schemeFile && t.rest != ""
+}
+
+// Read returns the value behind pointer. file is the file that contains the
+// pointer; relative paths start at its folder. Errors name the pointer, never
+// the value. An empty value is valid: only a failure to read is an error.
+func (r *Registry) Read(ctx context.Context, pointer, file string) (string, error) {
+	t, ok := r.locate(pointer, file)
+	if !ok {
+		// Do not quote it: it may be a secret in the wrong place.
+		return "", errors.New("not a pointer of a known resolver")
 	}
 	value, err := r.once(ctx, t)
 	if err != nil {

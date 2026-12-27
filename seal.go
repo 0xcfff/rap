@@ -135,7 +135,7 @@ type sealing struct {
 	secrets []policy.Filled
 }
 
-func (s *sealing) pointers() policy.Pointers { return pointers{s.engine.registry, ReadSecrets} }
+func (s *sealing) pointers() policy.Pointers { return s.engine.pointers(ReadSecrets) }
 
 // bindings adds the bindings of a first profile.
 func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) error {

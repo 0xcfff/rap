@@ -81,13 +81,33 @@ func openOutput(inv *Invocation, path string, allowTerminal bool) (func([]byte) 
 }
 
 // isStdout reports whether info is that of the standard output.
-func isStdout(inv *Invocation, info fs.FileInfo) bool {
-	f, ok := inv.Stdout.(interface{ Stat() (fs.FileInfo, error) })
+func isStdout(inv *Invocation, info fs.FileInfo) bool { return isStream(inv.Stdout, info) }
+
+// isStream reports whether info is that of a stream, which may be no file.
+func isStream(stream any, info fs.FileInfo) bool {
+	f, ok := stream.(interface{ Stat() (fs.FileInfo, error) })
 	if !ok {
 		return false
 	}
-	stdout, err := f.Stat()
-	return err == nil && os.SameFile(stdout, info)
+	stat, err := f.Stat()
+	return err == nil && os.SameFile(stat, info)
+}
+
+// keepInputs refuses an output that would replace one of the input files, also
+// if one of the two is a link to the other. An input that does not exist is
+// left out: other messages report it. - is the standard input.
+func keepInputs(inv *Invocation, output string, inputs []string) error {
+	out, err := os.Stat(output)
+	if output == "" || err != nil || !out.Mode().IsRegular() {
+		return nil // nothing there to replace; other problems show when it is opened
+	}
+	for _, name := range inputs {
+		in, err := os.Stat(name)
+		if name == "-" && isStream(inv.Stdin, out) || name != "-" && err == nil && os.SameFile(in, out) {
+			return usagef("--output is one of the input files, which are never changed; give another one")
+		}
+	}
+	return nil
 }
 
 // followLinks returns the path that the symbolic links at path lead to, which

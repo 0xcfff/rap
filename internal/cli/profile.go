@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -68,21 +69,6 @@ func openResult(inv *Invocation, output string, terminal error) (func([]byte) er
 	return write, err
 }
 
-// keepProfiles refuses an output that would replace one of the input files: profiles
-// are never changed.
-func keepProfiles(output string, profiles []string) error {
-	out, err := os.Stat(output)
-	if output == "" || err != nil {
-		return nil // nothing there to replace; other problems show when it is opened
-	}
-	for _, p := range profiles {
-		if in, err := os.Stat(p); p != "-" && err == nil && os.SameFile(in, out) {
-			return usagef("--output is one of the input files, which are never changed; give another one")
-		}
-	}
-	return nil
-}
-
 // readMeta reads the values of --meta. Its errors do not quote them, which the
 // errors of package flag would: also a key can be a secret in the wrong place.
 func readMeta(entries []string) (map[string]string, error) {
@@ -137,7 +123,7 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := keepProfiles(string(output), profiles); err != nil {
+	if err := keepInputs(inv, string(output), slices.Concat(in.files(), profiles, recipFiles)); err != nil {
 		return err
 	}
 	write, err := openResult(inv, string(output), nil)
@@ -165,7 +151,19 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := keepInputs(inv, string(output), engine.InputFiles()); err != nil {
+		return err
+	}
 	return write(result)
+}
+
+// usualKeyFiles are the files in which SOPS looks for private age keys.
+func usualKeyFiles() files {
+	names := files{os.Getenv("SOPS_AGE_KEY_FILE")}
+	if dir, err := os.UserConfigDir(); err == nil {
+		names = append(names, filepath.Join(dir, "sops", "age", "keys.txt"))
+	}
+	return names
 }
 
 func unseal(ctx context.Context, inv *Invocation, args []string) error {
@@ -188,7 +186,11 @@ func unseal(ctx context.Context, inv *Invocation, args []string) error {
 	case len(profiles) == 0:
 		return usagef("--profile is required")
 	}
-	if err := keepProfiles(string(output), slices.Concat(profiles, files{string(key)})); err != nil {
+	keys := files{string(key)}
+	if key == "" {
+		keys = usualKeyFiles()
+	}
+	if err := keepInputs(inv, string(output), slices.Concat(profiles, keys)); err != nil {
 		return err
 	}
 	write, err := openResult(inv, string(output), errUnsealTerminal)

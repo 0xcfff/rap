@@ -4,6 +4,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/0xcfff/rap"
 )
@@ -47,6 +49,25 @@ func (in *input) addTo(fs *flag.FlagSet) {
 	fs.Var(&in.bindings, "bindings", "`path` of a file or folder with bindings, not recursive; can be repeated")
 	fs.Var(&in.config, "config", "settings `file` (default "+rap.DefaultConfigFile+" in the current folder, if it exists)")
 	fs.BoolVar(&in.offline, "offline", false, "use only the cache and download nothing")
+}
+
+// files returns the settings file and the files with bindings, those in folders
+// included.
+func (in *input) files() []string {
+	names := []string{string(in.config)}
+	if in.config == "" {
+		names[0] = rap.DefaultConfigFile
+	}
+	for _, path := range in.bindings {
+		names = append(names, path)
+		entries, _ := os.ReadDir(path) // none for a file; reading it later reports other problems
+		for _, e := range entries {
+			if ext := filepath.Ext(e.Name()); ext == ".yaml" || ext == ".yml" {
+				names = append(names, filepath.Join(path, e.Name()))
+			}
+		}
+	}
+	return names
 }
 
 // engine returns the engine for a command. Its warnings go to stderr.

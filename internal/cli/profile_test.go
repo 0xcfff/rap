@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
@@ -147,6 +148,99 @@ var _ = Describe("profiles", func() {
 			Expect(fail(2, args...)).To(ContainSubstring("input files"))
 		}
 		Expect(read("agent1.profile.yaml")).To(Equal(before))
+	})
+
+	Describe("and every other input file", func() {
+		// The names of all files with their text, to find out what was changed.
+		texts := func() map[string]string {
+			GinkgoHelper()
+			r := map[string]string{}
+			for _, pattern := range []string{"*", "*/*"} {
+				names, err := filepath.Glob(pattern)
+				Expect(err).NotTo(HaveOccurred())
+				for _, name := range names {
+					if info, err := os.Stat(name); err == nil && info.Mode().IsRegular() {
+						r[name] = read(name)
+					}
+				}
+			}
+			return r
+		}
+		BeforeEach(func() {
+			sealed()
+			for name, text := range map[string]string{
+				"rap.yaml":         configHead,
+				"other.yaml":       configHead,
+				"values.yaml":      "a: b\n",
+				"recipients.txt":   recipient + "\n",
+				"token.txt":        "s3cret-value\n",
+				"file.yaml":        bindingHead + "id: extra\npolicy: core.render.secrets\nparameters: { key: file://token.txt }\n",
+				"partial.yaml":     strings.Replace(telegramBinding, "../", "./", 1) + "resolve: partial\n",
+				"policies/notes.x": "not read\n",
+			} {
+				Expect(os.WriteFile(name, []byte(text), 0o600)).To(Succeed())
+			}
+			GinkgoT().Setenv("TELEGRAM_BOT_TOKEN", "s3cret-value")
+			Expect(os.Symlink("agent1", "folder")).To(Succeed())
+			Expect(os.Symlink("agent.env.tmpl", "link")).To(Succeed())
+			Expect(os.Link("values.yaml", "hard")).To(Succeed())
+		})
+
+		DescribeTable("is never replaced", func(output string, args ...string) {
+			before := texts()
+			Expect(fail(2, append(args, "--output", output)...)).To(ContainSubstring("--output is one of the input files"))
+			Expect(texts()).To(Equal(before))
+		},
+			Entry("template", "agent.env.tmpl", "render", "--bindings", "agent1", "--template", "agent.env.tmpl"),
+			Entry("template, by a link", "link", "render", "--bindings", "agent1", "--template", "./agent.env.tmpl"),
+			Entry("template given by a link", "agent.env.tmpl", "render", "--bindings", "agent1", "--template", "link"),
+			Entry("binding", "file.yaml", "render", "--bindings", "file.yaml", "--template", "link"),
+			Entry("binding in a folder", "agent1/telegram.yaml", "render", "--bindings", "agent1", "--template", "link"),
+			Entry("binding in a linked folder", "agent1/telegram.yaml", "render", "--bindings", "folder", "--template", "link"),
+			Entry("values", "values.yaml", "render", "--bindings", "agent1", "--template", "link", "--values", "values.yaml"),
+			Entry("values, by a hard link", "hard", "render", "--bindings", "agent1", "--template", "link", "--values", "values.yaml"),
+			Entry("settings", "rap.yaml", "render", "--bindings", "agent1", "--template", "link"),
+			Entry("other settings", "other.yaml", "render", "--bindings", "agent1", "--template", "link", "--config", "other.yaml"),
+			Entry("policy", "policies/telegram.yaml", "render", "--bindings", "agent1", "--template", "link"),
+			Entry("file with a secret", "token.txt", "render", "--bindings", "file.yaml", "--template", "link"),
+			Entry("the same with made-up secrets", "token.txt", "render", "--bindings", "file.yaml", "--template", "link", "--fake-secrets"),
+			Entry("binding for seal", "agent1/telegram.yaml", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
+			Entry("settings for seal", "rap.yaml", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
+			Entry("recipients", "recipients.txt", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
+			Entry("policy for seal", "policies/telegram.yaml", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
+			Entry("file with a secret for seal", "token.txt", "seal", "--bindings", "file.yaml", "-R", "recipients.txt"),
+			Entry("profile", "agent1.profile.yaml", "unseal", "--profile", "agent1.profile.yaml"),
+			Entry("private key in the usual place", "key.txt", "unseal", "--profile", "agent1.profile.yaml"),
+		)
+
+		It("is never replaced if it comes from standard input", func() {
+			succeed("unseal", "--profile", "agent1.profile.yaml", "--output", "open.yaml")
+			before := texts()
+			stdin, err := os.Open("open.yaml")
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(stdin.Close)
+			var out, errs bytes.Buffer
+			code := cli.Run(context.Background(), cli.Invocation{
+				Args:  []string{"render", "--profile", "-", "--template", "link", "--output", "open.yaml"},
+				Stdin: stdin, Stdout: &out, Stderr: &errs, IsTerminal: func(*os.File) bool { return false },
+			})
+			Expect(code).To(Equal(2))
+			Expect(errs.String()).To(ContainSubstring("input files"))
+			Expect(texts()).To(Equal(before))
+		})
+
+		It("is refused before a secret is read, if it is given as an argument", func() {
+			Expect(os.Remove("token.txt")).To(Succeed())
+			Expect(fail(2, "render", "--bindings", "file.yaml", "--template", "link", "--output", "file.yaml")).To(ContainSubstring("input files"))
+		})
+
+		It("leaves other files in the same folders alone", func() {
+			for _, output := range []string{"policies/notes.x", "agent1/new.env"} {
+				Expect(succeed("render", "--bindings", "agent1", "--template", "link", "--output", output)).To(BeEmpty())
+				Expect(read(output)).To(Equal("BOT=stand-in-for-telegram\n"))
+			}
+			Expect(succeed("render", "--bindings", "agent1", "--template", os.DevNull, "--output", os.DevNull, "--fake-secrets")).To(BeEmpty())
+		})
 	})
 
 	It("are refused by render while they are sealed or partial", func() {

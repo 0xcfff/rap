@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"slices"
 
 	"github.com/0xcfff/rap"
 )
@@ -39,6 +40,9 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 		// be told from its output, so this does not depend on it.
 		return errTerminal
 	}
+	if err := keepInputs(inv, string(output), slices.Concat(in.files(), profiles, values, files{string(template)})); err != nil {
+		return err
+	}
 	write := func(data []byte) error { _, err := inv.Stdout.Write(data); return err }
 	if output != "" {
 		if write, err = openOutput(inv, string(output), *fake); err != nil {
@@ -68,6 +72,9 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 	}
 	result, err := engine.Render(ctx, string(template), bindings, values)
 	if err != nil {
+		return err
+	}
+	if err := keepInputs(inv, string(output), engine.InputFiles()); err != nil {
 		return err
 	}
 	return write(result)
