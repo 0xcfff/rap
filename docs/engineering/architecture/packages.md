@@ -4,7 +4,7 @@ Where a piece of code belongs, which package may import which, and where a part 
 
 ## Dependencies
 
-An arrow means "imports". `internal/diag` is left out: every package except `cmd/rap` imports it, and it imports none of them.
+An arrow means "imports". `internal/diag` is left out: `rap` and every package in `internal/` import it, and it imports none of them.
 
 ```mermaid
 flowchart TD
@@ -20,7 +20,7 @@ flowchart TD
   resolve --> document
 ```
 
-`internal/policy` and `internal/resolve` do not know each other; package `rap` connects them. `internal/cli` reaches the other packages only through `rap`, so everything the command does is available to users of the library.
+`internal/policy` and `internal/resolve` do not know each other; package `rap` connects them. Apart from `internal/diag`, `internal/cli` reaches the other packages only through `rap`, so everything the command does is available to users of the library.
 
 ## Responsibilities
 

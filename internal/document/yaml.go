@@ -135,7 +135,7 @@ func (c converter) mapping(n *yaml.Node, path string) (any, error) {
 		if value.Kind == yaml.ScalarNode && value.Value == "" && value.ShortTag() == "!!null" && strings.Contains(key.Value, ":") {
 			return nil, badKey("has a key without a value; a space may be missing after a colon")
 		}
-		field := join(path, key.Value)
+		field := diag.Join(path, key.Value)
 		if _, ok := m[key.Value]; ok {
 			c.src.Lines[field] = line
 			return nil, c.src.Errorf(field, "is given twice")
@@ -178,11 +178,4 @@ func (c converter) scalar(n *yaml.Node, tag, path string) (any, error) {
 		return nil, c.src.Errorf(path, "is too large for a number; put text in quotes")
 	}
 	return v, nil
-}
-
-func join(path, key string) string {
-	if path == "" {
-		return key
-	}
-	return path + "." + key
 }

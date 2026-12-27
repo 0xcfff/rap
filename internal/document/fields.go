@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"maps"
-	"regexp"
 	"slices"
 
 	"github.com/0xcfff/rap/internal/diag"
@@ -33,25 +32,16 @@ type fields struct {
 }
 
 func (f fields) add(name, format string, args ...any) {
-	*f.problems = append(*f.problems, f.problem(join(f.path, name), format, args...))
+	*f.problems = append(*f.problems, f.problem(diag.Join(f.path, name), format, args...))
 }
 
 func (f fields) problem(path, format string, args ...any) *diag.Error {
 	return f.src.Errorf(path, format, args...).(*diag.Error)
 }
 
-var plainName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
-
-// addName reports a problem with the name of a field. A name that does not
-// look like one may be a value in the wrong place, so it is not shown.
+// addName reports a problem with the name of a field.
 func (f fields) addName(name, reason string) {
-	if plainName.MatchString(name) {
-		f.add(name, "%s", reason)
-		return
-	}
-	e := f.problem(f.path, "has a field with a wrong name")
-	e.Line = f.problem(join(f.path, name), "").Line
-	*f.problems = append(*f.problems, e)
+	*f.problems = append(*f.problems, f.src.NameErrorf(f.path, name, "%s", reason).(*diag.Error))
 }
 
 // only reports all fields but the given ones.
@@ -99,5 +89,5 @@ func (f fields) object(name string) map[string]any {
 func (f fields) sub(name string) (fields, bool) {
 	before := len(*f.problems)
 	m := f.object(name)
-	return fields{f.src, join(f.path, name), m, f.problems}, len(*f.problems) == before
+	return fields{f.src, diag.Join(f.path, name), m, f.problems}, len(*f.problems) == before
 }

@@ -28,7 +28,7 @@ const (
 )
 
 // Policy is a document of kind ResourceAccessPolicy. Expressions in it are
-// still text.
+// still text. ReadPolicy has checked the names in Vars.
 type Policy struct {
 	Source     diag.Source
 	Extends    string

@@ -17,3 +17,7 @@ Packages, their dependencies and seams, so that new code lands in the right plac
 ## [2026-12-27] change | engineering/architecture/packages.md
 
 All parts of the command exist now; added stand-ins for values that are not read, warnings, and the two seams for specs across packages.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+Corrected which packages import `internal/diag`.

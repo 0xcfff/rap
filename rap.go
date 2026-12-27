@@ -101,7 +101,7 @@ func readConfig(file string) (*document.Config, error) {
 		return &document.Config{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, diag.FileError(file, err)
 	}
 	config, err := document.ReadConfig(file, data)
 	if err != nil {
@@ -172,17 +172,17 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 // template from a Git repository is not supported yet.
 func (e *Engine) Render(ctx context.Context, templateFile string, bindings []*ResolvedBinding, valuesFiles []string) ([]byte, error) {
 	if isRemote(templateFile) {
-		return nil, fmt.Errorf("%s: templates from Git repositories are not supported yet", templateFile)
+		return nil, &diag.Error{File: templateFile, Reason: "templates from Git repositories are not supported yet"}
 	}
 	text, err := os.ReadFile(templateFile)
 	if err != nil {
-		return nil, err
+		return nil, diag.FileError(templateFile, err)
 	}
 	var values []*document.Values
 	for _, file := range valuesFiles {
 		data, err := os.ReadFile(file)
 		if err != nil {
-			return nil, err
+			return nil, diag.FileError(file, err)
 		}
 		v, err := document.ReadValues(file, data)
 		if err != nil {

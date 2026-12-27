@@ -3,7 +3,6 @@ package document
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -72,11 +71,7 @@ func (l *loader) path(path string) {
 
 // fail reports an error of the file system.
 func (l *loader) fail(path string, err error) {
-	var p *fs.PathError
-	if errors.As(err, &p) {
-		err = p.Err // without the path
-	}
-	l.errs = append(l.errs, &diag.Error{File: path, Reason: err.Error()})
+	l.errs = append(l.errs, diag.FileError(path, err))
 }
 
 // file reads one file. It reports whether the file has a document for
@@ -137,7 +132,7 @@ func (l *loader) list(f fields) {
 			entry := fields{src: src, problems: f.problems}
 			var ok bool
 			if entry.data, ok = v.(map[string]any); !ok {
-				entry.add("", "must be a map")
+				*f.problems = append(*f.problems, entry.problem("", "must be a map"))
 				continue
 			}
 			l.binding(entry)

@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/0xcfff/rap/internal/diag"
 )
 
 // All functions return *diag.Error values, several of them joined with
@@ -180,7 +182,7 @@ func readConfig(f fields) *Config {
 		case prefix == "core" || prefix == "std":
 			sources.add(prefix, "is built in and cannot be redefined")
 			continue
-		case !plainName.MatchString(prefix):
+		case !diag.IsName(prefix):
 			sources.addName(prefix, "")
 			continue
 		}

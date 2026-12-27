@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
 )
 
@@ -30,10 +31,7 @@ func (LocalLoader) Load(ctx context.Context, ref string, from Address) (*Loaded,
 		return nil, fmt.Errorf("file %s does not exist", file)
 	}
 	if err != nil {
-		if p := (*fs.PathError)(nil); errors.As(err, &p) {
-			err = p.Err // without the path, which is in the message already
-		}
-		return nil, fmt.Errorf("cannot read file %s: %w", file, err)
+		return nil, fmt.Errorf("cannot read file %s: %w", file, diag.FileCause(err))
 	}
 	p, err := document.ReadPolicy(file, data)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
 	"github.com/0xcfff/rap/internal/policy"
 )
@@ -80,7 +81,7 @@ func mergeValues(bindings []*policy.ResolvedBinding, files []*document.Values) (
 	for _, f := range files {
 		for _, name := range slices.Sorted(maps.Keys(f.Data)) {
 			if o := owner[name]; o != nil {
-				errs = append(errs, f.Source.Errorf(name, "binding %q in %s has the same name", o.ID, o.Source.File))
+				errs = append(errs, f.Source.Errorf(diag.Join("", name), "binding %q in %s has the same name", o.ID, o.Source.File))
 				continue
 			}
 			merged[name] = clone(f.Data[name])
@@ -107,7 +108,7 @@ func secretNames(bindings []*policy.ResolvedBinding, add func(policy.Parameter))
 		}
 		for _, p := range b.Parameters {
 			if o := owner[p.Name]; o != nil {
-				errs = append(errs, b.Source.Errorf("parameters."+p.Name, "binding %q in %s has the same name", o.ID, o.Source.File))
+				errs = append(errs, b.Source.Errorf(diag.Join("parameters", p.Name), "binding %q in %s has the same name", o.ID, o.Source.File))
 				continue
 			}
 			owner[p.Name] = b

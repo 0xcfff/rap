@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
 )
 
@@ -168,11 +168,7 @@ func readFile(path string) (string, error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		reason := err
-		if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
-			reason = pathErr.Err
-		}
-		return "", fmt.Errorf("cannot read %s: %w", path, reason)
+		return "", fmt.Errorf("cannot read %s: %w", path, diag.FileCause(err))
 	}
 	return trimLineBreak(string(data)), nil
 }
