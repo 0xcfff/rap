@@ -29,3 +29,7 @@ Removed the seam for warnings: a folder without bindings is an error now, and no
 ## [2026-12-27] change | engineering/architecture/packages.md
 
 Added `internal/sopsfile`, the loader for carried policies, and how profiles are kept apart from resolvers and what the SOPS checksum leaves open. The seam for warnings is back: sealing uses it.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+Policies and templates from Git: packages `internal/source` and `internal/git`, the cache, and the seams for specs.

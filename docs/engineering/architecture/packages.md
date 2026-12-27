@@ -4,7 +4,7 @@ Where a piece of code belongs, which package may import which, and where a part 
 
 ## Dependencies
 
-An arrow means "imports". `internal/diag` is left out: `rap` and every package in `internal/` import it, and it imports none of them.
+An arrow means "imports". `internal/diag` is left out: `rap` and every package in `internal/` except `internal/git` and `internal/sopsfile` import it, and it imports none of them. `internal/gittest` is only for specs.
 
 ```mermaid
 flowchart TD
@@ -16,6 +16,11 @@ flowchart TD
   rap --> resolve[internal/resolve]
   rap --> sopsfile[internal/sopsfile]
   sopsfile --> document
+  rap --> source[internal/source]
+  rap --> git[internal/git]
+  source --> git
+  source --> policy
+  source --> document
   policy --> document
   render --> document
   render --> policy
@@ -32,6 +37,8 @@ flowchart TD
 | `internal/cli` | Arguments, the text that `show` prints, how output files are written, exit codes. | Process streams and terminal detection: `cmd/rap` passes them in. |
 | `internal/document` | What can be checked by looking at one file. | Anything that needs the parent policy: `internal/policy`. |
 | `internal/policy` | What a chain of policies fixes, seals and passes on; core policies. | Finding policy files (`Loader`) and reading secrets (`Pointers`). |
+| `internal/source` | What a reference means: local, full address or short name, and what a policy in a repository may refer to. The only place that reads names from other people's files as addresses, so it checks every part. | Downloads and versions: `internal/git`. |
+| `internal/git` | How `git` is run, what is a valid version, what is in the cache. | Which file is asked for. |
 | `internal/resolve` | How a pointer is read. | When it is read: package `rap`. |
 | `internal/render` | What a template can see and call. | Reading files: package `rap`. |
 | `internal/sopsfile` | The SOPS form of a profile: what is encrypted, for which kinds of keys. | Encryption and checksum: the SOPS library. What a profile means: package `rap`. |
@@ -41,13 +48,21 @@ flowchart TD
 
 | Seam | Purpose |
 | --- | --- |
-| `policy.Loader` | Finds policies that are not built in. `LocalLoader` is the implementation for local paths, `CarriedLoader` the one for policies inside a profile. |
+| `policy.Loader` | Finds policies that are not built in. `source.Loader` is the implementation for every form of reference; it leaves local paths to `LocalLoader`. `CarriedLoader` finds only the policies inside a profile. |
 | `policy.Pointers` | Gives the evaluator the values behind pointers. Package `rap` implements it on top of `resolve.Registry`; the implementation decides whether anything is read. For a value that is not read it returns a `policy.StandIn`. |
 | `rap.Options.LookupEnv` | Replaces the process environment for `env://` pointers. |
+| `rap.Options.CacheDir`, `GitEnv` | Another cache folder and more environment variables for `git`. Specs redirect `https://` to temporary repositories with them; `internal/gittest` makes both. Specs of the command set the process environment instead. |
 | `rap.Options.Warn` | Receives what is not an error but may be a mistake, such as an empty secret in a profile. The command prints it to stderr. |
 | `cli.Invocation` | Arguments, streams and terminal detection of one run, so tests run the command in-process. |
 
 Specs that cover behaviour across packages use one of two seams: the public package `rap`, or the command run in-process through `cli.Run`. The specs inside a package cover its details.
+
+## Repositories
+
+- Nothing is checked out. `internal/git` reads files from the object database, so hooks, filters, LFS, submodules and symbolic links of a repository do nothing. Keep it so: a new way to read files must not write a work tree.
+- A cache entry is one commit in a bare repository of its own. It is made in `tmp/`, moved into place when complete, and never changed. This is why parallel runs need no lock.
+- The commit of a tag is stored beside it and asked for again only by `Fetch`.
+- `git` runs without a terminal and with a list of allowed transports. Its error output is shown without URLs, as a redirect in the user's setup can hold credentials.
 
 ## Values that are not read
 

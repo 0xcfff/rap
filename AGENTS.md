@@ -6,16 +6,19 @@
 
 | Path | Holds |
 | --- | --- |
-| `rap.go`, `seal.go`, `version.go` | Public package `rap`, the library. |
+| `rap.go`, `seal.go`, `fetch.go`, `version.go` | Public package `rap`, the library. |
 | `cmd/rap/` | The command's `main`; only connects the process to `internal/cli`. |
 | `internal/cli/` | Commands, flags, exit codes. |
 | `internal/document/` | Reads and checks single YAML files. |
 | `internal/policy/` | Evaluates policy chains. |
+| `internal/source/` | Finds policies and templates by reference; `rap.yaml` prefixes, `std`. |
+| `internal/git/` | Runs `git`; the download cache. |
+| `internal/gittest/` | Temporary repositories for specs, in place of `https://` addresses. |
 | `internal/resolve/` | Reads the values behind pointers such as `env://NAME`. |
 | `internal/render/` | Fills templates. |
 | `internal/sopsfile/` | Encrypts and decrypts profiles as SOPS files. |
 | `internal/diag/` | The error type for problems in users' files. |
-| `policies/` | The `std` policies, released separately from the tool. |
+| `policies/` | The `std` policies, released separately from the tool. `go test ./policies` checks them alone. |
 | `examples/` | Policies, bindings and a template for users to try. Specs in `internal/cli` run every command of its README. |
 | `testdata/` | Example policies and bindings for tests. |
 
