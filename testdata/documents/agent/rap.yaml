@@ -1,0 +1,4 @@
+apiVersion: rap/v1
+kind: Config
+resolvers:
+  kpx: { command: resolve-kpx }

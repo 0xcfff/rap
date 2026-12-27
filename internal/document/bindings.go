@@ -1,0 +1,172 @@
+package document
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+
+	"github.com/0xcfff/rap/internal/diag"
+)
+
+// LoadBindings reads the bindings in the given files and folders, in order.
+// Folders are not searched recursively; their *.yaml and *.yml files are read
+// by name. IDs are unique over all paths. Other rap documents in a folder are
+// checked and left out. A file given by itself must hold a binding.
+func LoadBindings(paths []string) ([]Binding, error) {
+	l := loader{seen: map[string]string{}}
+	for _, path := range paths {
+		l.path(path)
+	}
+	if err := errors.Join(l.errs...); err != nil {
+		return nil, err
+	}
+	return l.bindings, nil
+}
+
+// loader collects the bindings and the problems of a run.
+type loader struct {
+	bindings []Binding
+	seen     map[string]string // binding ID to position
+	errs     []error
+}
+
+func (l *loader) path(path string) {
+	info, err := os.Stat(path)
+	if err != nil {
+		l.fail(path, err)
+		return
+	}
+	if !info.IsDir() {
+		if found, ok := l.file(path); ok && !found {
+			l.errs = append(l.errs, &diag.Error{File: path, Reason: "holds no PolicyBinding or PolicyBindings"})
+		}
+		return
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		l.fail(path, err)
+		return
+	}
+	for _, e := range entries {
+		if ext := filepath.Ext(e.Name()); ext != ".yaml" && ext != ".yml" {
+			continue
+		}
+		file := filepath.Join(path, e.Name())
+		// Stat follows symbolic links, as in mounted Kubernetes volumes.
+		if info, err := os.Stat(file); err != nil {
+			l.fail(file, err)
+		} else if !info.IsDir() {
+			l.file(file)
+		}
+	}
+}
+
+// fail reports an error of the file system.
+func (l *loader) fail(path string, err error) {
+	var p *fs.PathError
+	if errors.As(err, &p) {
+		err = p.Err // without the path
+	}
+	l.errs = append(l.errs, &diag.Error{File: path, Reason: err.Error()})
+}
+
+// file reads one file. It reports whether the file has a document for
+// bindings, and whether it is free of problems.
+func (l *loader) file(path string) (found, ok bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		l.fail(path, err)
+		return false, false
+	}
+	roots, err := parse(path, data)
+	if err != nil {
+		l.errs = append(l.errs, err)
+		return false, false
+	}
+	var p problems
+	for _, r := range roots {
+		f := fields{src: r.src, data: r.data, problems: &p}
+		switch header(f) {
+		case "": // reported
+		case kindBinding:
+			found = true
+			l.binding(f)
+		case kindBindings:
+			found = true
+			l.list(f)
+		case kindPolicy:
+			if len(roots) > 1 {
+				l.errs = append(l.errs, severalInPolicyFile(roots))
+				return found, false
+			}
+			readPolicy(f)
+		case kindConfig:
+			readConfig(f)
+		case kindProfile: // checked by the commands that read profiles
+		case kindRenderSecrets:
+			f.add("kind", "is only for the built-in core.render.secrets")
+		default:
+			f.add("kind", "is not a kind of %s", APIVersion)
+		}
+	}
+	if err := p.err(); err != nil {
+		l.errs = append(l.errs, err)
+		return found, false
+	}
+	return found, true
+}
+
+func (l *loader) list(f fields) {
+	f.only("bindings")
+	switch list := f.data["bindings"].(type) {
+	case nil:
+		f.add("bindings", "is required")
+	case []any:
+		for i, v := range list {
+			src := f.src
+			src.Prefix = fmt.Sprintf("bindings[%d]", i)
+			entry := fields{src: src, problems: f.problems}
+			var ok bool
+			if entry.data, ok = v.(map[string]any); !ok {
+				entry.add("", "must be a map")
+				continue
+			}
+			l.binding(entry)
+		}
+	default:
+		f.add("bindings", "must be a list")
+	}
+}
+
+var bindingID = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// binding reads the fields that a PolicyBinding and an entry of a list share.
+func (l *loader) binding(f fields) {
+	f.only("id", "policy", "parameters", "resolve", "metadata")
+	b := Binding{
+		Source:     f.src,
+		ID:         f.text("id"),
+		Policy:     f.text("policy"),
+		Parameters: f.object("parameters"),
+		Metadata:   f.object("metadata"),
+	}
+	if resolve, ok := f.data["resolve"]; ok {
+		if resolve != "full" && resolve != "partial" {
+			f.add("resolve", "must be full or partial")
+		}
+		b.Partial = resolve == "partial"
+	}
+	if b.ID != "" {
+		if !bindingID.MatchString(b.ID) {
+			f.add("id", "must be lowercase letters, digits and hyphens, starting with a letter")
+		} else if first, ok := l.seen[b.ID]; ok {
+			f.add("id", "is already used at %s", first)
+		} else {
+			l.seen[b.ID] = fmt.Sprintf("%s:%d", f.src.File, f.problem("id", "").Line)
+		}
+	}
+	l.bindings = append(l.bindings, b)
+}
