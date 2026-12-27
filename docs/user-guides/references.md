@@ -15,6 +15,7 @@ They work in `policy` of a binding, in `extends` of a policy, and as arguments o
 
 - A local path starts at the folder of the file that contains it; on the command line, at the current folder.
 - A full address is a repository, `//`, the path in it, `@` and a version. Leave out `https://`. User names and passwords are refused.
+- An argument that has none of these forms can be a secret in the wrong place. Errors show it as `<reference>` or `<address>`.
 
 ## Versions
 

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
@@ -62,10 +63,21 @@ func startServer(binaries string) string {
 func connect(ctx context.Context, url string) *pgx.Conn {
 	GinkgoHelper()
 	conn, err := pgx.Connect(ctx, url)
-	Expect(err).NotTo(HaveOccurred())
+	// Not Expect(err): Gomega prints everything in an error, here also the
+	// password in url.
+	Expect(err == nil).To(BeTrue(), "cannot connect to the PostgreSQL server; the cause is left out, as it holds the password")
 	DeferCleanup(func(ctx context.Context) error { return conn.Close(ctx) })
 	return conn
 }
+
+var _ = Describe("a spec that cannot reach the PostgreSQL server", func() {
+	It("fails without telling the password", func(ctx context.Context) {
+		message := InterceptGomegaFailure(func() { connect(ctx, "postgres://admin:s3cret-pw@127.0.0.1:1/db?sslmode=disable") })
+		Expect(message).To(HaveOccurred())
+		shown := strings.Contains(message.Error(), "s3cret-pw")
+		Expect(shown).To(BeFalse(), "the password is in the message")
+	})
+})
 
 var _ = Describe("a PostgreSQL server", Ordered, func() {
 	var (
@@ -125,7 +137,7 @@ var _ = Describe("a PostgreSQL server", Ordered, func() {
 
 		_, err := pgx.Connect(ctx, url(password+"x"))
 		var refused *pgconn.PgError
-		Expect(errors.As(err, &refused)).To(BeTrue(), "a wrong password: %v", err)
+		Expect(errors.As(err, &refused)).To(BeTrue(), "a wrong password is not refused by the server")
 		Expect(refused.Code).To(Equal("28P01"), "invalid_password")
 	},
 		Entry("with plain text", "plain", "made-up-password"),

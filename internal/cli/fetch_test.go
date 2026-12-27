@@ -112,6 +112,30 @@ Fixed:
 		Entry("a template", "fetch", "--template", "https://user:s3cret@github.com/acme/infra//a.tmpl@v1"),
 	)
 
+	DescribeTable("never prints a reference that has none of the known forms", func(args ...string) {
+		fail("<reference>: not a known reference", args...)
+	},
+		Entry("show with credentials", "show", "user:s3cret@github.com/acme/infra"),
+		Entry("show with a token as user", "show", "s3cret@github.com/acme/infra"),
+		Entry("show with an address that lacks a slash", "show", "user:s3cret@github.com/acme/infra/a.yaml@v1"),
+		Entry("show with a word", "show", "s3cret"),
+		Entry("show with a secret as version", "show", "std.telegram.bot@s3cret value"),
+		Entry("validate", "validate", "user:s3cret@github.com/acme/infra"),
+		Entry("fetch", "fetch", "user:s3cret@github.com/acme/infra"),
+	)
+
+	It("prints a reference that has a known form but is wrong", func() {
+		for ref, reason := range map[string]string{
+			"std.telegram.bot": "needs a version",
+			"other.crm@v1.0.0": "unknown prefix other",
+			"core.nothing":     "unknown core policy",
+			"./no.yaml":        "does not exist",
+		} {
+			fail(ref+": ", "show", ref)
+			fail(reason, "show", ref)
+		}
+	})
+
 	It("has nothing to fetch when everything is local", func() {
 		Expect(succeed("fetch", "core.http.bearer", "--template", "./x.tmpl")).To(Equal("nothing to fetch: everything is local\n"))
 	})

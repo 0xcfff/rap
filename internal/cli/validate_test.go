@@ -72,7 +72,7 @@ var _ = Describe("validate", func() {
 	It("takes what follows -- as arguments", func() {
 		code, _, stderr := run("validate", "--", "--bindings")
 		Expect(code).To(Equal(1))
-		Expect(stderr).To(ContainSubstring("--bindings"))
+		Expect(stderr).To(ContainSubstring("<reference>: not a known reference"))
 	})
 
 	It("accepts a partial binding", func() {

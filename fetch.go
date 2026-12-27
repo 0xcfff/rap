@@ -63,7 +63,8 @@ func (e *Engine) readTemplate(ctx context.Context, template string) (name string
 	}
 	name, text, err = e.loader.Template(ctx, template)
 	if err != nil {
-		return "", nil, &diag.Error{File: source.Printable(template), Reason: err.Error()}
+		file, _ := source.Printable(template)
+		return "", nil, &diag.Error{File: file, Reason: err.Error()}
 	}
 	return name, text, nil
 }
@@ -71,8 +72,8 @@ func (e *Engine) readTemplate(ctx context.Context, template string) (name string
 // checkReference refuses a reference from the command line that no message may
 // show.
 func checkReference(ref string) error {
-	if p := source.Printable(ref); p != ref {
-		return &diag.Error{File: p, Reason: source.CheckAddress(ref).Error()}
+	if file, err := source.Printable(ref); err != nil {
+		return &diag.Error{File: file, Reason: err.Error()}
 	}
 	return nil
 }

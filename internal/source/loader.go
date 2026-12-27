@@ -93,13 +93,22 @@ func (l *Loader) Template(ctx context.Context, ref string) (name string, text []
 	return found.String(), text, err
 }
 
-// Printable returns a reference from the command line for messages: without
-// the repository if that may hold credentials.
-func Printable(ref string) string {
-	if repository, _, ok := strings.Cut(ref, "//"); ok && !isLocal(ref) {
-		if _, err := checkRepository(repository); err != nil {
-			return "<address>"
-		}
+// Printable returns a reference from the command line for messages. One that
+// has none of the known forms may hold credentials or be a secret: then it is
+// replaced, and the error says what is wrong with it.
+func Printable(ref string) (string, error) {
+	if isLocal(ref) {
+		return ref, nil
 	}
-	return ref
+	if repository, _, ok := strings.Cut(ref, "//"); ok {
+		if _, err := checkRepository(repository); err != nil {
+			return "<address>", err
+		}
+		return ref, nil
+	}
+	name, version, hasVersion := strings.Cut(ref, "@")
+	if !isShortName(name) || hasVersion && version != "" && git.CheckVersion(version) != nil {
+		return "<reference>", errUnknownForm
+	}
+	return ref, nil
 }

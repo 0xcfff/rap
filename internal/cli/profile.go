@@ -84,7 +84,7 @@ func keepProfiles(output string, profiles []string) error {
 }
 
 // readMeta reads the values of --meta. Its errors do not quote them, which the
-// errors of package flag would.
+// errors of package flag would: also a key can be a secret in the wrong place.
 func readMeta(entries []string) (map[string]string, error) {
 	r := map[string]string{}
 	for _, entry := range entries {
@@ -93,7 +93,7 @@ func readMeta(entries []string) (map[string]string, error) {
 			return nil, usagef("--meta needs key=value")
 		}
 		if _, ok := r[key]; ok {
-			return nil, usagef("--meta is given twice for %q", key)
+			return nil, usagef("--meta is given twice for the same key")
 		}
 		r[key] = value
 	}

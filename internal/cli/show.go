@@ -11,7 +11,8 @@ import (
 
 func show(ctx context.Context, inv *Invocation, args []string) error {
 	var in input
-	// The values are checked after parsing: errors of package flag quote them.
+	// The values are checked after parsing: errors of package flag quote
+	// them. A name can be a secret in the wrong place too.
 	var assignments []string
 	fs := newFlags("show")
 	in.addTo(fs)
@@ -40,7 +41,7 @@ func show(ctx context.Context, inv *Invocation, args []string) error {
 			return usagef("--set needs name=value")
 		}
 		if _, ok := set[name]; ok {
-			return usagef("--set is given twice for %q", name)
+			return usagef("--set is given twice for the same name")
 		}
 		set[name] = value
 	}

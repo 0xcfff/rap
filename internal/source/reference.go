@@ -116,6 +116,15 @@ func folders(c *document.Config) (map[string]folder, error) {
 
 var shortName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$`)
 
+// isShortName reports whether s has the form of a short name or a core policy,
+// without a version.
+func isShortName(s string) bool {
+	prefix, name, _ := strings.Cut(s, ".")
+	return diag.IsName(prefix) && shortName.MatchString(name)
+}
+
+var errUnknownForm = errors.New("not a known reference: a local file starts with ./ or ../, a full address contains //, and a short name looks like std.telegram.bot@v1.0.0")
+
 // fileName returns the file of a short name without its prefix.
 func fileName(name string) string { return strings.ReplaceAll(name, ".", "-") + ".yaml" }
 
@@ -125,10 +134,10 @@ var stdVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$
 // that the name is in a file of a repository, which cannot use rap.yaml.
 func (l *Loader) expand(ref string, inRepository bool) (address, error) {
 	full, version, hasVersion := strings.Cut(ref, "@")
-	prefix, name, _ := strings.Cut(full, ".")
-	if !diag.IsName(prefix) || !shortName.MatchString(name) {
-		return address{}, errors.New("not a known reference: a local file starts with ./ or ../, a full address contains //, and a short name looks like std.telegram.bot@v1.0.0")
+	if !isShortName(full) {
+		return address{}, errUnknownForm
 	}
+	prefix, name, _ := strings.Cut(full, ".")
 	from, known := l.folders[prefix]
 	switch {
 	case prefix == stdPrefix:
@@ -155,10 +164,4 @@ func (l *Loader) expand(ref string, inRepository bool) (address, error) {
 		file = from.path + "/" + file
 	}
 	return address{from.repository, file, version}, nil
-}
-
-// CheckAddress reports what is wrong with the form of a full address.
-func CheckAddress(ref string) error {
-	_, err := parseAddress(ref)
-	return err
 }
