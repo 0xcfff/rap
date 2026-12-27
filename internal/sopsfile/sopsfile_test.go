@@ -131,3 +131,36 @@ var _ = Describe("a sealed file", func() {
 		Entry("to something else than a map", start, "- ", "not a YAML map"),
 	)
 })
+
+// internal/sopscompat proves the format with the sops program. These hold
+// without it.
+var _ = Describe("a document", func() {
+	DescribeTable("is refused if SOPS or nobody could read all of it", func(text, reason string) {
+		public, _ := ordinary()
+		_, err := sopsfile.Encrypt([]byte(text), []string{public})
+		Expect(err).To(MatchError(ContainSubstring(reason)))
+		Expect(err.Error()).NotTo(ContainSubstring("s3cret"))
+	},
+		Entry("a name that is a number", "a: { 1: s3cret }\n", "a name that is not a text"),
+		Entry("a name twice", "a: { s3cret: 1, s3cret: 2 }\n", "the same name twice"),
+		Entry("a second document", "a: s3cret\n---\nb: 1\n", "more than one YAML document"),
+		Entry("a field sops", "a: s3cret\nsops: {}\n", "a field sops already"),
+		Entry("a secret in the metadata of a profile", start+"  - id: a\nmetadata: { a: [{ secretValue: s3cret }] }\n", "outside the secrets of a binding"),
+		Entry("a secret beside the secrets of a binding", start+"  - secretValue: s3cret\n", "outside the secrets of a binding"),
+	)
+
+	It("keeps folded texts, which package yaml would change", func() {
+		public, _ := ordinary()
+		text := start + "  - id: >\n      a\n        b\n\n      c\n    secrets: []\n"
+		sealed, err := sopsfile.Encrypt([]byte(text), []string{public})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(sealed)).To(ContainSubstring(`"a\n  b\n\nc\n"`))
+	})
+
+	It("is not opened without a version, like sops", func() {
+		public, private := ordinary()
+		sealed := encrypt(public)
+		_, err := decrypt(strings.Replace(sealed, "version: 3", "version: x", 1), sealed, private)
+		Expect(err).To(MatchError("the field sops has no valid version"))
+	})
+})

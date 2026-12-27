@@ -28,7 +28,11 @@ const (
 	tagSize   = 16
 )
 
-var errAlias = errors.New("YAML aliases are not possible in a sealed file")
+var (
+	errAlias = errors.New("YAML aliases are not possible in a sealed file")
+	errName  = errors.New("has a field with a name that is not a text, which SOPS does not support")
+	errTwice = errors.New("has a map with the same name twice, which SOPS does not support")
+)
 
 var encrypted = regexp.MustCompile(`^ENC\[AES256_GCM,data:([^,]+),iv:([^,]+),tag:([^,]+),type:str\]$`)
 
@@ -117,8 +121,18 @@ func walkNode(n *yaml.Node, path []string, sum hash.Hash, replace func(string, s
 			n.Style = yaml.DoubleQuotedStyle
 		}
 	case n.Kind == yaml.MappingNode:
+		seen := make(map[string]bool, len(n.Content)/2)
 		for i := 0; i < len(n.Content); i += 2 {
-			if err := walkNode(n.Content[i+1], append(path[:len(path):len(path)], n.Content[i].Value), sum, replace); err != nil {
+			name := n.Content[i]
+			if name.Kind != yaml.ScalarNode || name.ShortTag() != "!!str" {
+				return errName
+			}
+			if seen[name.Value] {
+				return errTwice
+			}
+			seen[name.Value] = true
+			keepText(name)
+			if err := walkNode(n.Content[i+1], append(path[:len(path):len(path)], name.Value), sum, replace); err != nil {
 				return err
 			}
 		}
@@ -134,10 +148,19 @@ func walkNode(n *yaml.Node, path []string, sum hash.Hash, replace func(string, s
 			return err
 		}
 		sum.Write(b)
+		keepText(n)
 	default:
 		return errAlias
 	}
 	return nil
+}
+
+// keepText makes sure that a text is written as it was read. Package yaml
+// changes some texts in block style, such as folded ones with indented lines.
+func keepText(n *yaml.Node) {
+	if n.Style&yaml.FoldedStyle != 0 || n.Style&yaml.LiteralStyle != 0 && strings.TrimSpace(n.Value) != n.Value {
+		n.Style = n.Style&^(yaml.FoldedStyle|yaml.LiteralStyle) | yaml.DoubleQuotedStyle
+	}
 }
 
 // readable returns a value as SOPS hashes it.

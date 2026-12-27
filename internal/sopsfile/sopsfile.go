@@ -1,18 +1,20 @@
 // Package sopsfile encrypts and decrypts the secrets of a profile as a SOPS
 // file for age recipients.
 //
-// Encryption, checksum and age keys are those of the SOPS library. Its packages
-// for YAML files and for finding the data key are left out on purpose: they
-// contain the clients of all cloud providers, and a file from someone else could
-// make them connect to a server of its choice. What replaces them here is
-// reading and writing the "sops" field. Specs compare it with the sops program,
-// in both directions.
+// Only the age keys are those of the SOPS library. Its packages for the cipher,
+// the checksum, YAML files and finding the data key are left out on purpose:
+// they contain the clients of all cloud providers, and a file from someone else
+// could make them connect to a server of its choice. format.go replaces them.
+// internal/sopscompat compares it with the sops program, in both directions.
 package sopsfile
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +28,9 @@ import (
 
 // version is that of the SOPS library in go.mod. SOPS writes it to the file.
 const version = "3.13.3"
+
+// versionText matches the versions of SOPS. SOPS opens no file without one.
+var versionText = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}(-[A-Za-z][0-9A-Za-z]*(\.(0|[1-9][0-9]{0,8}))?)?$`)
 
 // CheckRecipient checks a public age key. SSH keys and age plugins are refused:
 // a plugin is a program that a key from someone else would start.
@@ -49,6 +54,11 @@ func Encrypt(plain []byte, recipients []string) ([]byte, error) {
 	doc, root, err := load(plain)
 	if err != nil {
 		return nil, err
+	}
+	for i := 0; i < len(root.Content); i += 2 {
+		if root.Content[i].Value == document.SopsField {
+			return nil, errors.New("has a field sops already")
+		}
 	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
@@ -106,6 +116,9 @@ func Decrypt(data []byte, m *document.Sealed, keys PrivateKeys) ([]byte, error) 
 	}
 	for i := 0; i < len(root.Content); i += 2 {
 		if root.Content[i].Value == document.SopsField {
+			if v := child(root.Content[i+1], "version"); v == nil || !versionText.MatchString(v.Value) {
+				return nil, errors.New("the field sops has no valid version")
+			}
 			root.Content = slices.Delete(root.Content, i, i+2)
 			break
 		}
@@ -120,7 +133,7 @@ func Decrypt(data []byte, m *document.Sealed, keys PrivateKeys) ([]byte, error) 
 		text, err := decrypt(sealed, key, place)
 		return text, text, err
 	})
-	if errors.Is(err, errAlias) {
+	if errors.Is(err, errAlias) || errors.Is(err, errName) || errors.Is(err, errTwice) {
 		return nil, err
 	}
 	if err != nil {
@@ -135,10 +148,60 @@ func Decrypt(data []byte, m *document.Sealed, keys PrivateKeys) ([]byte, error) 
 
 func load(data []byte) (doc, root *yaml.Node, err error) {
 	doc = &yaml.Node{}
-	if err := yaml.Unmarshal(data, doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+	d := yaml.NewDecoder(bytes.NewReader(data))
+	if err := d.Decode(doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, nil, errors.New("not a YAML map")
 	}
+	if err := d.Decode(&yaml.Node{}); !errors.Is(err, io.EOF) {
+		return nil, nil, errors.New("holds more than one YAML document")
+	}
+	if misplaced(doc.Content[0]) {
+		return nil, nil, fmt.Errorf("has a field called %s outside the secrets of a binding, for example in metadata; SOPS would encrypt it too, so give it another name", document.SecretField)
+	}
 	return doc, doc.Content[0], nil
+}
+
+// misplaced tells whether a profile has a document.SecretField elsewhere than in
+// bindings[].secrets[]. SOPS goes by the name alone and encrypts it, but nobody
+// would read it as a secret. Other documents have it anywhere, in specs.
+func misplaced(root *yaml.Node) bool {
+	if kind := child(root, "kind"); kind == nil || kind.Value != "ResourceAccessProfile" {
+		return false
+	}
+	secrets := map[*yaml.Node]bool{}
+	for _, b := range items(child(root, "bindings")) {
+		for _, s := range items(child(b, "secrets")) {
+			secrets[s] = true
+		}
+	}
+	var search func(n *yaml.Node) bool
+	search = func(n *yaml.Node) bool {
+		if n.Kind == yaml.MappingNode && !secrets[n] && child(n, document.SecretField) != nil {
+			return true
+		}
+		return slices.ContainsFunc(n.Content, search)
+	}
+	return search(root)
+}
+
+// child returns the value of a field, or nil.
+func child(n *yaml.Node, name string) *yaml.Node {
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i < len(n.Content); i += 2 {
+			if n.Content[i].Value == name {
+				return n.Content[i+1]
+			}
+		}
+	}
+	return nil
+}
+
+// items returns the items of a list, or nothing.
+func items(n *yaml.Node) []*yaml.Node {
+	if n == nil || n.Kind != yaml.SequenceNode {
+		return nil
+	}
+	return n.Content
 }
 
 // PrivateKeys opens a file. The zero value looks in the usual SOPS places, such
