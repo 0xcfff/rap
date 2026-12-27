@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
 )
 
@@ -141,7 +140,7 @@ func (r *Registry) load(ctx context.Context, t target) (string, error) {
 	case schemeFile:
 		value, err = readFile(t.rest)
 	default:
-		return "", diag.NotImplemented("external resolvers")
+		value, err = runCommand(ctx, r.external[t.scheme], t.scheme+"://"+t.rest)
 	}
 	if err == nil && value == "" {
 		err = errors.New("the value is empty")
