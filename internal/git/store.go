@@ -120,6 +120,11 @@ func (s *Store) Commit(ctx context.Context, repository, version string) (string,
 	return commit, nil
 }
 
+// Has reports whether a commit is in the cache.
+func (s *Store) Has(repository, commit string) bool {
+	return s.Dir != "" && IsCommit(commit) && exists(s.entry(repository, commit))
+}
+
 func (s *Store) find(ctx context.Context, repository, version string) (string, error) {
 	cached := version
 	if !IsCommit(version) {

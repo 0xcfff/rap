@@ -76,6 +76,7 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - The SOPS checksum also leaves out the recipients. A changed first profile could make the second party seal for somebody else, which only signatures can prevent. `Seal` therefore prints the recipients that it takes from a profile, and warns when they are not those that the caller gave; the given ones are used.
 - Package `sops` imports its package `audit`, which reads `/etc/sops/audit.yaml` when the program starts, for every command. If the file names PostgreSQL databases, `rap` connects to them and ends when that fails. The cipher needs package `sops`, so this cannot be avoided without a copy of SOPS.
 - A partial binding names its policy by the address in `policies`. That is repository, path and commit for Git; a local policy is called by its file name.
+- `Seal` compares the policies in a first profile with those of the second party, one by one from the binding's policy on. Below one that cannot be loaded it goes on with what is in the cache, and never downloads from an address that only the profile names: that would let the profile choose a server to connect to.
 
 ## Errors
 

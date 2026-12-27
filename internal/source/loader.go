@@ -77,6 +77,13 @@ func (l *Loader) read(ctx context.Context, a address) (policy.Address, []byte, e
 	return policy.Address{Repository: a.repository, Commit: commit, Path: a.path}, data, err
 }
 
+// IsCached reports whether ref is a full address with a commit that is in the
+// cache, so that loading it downloads nothing.
+func (l *Loader) IsCached(ref string) bool {
+	a, err := parseAddress(ref)
+	return err == nil && l.store.Has(a.repository, a.version)
+}
+
 // IsAddress reports whether a template is given by its full address. A local
 // path that contains // must start with / or a dot.
 func IsAddress(template string) bool {

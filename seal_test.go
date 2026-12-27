@@ -624,6 +624,13 @@ var _ = Describe("Partial profiles", func() {
 		Entry("a missing variable", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { team: x }\n", "parameters.key", "required"),
 	)
 
+	It("name the policy of the first profile without what a terminal would act on", func() {
+		setUp(map[string]string{"b.yaml": bindingHead + "id: crm\npolicy: core.http.basic\n"})
+		_, err := gitEngine(repo, envB).Seal(context.Background(), []string{"b.yaml"}, completing(edit(a, "resolvedFrom: acme.crm@v1.0.0", `resolvedFrom: "x\e[2J"`)))
+		expectProblem(err, "b.yaml", "policy", `"x\x1b[2J"`)
+		Expect(err.Error()).NotTo(ContainSubstring("\x1b"))
+	})
+
 	DescribeTable("fail to unseal if a crafted second profile fills what is closed", func(values, field, reason string) {
 		setUp(nil)
 		b := crafted("crafted", profileHead+"completes: "+hash(a)+`
@@ -739,7 +746,9 @@ bindings:
 		Expect(err).NotTo(HaveOccurred())
 		e.UseLoader(fakeGit{})
 		seal(e, completing(a), "b.yaml")
-		Expect(warnings).To(ConsistOf(ContainSubstring(public), ContainSubstring("cannot be compared")))
+		Expect(warnings).To(ConsistOf(ContainSubstring(public),
+			And(ContainSubstring("//acme.crm@"), ContainSubstring("cannot be compared")),
+			And(ContainSubstring("//base.yaml@"), ContainSubstring("cannot be compared"))))
 	})
 
 	It("carry local policies by name only, without telling their folder", func() {

@@ -68,7 +68,7 @@ func (e *Evaluator) load(ctx context.Context, ref string, at origin, from Addres
 			return nil, nil, nil, at.errorf("required")
 		}
 		chain = append(chain, ref)
-		if ref == "core" || strings.HasPrefix(ref, "core.") {
+		if IsCore(ref) {
 			core, err := findCore(ref)
 			if err != nil {
 				return nil, nil, nil, at.wrap(err)
@@ -97,6 +97,12 @@ func (e *Evaluator) load(ctx context.Context, ref string, at origin, from Addres
 		policies = append(policies, p)
 		ref, at, from = p.Policy.Extends, origin{p.Policy.Source, "extends"}, p.Address
 	}
+}
+
+// Load loads the policy that ref names, which is not a core policy, and none of
+// those it extends. from is the file that contains ref.
+func (e *Evaluator) Load(ctx context.Context, ref string, from Address) (*Loaded, error) {
+	return e.loader.Load(ctx, ref, from)
 }
 
 // String returns the address as in a reference.

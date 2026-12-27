@@ -67,6 +67,9 @@ var corePolicies = []*corePolicy{
 	{name: RenderSecrets, anyName: true},
 }
 
+// IsCore reports whether ref names a built-in policy, which may not exist.
+func IsCore(ref string) bool { return ref == "core" || strings.HasPrefix(ref, "core.") }
+
 func findCore(ref string) (*corePolicy, error) {
 	if strings.Contains(ref, "@") {
 		return nil, errors.New("a core policy has no version")

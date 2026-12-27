@@ -151,7 +151,7 @@ rap unseal: first.profile.yaml:24: bindings[1].parameters.password: required, bu
 
 - A value that was given is final. A second one for the same variable is an error.
 - The second party can fill **every** variable that is still open, also one that has a default. Defaults are applied only when everything is unsealed. If the first party cares about such a value, it must give it in its binding or fix it in the policy.
-- If the second party has the policy too and its copy differs from the carried one, `seal` fails. If it does not have it, the carried copy is used.
+- If the second party has the policy too and its copy differs from the carried one, `seal` fails. This includes every policy that it extends. What cannot be loaded is not compared, and the carried copy is used: with `--offline`, for example, a policy that is not in the cache. `seal` warns of each such copy, as the hosts in it decide where the secret goes. It does not warn of a local policy that the second party does not have. Run `rap fetch` and seal again to compare.
 - The binding of the second party must be complete, unless it says `resolve: partial` too. A third file then completes the second. Whoever makes it needs all files before it: `--profile first --profile second`.
 - Bindings that are complete in the first file cannot be changed, and no new ones can be added.
 
