@@ -2,7 +2,9 @@ package document
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -299,46 +301,37 @@ func readSops(f fields) *Sealed {
 
 // Encode writes the profile with readable secrets. Sealed is not used.
 func (p *Profile) Encode() ([]byte, error) {
-	root := &yaml.Node{Kind: yaml.MappingNode}
-	add(root, "apiVersion", APIVersion)
-	add(root, "kind", kindProfile)
+	root := newMapping(p.Source)
+	root.add("apiVersion", APIVersion)
+	root.add("kind", kindProfile)
 	if p.Completes != "" {
-		add(root, "completes", p.Completes)
+		root.add("completes", p.Completes)
 	}
-	addMap(root, "metadata", p.Metadata)
-	bindings := &yaml.Node{Kind: yaml.SequenceNode}
+	root.addMap("metadata", p.Metadata)
+	var bindings []*mapping
 	for _, b := range p.Bindings {
-		n := &yaml.Node{Kind: yaml.MappingNode}
-		add(n, "id", b.ID)
-		add(n, "resolvedFrom", b.ResolvedFrom)
-		add(n, "policy", b.Policy)
+		m := newMapping(b.Source)
+		m.add("id", b.ID)
+		m.add("resolvedFrom", b.ResolvedFrom)
+		m.add("policy", b.Policy)
 		if b.Partial {
-			add(n, "resolved", false)
+			m.add("resolved", false)
 		}
-		addMap(n, "metadata", b.Metadata)
-		addMap(n, "parameters", b.Parameters)
-		if len(b.Secrets) > 0 {
-			secrets := &yaml.Node{Kind: yaml.SequenceNode}
-			for _, s := range b.Secrets {
-				entry, err := secretNode(s)
-				if err != nil {
-					return nil, b.Source.Errorf(diag.Join("parameters", s.Name), "%v", err)
-				}
-				secrets.Content = append(secrets.Content, entry)
-			}
-			n.Content = append(n.Content, node("secrets"), secrets)
-		}
-		bindings.Content = append(bindings.Content, n)
+		m.addMap("metadata", b.Metadata)
+		m.addMap("parameters", b.Parameters)
+		m.addSecrets(b.Secrets)
+		bindings = append(bindings, m)
 	}
-	root.Content = append(root.Content, node("bindings"), bindings)
-	if len(p.Policies) > 0 {
-		policies := &yaml.Node{Kind: yaml.SequenceNode}
-		for _, c := range p.Policies {
-			policies.Content = append(policies.Content, policyNode(c))
-		}
-		root.Content = append(root.Content, node("policies"), policies)
+	root.addList("bindings", bindings)
+	var policies []*mapping
+	for _, c := range p.Policies {
+		policies = append(policies, policyMapping(c))
 	}
-	return emit(root)
+	root.addList("policies", policies)
+	if err := errors.Join(root.errs...); err != nil {
+		return nil, err
+	}
+	return emit(root.node)
 }
 
 func emit(n *yaml.Node) ([]byte, error) {
@@ -351,106 +344,165 @@ func emit(n *yaml.Node) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-func secretNode(s Secret) (*yaml.Node, error) {
-	n := &yaml.Node{Kind: yaml.MappingNode}
-	add(n, "name", s.Name)
-	text, ok := s.Value.(string)
-	if !validText(s.Value) {
-		return nil, errors.New("the value is not valid UTF-8, which a profile cannot hold")
-	}
-	if !ok {
-		v := node(s.Value)
-		v.Style |= yaml.FlowStyle
-		data, err := emit(v)
-		if err != nil {
-			return nil, err
-		}
-		add(n, "encoding", encodingYAML)
-		text = strings.TrimSuffix(string(data), "\n")
-	}
-	value := node(text)
-	value.Style = yaml.DoubleQuotedStyle
-	n.Content = append(n.Content, node(SecretField), value)
-	return n, nil
+// mapping is a map that is written. It collects the problems of its values,
+// each with the field of src that the value is from.
+type mapping struct {
+	node *yaml.Node
+	src  diag.Source
+	errs []error
 }
 
-func validText(v any) bool {
-	switch v := v.(type) {
-	case string:
-		return utf8.ValidString(v)
-	case []any:
-		return !slices.ContainsFunc(v, func(item any) bool { return !validText(item) })
-	case map[string]any:
-		for k, item := range v {
-			if !utf8.ValidString(k) || !validText(item) {
-				return false
+func newMapping(src diag.Source) *mapping {
+	return &mapping{node: &yaml.Node{Kind: yaml.MappingNode}, src: src}
+}
+
+// add adds a value that comes from the field with the same name.
+func (m *mapping) add(name string, v any) *yaml.Node { return m.addFrom(name, name, v) }
+
+// addFrom adds a value that comes from field, and returns its node.
+func (m *mapping) addFrom(field, name string, v any) *yaml.Node {
+	key, err := node(name)
+	value, valueErr := node(v)
+	if err := cmp.Or(err, valueErr); err != nil {
+		m.errs = append(m.errs, m.src.Errorf(field, "%v", err))
+		return &yaml.Node{} // nothing is written after an error
+	}
+	m.node.Content = append(m.node.Content, key, value)
+	return value
+}
+
+// addMap adds a map unless it is empty.
+func (m *mapping) addMap(name string, v map[string]any) {
+	if len(v) == 0 {
+		return
+	}
+	inner := newMapping(m.src)
+	for _, k := range slices.Sorted(maps.Keys(v)) {
+		inner.addFrom(diag.Join(name, k), k, v[k])
+	}
+	m.addNode(name, inner)
+}
+
+// addList adds a list unless it is empty.
+func (m *mapping) addList(name string, items []*mapping) {
+	if len(items) == 0 {
+		return
+	}
+	list := &mapping{node: &yaml.Node{Kind: yaml.SequenceNode}}
+	for _, item := range items {
+		list.node.Content = append(list.node.Content, item.node)
+		list.errs = append(list.errs, item.errs...)
+	}
+	m.addNode(name, list)
+}
+
+func (m *mapping) addNode(name string, inner *mapping) {
+	*m.add(name, nil) = *inner.node
+	m.errs = append(m.errs, inner.errs...)
+}
+
+func (m *mapping) addSecrets(secrets []Secret) {
+	var list []*mapping
+	for _, s := range secrets {
+		field := diag.Join("parameters", s.Name)
+		entry := newMapping(m.src)
+		entry.addFrom(field, "name", s.Name)
+		text, ok := s.Value.(string)
+		if !ok {
+			var err error
+			if text, err = inlineYAML(s.Value); err != nil {
+				entry.errs = append(entry.errs, m.src.Errorf(field, "%v", err))
 			}
+			entry.add("encoding", encodingYAML)
 		}
+		entry.addFrom(field, SecretField, text).Style = yaml.DoubleQuotedStyle
+		list = append(list, entry)
 	}
-	return true
+	m.addList("secrets", list)
 }
 
-func policyNode(c CarriedPolicy) *yaml.Node {
-	n := &yaml.Node{Kind: yaml.MappingNode}
-	add(n, "address", c.Address)
-	add(n, "extends", c.Policy.Extends)
+// inlineYAML writes a value on one line.
+func inlineYAML(v any) (string, error) {
+	n, err := node(v)
+	if err != nil {
+		return "", err
+	}
+	n.Style |= yaml.FlowStyle
+	data, err := emit(n)
+	return strings.TrimSuffix(string(data), "\n"), err
+}
+
+func policyMapping(c CarriedPolicy) *mapping {
+	m := newMapping(c.Policy.Source)
+	m.add("address", c.Address)
+	m.add("extends", c.Policy.Extends)
 	vars := map[string]any{}
 	for name, v := range c.Policy.Vars {
-		m := map[string]any{}
+		fields := map[string]any{}
 		if v.Type != "" {
-			m["type"] = string(v.Type)
+			fields["type"] = string(v.Type)
 		}
 		if v.HasDefault {
-			m["default"] = v.Default
+			fields["default"] = v.Default
 		}
 		if v.Secret {
-			m["secret"] = true
+			fields["secret"] = true
 		}
-		vars[name] = m
+		vars[name] = fields
 	}
-	addMap(n, "vars", vars)
-	addMap(n, "parameters", c.Policy.Parameters)
-	return n
+	m.addMap("vars", vars)
+	m.addMap("parameters", c.Policy.Parameters)
+	return m
 }
 
-func add(m *yaml.Node, name string, v any) { m.Content = append(m.Content, node(name), node(v)) }
-
-func addMap(m *yaml.Node, name string, v map[string]any) {
-	if len(v) > 0 {
-		add(m, name, v)
-	}
-}
-
-// node converts a plain Go value. Reading it again gives an equal value.
-func node(v any) *yaml.Node {
+// node converts a plain Go value. Reading it again gives an equal value. The
+// errors do not quote it.
+func node(v any) (*yaml.Node, error) {
 	n := &yaml.Node{}
 	switch v := v.(type) {
 	case []any:
 		n.Kind = yaml.SequenceNode
 		for _, item := range v {
-			n.Content = append(n.Content, node(item))
+			c, err := node(item)
+			if err != nil {
+				return nil, err
+			}
+			n.Content = append(n.Content, c)
 		}
+		return n, nil
 	case map[string]any:
 		n.Kind = yaml.MappingNode
 		for _, k := range slices.Sorted(maps.Keys(v)) {
-			n.Content = append(n.Content, node(k), node(v[k]))
+			key, err := node(k)
+			if err != nil {
+				return nil, err
+			}
+			value, err := node(v[k])
+			if err != nil {
+				return nil, err
+			}
+			n.Content = append(n.Content, key, value)
 		}
-	case float64:
-		_ = n.Encode(v)
-		// Without this 1.0 is written as 1, which is read as an int.
-		if !strings.ContainsAny(n.Value, ".eE") {
-			n.Value += ".0"
-			n.Tag = "!!float"
-		}
+		return n, nil
 	case string:
-		_ = n.Encode(v) // decides about quotes
-		if strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsPrint(r) }) || strings.TrimSpace(v) != v {
-			n.Style = yaml.DoubleQuotedStyle
+		if !utf8.ValidString(v) {
+			return nil, errors.New("the value is not valid UTF-8, which a profile cannot hold")
 		}
-	default:
-		_ = n.Encode(v) // bool, int and nil do not fail
+		// Package yaml fails for some of these, such as lines that start with a tab.
+		if strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsPrint(r) }) || strings.TrimSpace(v) != v {
+			n.Kind, n.Tag, n.Style, n.Value = yaml.ScalarNode, "!!str", yaml.DoubleQuotedStyle, v
+			return n, nil
+		}
 	}
-	return n
+	if err := n.Encode(v); err != nil { // decides about quotes
+		return nil, errors.New("the value cannot be written as YAML") // the cause may quote it
+	}
+	// Without this 1.0 is written as 1, which is read as an int.
+	if _, ok := v.(float64); ok && !strings.ContainsAny(n.Value, ".eE") {
+		n.Value += ".0"
+		n.Tag = "!!float"
+	}
+	return n, nil
 }
 
 // Readable calls f for everything that can be read in the sealed profile, with
@@ -495,6 +547,6 @@ func walk(f func(field, text string), at string, v any) {
 		f(at, v)
 	case nil:
 	default:
-		f(at, node(v).Value)
+		f(at, fmt.Sprint(v)) // a number or boolean, as in the file
 	}
 }

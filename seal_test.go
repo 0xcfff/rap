@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 
 	"filippo.io/age"
@@ -191,6 +192,66 @@ var _ = Describe("Sealing", func() {
 		Expect(string(got)).To(Equal(string(want)))
 	})
 
+	DescribeTable("keeps a text exactly, as a secret and as metadata", func(text string) {
+		quoted := strconv.QuoteToASCII(text) // also valid in YAML
+		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { text: env://TEXT, inside: [" + quoted + ", { " + quoted + ": " + quoted + " }] }\n" +
+			"metadata: { text: " + quoted + ", inside: [" + quoted + ", { " + quoted + ": 1 }] }\n"})
+		o := to(key("key.txt"))
+		o.Metadata = map[string]string{"note": text}
+		e := engine(map[string]string{"TEXT": text})
+		// No secret has 8 characters without white space, so none is refused for being in the metadata.
+		open, err := unseal(seal(e, o, "b.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		p, err := document.ReadProfile("p", open)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(p.Metadata).To(Equal(map[string]any{"note": text}))
+		got, err := rap.ResolveProfile(context.Background(), rap.ProfileFile{Name: "p", Data: open}, rap.ReadSecrets)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(values(got[0])).To(Equal(map[string]any{"text": text, "inside": []any{text, map[string]any{text: text}}}))
+		Expect(got[0].Metadata).To(Equal(map[string]any{"text": text, "inside": []any{text, map[string]any{text: 1}}}))
+	},
+		Entry("a tab at the start of several lines", "\ta\nb"),
+		Entry("a tab at the start", "\ta"),
+		Entry("a tab in a later line", "a\n\tb"),
+		Entry("only a tab", "\t"),
+		Entry("only a space", " "),
+		Entry("spaces around", "  a  "),
+		Entry("spaces at the start of several lines", "  a\n b"),
+		Entry("spaces at the end of lines", "a \nb "),
+		Entry("only a line break", "\n"),
+		Entry("line breaks around", "\n\na\n\n"),
+		Entry("line breaks inside", "a\n\n\nb"),
+		Entry("a carriage return", "a\rb"),
+		Entry("Windows line breaks", "a\r\nb\r\n"),
+		Entry("only a carriage return", "\r"),
+		Entry("control characters", "\x00\x01\a\b\v\f\x1b"),
+		Entry("the delete character", "a\x7fb"),
+		Entry("control characters of Unicode", "\u0080\u0085\u009f"),
+		Entry("line breaks of Unicode", "\u2028\u2029b"),
+		Entry("a byte order mark", "\ufeffa"),
+		Entry("other spaces", "\u00a0a\u3000"),
+		Entry("characters outside the first plane", "\U0001f600"),
+		Entry("YAML that means something else", "- a"),
+		Entry("a YAML comment", "a #b"),
+		Entry("a YAML map", "a: b"),
+		Entry("a YAML merge key", "<<"),
+		Entry("null", "null"),
+		Entry("a tilde", "~"),
+		Entry("a boolean", "true"),
+		Entry("a number", "0x1F"),
+		Entry("a date", "2026-01"),
+		Entry("quotes and backslashes", `'"\n`),
+		Entry("a document end", "---\n..."),
+	)
+
+	It("names the field of a text that a profile cannot hold", func() {
+		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: b }\n"})
+		o := to(key("key.txt"))
+		o.Metadata = map[string]string{"note": "s3cret\xff"}
+		_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, o)
+		expectProblem(err, "--meta", "metadata.note", "UTF-8")
+	})
+
 	It("writes the documented form", func() {
 		write(map[string]string{"b.yaml": bindingHead + "id: telegram\npolicy: core.http.bearer\nparameters: { token: env://TOKEN, hosts: [api.example.com] }\n"})
 		o := to(key("key.txt"))
@@ -316,14 +377,22 @@ parameters:
 			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.http.bearer\n" + binding})
 			o := to(key("key.txt"))
 			o.Metadata = meta
-			_, err := engine(env).Seal(context.Background(), []string{"b.yaml"}, o)
+			_, err := engine(map[string]string{"TOKEN": secretValue, "WITH_BREAK": "s3cret-line\n", "WITH_SPACE": " \t s3cret-text\r\n\r\n"}).
+				Seal(context.Background(), []string{"b.yaml"}, o)
 			expectProblem(err, "b.yaml", "parameters.token", "also in "+field+" of the profile")
 		},
 			Entry("in --meta", "parameters: { token: env://TOKEN, hosts: [a.example.com] }\n", "metadata", map[string]string{"note": "x " + secretValue}),
+			Entry("without the line break at its end", "parameters: { token: env://WITH_BREAK, hosts: [a.example.com] }\nmetadata: { note: s3cret-line }\n", "bindings[0].metadata", nil),
+			Entry("without the white space around it", "parameters: { token: env://WITH_SPACE, hosts: [a.example.com] }\nmetadata: { note: s3cret-text }\n", "bindings[0].metadata", nil),
 			Entry("in the metadata of a binding", "parameters: { token: env://TOKEN, hosts: [a.example.com] }\nmetadata: { note: s3cret-value }\n", "bindings[0].metadata", nil),
 			Entry("in a parameter", "parameters: { token: env://TOKEN, hosts: [a.example.com], prefix: env://TOKEN }\n", "bindings[0].parameters", nil),
 			Entry("in a partial binding", "resolve: partial\nparameters: { token: env://TOKEN, prefix: env://TOKEN }\n", "bindings[0].parameters", nil),
 		)
+
+		It("can have what a secret of less than 8 characters without white space says", func() {
+			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://SHORT, hosts: [a.example.com] }\nmetadata: { note: 1234567 }\n"})
+			seal(engine(map[string]string{"SHORT": "  1234567\n\n"}), to(key("key.txt")), "b.yaml")
+		})
 
 		It("shows that a secret is empty, with a warning", func() {
 			write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: \"\" }\n"})

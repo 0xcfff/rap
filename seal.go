@@ -77,7 +77,7 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 		return nil, errors.New("no recipient to seal for")
 	}
 
-	s := sealing{engine: e, out: &document.Profile{Metadata: map[string]any{}}}
+	s := sealing{engine: e, out: &document.Profile{Source: diag.Source{File: metaFlag}, Metadata: map[string]any{}}}
 	for k, v := range o.Metadata {
 		s.out.Metadata[k] = v
 	}
@@ -123,6 +123,9 @@ func (e *Engine) recipientsFor(c chain, given []string) []string {
 func sameSet(a, b []string) bool {
 	return slices.Equal(slices.Compact(slices.Sorted(slices.Values(a))), slices.Compact(slices.Sorted(slices.Values(b))))
 }
+
+// metaFlag is what errors about SealOptions.Metadata call their file.
+const metaFlag = "--meta"
 
 // sealing collects the content of a new profile.
 type sealing struct {
@@ -210,7 +213,7 @@ func setValue(b *document.ProfileBinding, name string, value any, secret bool) {
 }
 
 // minSearched is the length from which a secret is searched in the readable
-// part. A shorter one would be found in unrelated text.
+// part, without white space around it. A shorter one would be found in unrelated text.
 const minSearched = 8
 
 // checkReadable makes sure that no secret is in the part of the profile that
@@ -229,6 +232,8 @@ func (s *sealing) checkReadable() error {
 			s.engine.warn(secret.Source.Errorf(secret.Field, "the secret is empty, which everyone can see in the profile").Error())
 		}
 		for _, text := range texts(secret.Value) {
+			// A line break at the end is easily lost on the way into another field.
+			text = strings.TrimSpace(text)
 			if len(text) < minSearched {
 				continue
 			}
