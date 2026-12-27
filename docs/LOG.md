@@ -81,3 +81,7 @@ Settings of the repository in `.rap/config.yaml` and of the user in `rap/config.
 ## [2026-12-27] change | user-guides/references.md, library.md, engineering/architecture/packages.md
 
 Downloads have a time limit.
+
+## [2026-12-27] change | user-guides/commands.md, references.md
+
+`fetch` refuses `--offline`; `validate --offline` checks the cache.

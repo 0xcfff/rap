@@ -24,7 +24,7 @@ Flags can be written with one or two hyphens, as `--flag value` or `--flag=value
 
 Results go to standard output or `--output`; errors and warnings go to standard error. An error in a file starts with the file, line and field. Errors and warnings contain no secrets, except what an [external resolver](bindings.md#external-resolvers) writes to its error output.
 
-`validate`, `show`, `render`, `seal` and `fetch` share these flags:
+`validate`, `show`, `render`, `seal` and `fetch` share these flags, except that `fetch` refuses `--offline`:
 
 | Flag | Meaning |
 | --- | --- |
@@ -115,7 +115,7 @@ Refuses to print to a terminal.
 
 `rap fetch [POLICY...] [--bindings PATH] [--template ADDRESS]`
 
-Downloads what is named, with everything it extends, and checks whether tags have moved. At least one of the three is required. `--template` can be repeated. With `--offline` it downloads nothing: it checks that everything is in the cache and fails for what is missing. [More](references.md#downloads-and-the-cache)
+Downloads what is named, with everything it extends, and checks whether tags have moved. At least one of the three is required. `--template` can be repeated. It refuses `--offline`; `rap validate --offline` checks policies and bindings against the cache. [More](references.md#downloads-and-the-cache)
 
 ## version
 

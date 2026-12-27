@@ -13,11 +13,14 @@ func fetch(ctx context.Context, inv *Invocation, args []string) error {
 	)
 	fs := newFlags("fetch")
 	in.addTo(fs)
+	fs.Lookup("offline").Usage = "refused, as fetch always downloads; rap validate --offline checks what is in the cache"
 	fs.Var(&templates, "template", "`address` of a template; can be repeated")
 	policies, err := parseFlags(inv, fs, args)
 	switch {
 	case err != nil:
 		return err
+	case in.offline:
+		return usagef("--offline is not possible here, as fetch always downloads; rap validate --offline checks that everything is in the cache")
 	case len(policies)+len(in.bindings)+len(templates) == 0:
 		return usagef("nothing to fetch: give --bindings, --template or policy references")
 	}

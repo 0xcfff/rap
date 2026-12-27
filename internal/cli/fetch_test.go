@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -141,21 +142,25 @@ Fixed:
 		Expect(fail(2, "fetch")).To(ContainSubstring("nothing to fetch"))
 	})
 
-	It("checks with fetch --offline that everything is in the cache, and names what is missing", func() {
-		address := infra + "//agent.tmpl@v1.2.0"
-		args := []string{"fetch", "--offline", "--bindings", "b.yaml", "--template", address}
-		stderr := fail(1, args...)
-		Expect(stderr).To(And(
-			ContainSubstring("b.yaml:4: bindings[0].policy: github.com/0xcfff/rap@policies/v1.0.0 is not in the cache"),
-			ContainSubstring("b.yaml:5: bindings[1].policy: "+infra+"@v1.2.0 is not in the cache"),
-			ContainSubstring(address+": "+infra+"@v1.2.0 is not in the cache")))
+	It("refuses fetch --offline and names the command that checks the cache", func() {
+		Expect(fail(2, "fetch", "--offline", "--bindings", "b.yaml")).To(ContainSubstring("rap validate --offline"))
+	})
 
-		want := succeed("fetch", "--bindings", "b.yaml", "--template", address)
-		remote.Commit(map[string]string{"agent.tmpl": "new"})
-		remote.Git("tag", "--force", "v1.2.0")
-		Expect(succeed(args...)).To(Equal(want), "it looks for no moved tag")
-		Expect(os.RemoveAll(server.Root)).To(Succeed())
-		Expect(succeed(args...)).To(Equal(want))
+	It("names with validate --offline every version that is not in the cache", func() {
+		Expect(os.WriteFile("more.yaml", []byte(bindingsHead+
+			"  - { id: old, policy: acme.crm@v1.1.0, parameters: { token: kpx://old } }\n"+
+			"  - { id: broken, policy: core.http.bearer }\n"), 0o644)).To(Succeed())
+		args := []string{"validate", "--offline", "--bindings", "b.yaml", "--bindings", "more.yaml", "std.github.pat@v0.9.0", infra + "//access/crm.yaml@v1.3.0"}
+		lines := strings.Split(fail(1, args...), "\n")
+		const reason = " is not in the cache, and nothing is downloaded with --offline; rap fetch downloads it"
+		Expect(lines).To(ContainElements(
+			HaveSuffix("std.github.pat@v0.9.0: github.com/0xcfff/rap@policies/v0.9.0"+reason),
+			infra+"//access/crm.yaml@v1.3.0: "+infra+"@v1.3.0"+reason,
+			"b.yaml:4: bindings[0].policy: github.com/0xcfff/rap@policies/v1.0.0"+reason,
+			"b.yaml:5: bindings[1].policy: "+infra+"@v1.2.0"+reason,
+			"more.yaml:4: bindings[0].policy: "+infra+"@v1.1.0"+reason,
+			ContainSubstring("more.yaml:5: bindings[1].parameters.token: required"),
+		))
 	})
 })
 

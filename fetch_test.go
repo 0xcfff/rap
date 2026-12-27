@@ -49,6 +49,8 @@ var _ = Describe("the std policies of this repository", func() {
 		Expect(err).NotTo(HaveOccurred())
 		_, err = resolve(e, rap.ReadSecrets, "b.yaml")
 		Expect(err).NotTo(HaveOccurred())
+		_, err = e.Fetch(context.Background(), nil, []string{"b.yaml"}, nil)
+		Expect(err).To(MatchError(ContainSubstring("Options.Offline")))
 	})
 
 	It("are not waited for longer than the options say", func() {

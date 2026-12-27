@@ -108,9 +108,11 @@ It prints each version with its commit, shortened to `...` here. `rap fetch --bi
 
 ## Offline
 
-`--offline` forbids downloads. Run `rap fetch` before, then everything works from the cache. `rap fetch --offline` with the same arguments checks that it is complete. What is missing is named:
+`--offline` forbids downloads. Run `rap fetch` before, then everything works from the cache. `rap validate --offline` with the same policies and bindings checks that the cache is complete and names every version that is missing:
 
 ```console
-$ rap show --offline github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0
-rap show: github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0: github.com/acme/infra@v1.3.0 is not in the cache, and nothing is downloaded with --offline; rap fetch downloads it
+$ rap validate --offline github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0
+rap validate: github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0: github.com/acme/infra@v1.3.0 is not in the cache, and nothing is downloaded with --offline; rap fetch downloads it
 ```
+
+If a policy is missing, so may be those that it extends, which nobody can name then. `validate` does not check templates: try them with `rap render --offline --fake-secrets`.

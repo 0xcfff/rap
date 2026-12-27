@@ -19,9 +19,13 @@ type Fetched = git.Version
 // Fetch downloads the policies and templates that are named, and the policies
 // of the bindings in files and folders, with everything they extend. Unlike
 // the other methods it asks for the commit of every tag again and warns when
-// one has moved. It returns every version it has met, sorted. With
-// Options.Offline it downloads nothing and fails for what is not in the cache.
+// one has moved. It returns every version it has met, sorted. It
+// fails with Options.Offline: to check what is in the cache, use Describe and
+// Resolve with it.
 func (e *Engine) Fetch(ctx context.Context, policies, bindings, templates []string) ([]Fetched, error) {
+	if e.store.Offline {
+		return nil, errors.New("nothing can be fetched with Options.Offline")
+	}
 	list, err := document.LoadBindings(bindings, e.warn)
 	if err != nil {
 		return nil, err
