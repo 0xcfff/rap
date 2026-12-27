@@ -101,7 +101,7 @@ Writes a [profile](profiles.md). With `--profile` it completes a partial one.
 | --- | --- |
 | `-r KEY`, `--recipient KEY` | A public age key. Can be repeated. |
 | `-R FILE`, `--recipients-file FILE` | A file with public age keys, one on each line; `#` starts a comment. Can be repeated. |
-| `--profile FILE` | The profile to complete, and those that it completes itself. Without `-r` or `-R` the recipients are those that the first file names, with a warning. |
+| `--profile FILE` | The profile to complete, and those that it completes itself. The new profile is sealed for the recipients of the first file. `-r` and `-R` only check them: other recipients are an error. Without `-r` and `-R` a warning names the recipients. |
 | `--meta KEY=VALUE` | An entry for `metadata`, readable by everyone. Can be repeated. |
 | `--output FILE` | The profile. Default: standard output. |
 

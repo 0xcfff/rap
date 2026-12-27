@@ -129,6 +129,8 @@ sops:
 ...
 ```
 
+The second file is always sealed for the recipients of the first one. `-R agent.pub` checks here that these are the right ones: other recipients are an error. Without `-r` and `-R`, `seal` takes them over and names them in a warning.
+
 The result is a second file with only the new values. It never holds policies: those of the first file count, and `rap` refuses a second file that brings its own. `completes` is the hash of the first file, which never changes. The second party needs no private key and cannot read the Telegram token.
 
 The recipient needs both files, in any order:
@@ -178,7 +180,7 @@ What is protected: nobody but the recipients can read a secret, and `unseal` ref
 What is not:
 
 - **Who made the profile.** There are no signatures yet. Anyone who knows a public key can seal a new profile for it, with other hosts and other secrets. Get profiles over a channel you trust, or compare the SHA-256 of the file over a second one.
-- **The list of recipients.** The checksum leaves it out, so it can be changed without notice. By default the second party seals for the recipients that the first file names. Somebody who has put in their own key could then read the secrets of the second party. `seal` warns and shows the recipients; give `-r` or `-R` with a key you got from the recipient, as above.
+- **The list of recipients.** The checksum leaves it out, so it can be changed without notice. The second party seals for the recipients that the first file names. Somebody who has put in their own key could then read the secrets of the second party. Give `-r` or `-R` with a key you got from the recipient, as above: `seal` fails if the first file names others. Without them, compare the recipients in the warning yourself.
 - **Names of fields.** The checksum covers values, not their names or the borders between two neighbouring values. `rap` refuses unknown fields and missing parameters, which finds most changes, but not all. A renamed entry in `metadata` is not found:
 
 ```console

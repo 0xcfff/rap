@@ -93,3 +93,7 @@ What `validate` and `seal` warn of: unused variables in every policy of a chain,
 ## [2026-12-27] change | user-guides/profiles.md
 
 Only the first file of a chain holds policies.
+
+## [2026-12-27] change | user-guides/profiles.md, commands.md, engineering/architecture/packages.md
+
+`seal --profile` takes the recipients from the first file; `-r` and `-R` only check them.

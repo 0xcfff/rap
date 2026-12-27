@@ -27,8 +27,8 @@ type ProfileFile struct {
 
 // SealOptions are the settings of Seal.
 type SealOptions struct {
-	// Recipients are public age keys. Required, unless Completes is given:
-	// then the default is the recipients of the first profile.
+	// Recipients are public age keys. Required, unless Completes is given: then
+	// the recipients are those of the first profile, and others here are an error.
 	Recipients []string
 	// Metadata is written to the profile, readable by everyone.
 	Metadata map[string]string
@@ -66,7 +66,9 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 		if err := errors.Join(c.sealed(), c.checkRecipients()); err != nil {
 			return nil, err
 		}
-		recipients = e.recipientsFor(c, recipients)
+		if recipients, err = e.recipientsOf(c, recipients); err != nil {
+			return nil, err
+		}
 	}
 	slices.Sort(recipients)
 	recipients = slices.Compact(recipients)
@@ -97,23 +99,24 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 	return sopsfile.Encrypt(plain, recipients)
 }
 
-// recipientsFor returns the recipients of a profile that completes c: those
-// given, or else those of the first profile. The checksum does not cover the
-// latter, and only one of them could check it: someone may have put in others.
-// A warning therefore names them.
-func (e *Engine) recipientsFor(c chain, given []string) []string {
+// recipientsOf returns the recipients of the first profile of c, which are those
+// of every profile that completes it. The checksum does not cover them, and only
+// one of them could check it: someone may have put in others. given, if there are
+// any, must therefore be the same; without them a warning names those taken over.
+func (e *Engine) recipientsOf(c chain, given []string) ([]string, error) {
 	var first []string
 	for _, r := range c[0].profile.Sealed.Recipients {
 		first = append(first, r.Key)
 	}
+	names := strings.Join(first, ", ")
 	if len(given) == 0 {
-		e.warn(fmt.Sprintf("sealing for the recipients that %s names; make sure that they are the right ones, or give the recipient yourself: %s", c[0].name, strings.Join(first, ", ")))
-		return first
+		e.warn(fmt.Sprintf("sealing for the recipients that %s names; make sure that they are the right ones: %s", c[0].name, names))
+		return first, nil
 	}
 	if !sameSet(given, first) {
-		e.warn(fmt.Sprintf("%s is sealed for others: %s; only the recipients given are used", c[0].name, strings.Join(first, ", ")))
+		return nil, c[0].profile.Sealed.Source.Errorf("sops.age", "is sealed for other recipients than those given: %s", names)
 	}
-	return given
+	return first, nil
 }
 
 // sameSet compares two lists without order and repetition.

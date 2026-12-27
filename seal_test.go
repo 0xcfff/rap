@@ -760,25 +760,73 @@ bindings:
 
 	// The checksum does not cover the recipients: whoever passes the first
 	// profile on can put in others.
-	It("are sealed only for the recipients given, with a warning if the first profile names others", func() {
-		setUp(nil)
-		var warnings []string
-		e, err := rap.New(rap.Options{
-			Warn:      func(m string) { warnings = append(warnings, m) },
-			LookupEnv: func(name string) (string, bool) { v, ok := envB[name]; return v, ok },
+	Describe("take their recipients from the first profile", func() {
+		var (
+			warnings []string
+			e        *rap.Engine
+			reads    int
+		)
+		BeforeEach(func() {
+			setUp(map[string]string{
+				"b.yaml": bindingHead + "id: crm\npolicy: acme.crm@v1.0.0\nresolve: partial\nparameters: { team: env://TEAM }\n",
+				"c.yaml": bindingHead + "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { key: env://KEY }\n",
+			})
+			warnings, reads = nil, 0
+			var err error
+			e, err = rap.New(rap.Options{
+				Warn:      func(m string) { warnings = append(warnings, m) },
+				LookupEnv: func(string) (string, bool) { reads++; return "s3cret-of-b", true },
+			})
+			Expect(err).NotTo(HaveOccurred())
+			e.UseLoader(repo)
 		})
-		Expect(err).NotTo(HaveOccurred())
-		e.UseLoader(repo)
-		o := completing(a)
-		o.Recipients = []string{public}
-		seal(e, o, "b.yaml")
-		Expect(warnings).To(BeEmpty())
+		recipientsOf := func(f rap.ProfileFile) []string {
+			GinkgoHelper()
+			p, err := document.ReadProfile(f.Name, f.Data)
+			Expect(err).NotTo(HaveOccurred())
+			var r []string
+			for _, recipient := range p.Sealed.Recipients {
+				r = append(r, recipient.Key)
+			}
+			return r
+		}
 
-		stranger := key("stranger.txt")
-		o.Completes[0] = edit(a, public, stranger)
-		b := string(seal(e, o, "b.yaml").Data)
-		Expect(b).To(And(ContainSubstring(public), Not(ContainSubstring(stranger))))
-		Expect(warnings).To(ConsistOf(And(ContainSubstring("a.yaml.profile is sealed for others"), ContainSubstring(stranger))))
+		It("and name them, also for a third party", func() {
+			b := seal(e, completing(a), "b.yaml")
+			c := seal(e, completing(b, a), "c.yaml")
+			Expect(recipientsOf(b)).To(ConsistOf(public))
+			Expect(recipientsOf(c)).To(ConsistOf(public))
+			named := "sealing for the recipients that a.yaml.profile names; make sure that they are the right ones: " + public
+			Expect(warnings).To(Equal([]string{named, named}))
+		})
+
+		It("and use given ones only as a check, in any order", func() {
+			other := key("other.txt")
+			a = seal(gitEngine(repo, nil), to(public, other), "a.yaml")
+			o := completing(a)
+			o.Recipients = []string{other, public, other}
+			Expect(recipientsOf(seal(e, o, "b.yaml"))).To(ConsistOf(public, other))
+			Expect(warnings).To(BeEmpty())
+		})
+
+		It("and refuse other ones, before a secret is read", func() {
+			stranger := key("stranger.txt")
+			b := seal(e, completing(a), "b.yaml")
+			warnings, reads = nil, 0
+			for _, given := range [][]string{{stranger}, {public, stranger}} {
+				for _, o := range []rap.SealOptions{completing(a), completing(a, b)} {
+					o.Recipients = given
+					_, err := e.Seal(context.Background(), []string{"c.yaml"}, o)
+					expectProblem(err, a.Name, "sops.age", "is sealed for other recipients than those given: "+public)
+				}
+			}
+			o := completing(edit(a, public, stranger))
+			o.Recipients = []string{public}
+			_, err := e.Seal(context.Background(), []string{"b.yaml"}, o)
+			expectProblem(err, a.Name, "sops.age", stranger)
+			Expect(warnings).To(BeEmpty())
+			Expect(reads).To(BeZero())
+		})
 	})
 
 	DescribeTable("are refused if they name a recipient that is not a public age key, which no message shows", func(recipient string, given bool) {
