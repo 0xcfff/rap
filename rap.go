@@ -46,6 +46,8 @@ const RenderSecrets = policy.RenderSecrets
 type Options struct {
 	// ConfigFile is the settings file. If it is given, it must exist.
 	ConfigFile string
+	// Warn, if set, is called with what is not an error but may be a mistake.
+	Warn func(message string)
 	// LookupEnv serves env:// pointers. Default: os.LookupEnv.
 	LookupEnv func(name string) (string, bool)
 }
@@ -69,6 +71,7 @@ const (
 type Engine struct {
 	evaluator *policy.Evaluator
 	registry  *resolve.Registry
+	warn      func(string)
 }
 
 // New returns an Engine.
@@ -77,9 +80,14 @@ func New(o Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	warn := o.Warn
+	if warn == nil {
+		warn = func(string) {}
+	}
 	return &Engine{
 		evaluator: policy.NewEvaluator(policy.LocalLoader{}),
 		registry:  resolve.New(config.Resolvers, o.LookupEnv),
+		warn:      warn,
 	}, nil
 }
 
