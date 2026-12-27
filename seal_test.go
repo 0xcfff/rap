@@ -253,6 +253,19 @@ sops:
 		Expect(err).To(MatchError(ContainSubstring("no recipient")))
 	})
 
+	It("checks the recipients before it reads a secret", func() {
+		write(map[string]string{
+			"b.yaml":   bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: x://a }\n",
+			"rap.yaml": configHead + "resolvers: { x: { command: ./read.sh } }\n",
+			"read.sh":  "#!/bin/sh\ntouch called\n",
+		})
+		for _, o := range []rap.SealOptions{to(), to(key("key.txt"), "AGE-SECRET-KEY-1s3cret")} {
+			_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, o)
+			Expect(err).To(MatchError(And(ContainSubstring("recipient"), Not(ContainSubstring("s3cret")))))
+		}
+		Expect("called").NotTo(BeAnExistingFile())
+	})
+
 	It("fails for a missing variable, unless the binding is partial", func() {
 		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.http.bearer\nparameters: { hosts: [a.example.com] }\n"})
 		_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, to(key("key.txt")))
@@ -691,6 +704,30 @@ bindings:
 		Expect(b).To(And(ContainSubstring(public), Not(ContainSubstring(stranger))))
 		Expect(warnings).To(ConsistOf(And(ContainSubstring("a.yaml.profile is sealed for others"), ContainSubstring(stranger))))
 	})
+
+	DescribeTable("are refused if they name a recipient that is not a public age key, which no message shows", func(recipient string, given bool) {
+		setUp(nil)
+		var warnings []string
+		e, err := rap.New(rap.Options{
+			LookupEnv: func(string) (string, bool) { Fail("a secret was read"); return "", false },
+			Warn:      func(m string) { warnings = append(warnings, m) },
+		})
+		Expect(err).NotTo(HaveOccurred())
+		e.UseLoader(repo)
+		o := completing(edit(a, "recipient: "+public, "recipient: "+recipient))
+		if given {
+			o.Recipients = []string{public}
+		}
+		_, err = e.Seal(context.Background(), []string{"b.yaml"}, o)
+		expectProblem(err, a.Name, "sops.age[0].recipient", "not a public age key")
+		Expect(err.Error()).NotTo(ContainSubstring("\x1b"))
+		Expect(warnings).To(BeEmpty())
+	},
+		Entry("a private key", "AGE-SECRET-KEY-s3cret", false),
+		Entry("a private key, with -r", "AGE-SECRET-KEY-s3cret", true),
+		Entry("text that controls a terminal", `"age1\e[2Js3cret"`, false),
+		Entry("text that controls a terminal, with -r", `"age1\e[2Js3cret"`, true),
+	)
 
 	It("give a warning if the policy cannot be compared, and name the recipients", func() {
 		setUp(nil)

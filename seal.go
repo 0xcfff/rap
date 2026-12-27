@@ -50,34 +50,38 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 	if len(bindings) == 0 {
 		return nil, errors.New("there are no bindings to seal")
 	}
+	// Everything about the recipients comes first: before a secret is read, and
+	// before a message shows a key.
+	recipients := slices.Clone(o.Recipients)
+	for _, r := range recipients {
+		if err := sopsfile.CheckRecipient(r); err != nil {
+			return nil, fmt.Errorf("recipient: %w", err)
+		}
+	}
+	var c chain
+	if len(o.Completes) > 0 {
+		if c, err = link(o.Completes); err != nil {
+			return nil, err
+		}
+		if err := errors.Join(c.sealed(), c.checkRecipients()); err != nil {
+			return nil, err
+		}
+		recipients = e.recipientsFor(c, recipients)
+	}
+	slices.Sort(recipients)
+	recipients = slices.Compact(recipients)
+	if len(recipients) == 0 {
+		return nil, errors.New("no recipient to seal for")
+	}
+
 	s := sealing{engine: e, out: &document.Profile{Metadata: map[string]any{}}}
 	for k, v := range o.Metadata {
 		s.out.Metadata[k] = v
 	}
-	recipients := slices.Clone(o.Recipients)
-	if len(o.Completes) == 0 {
+	if len(c) == 0 {
 		err = s.bindings(ctx, bindings)
 	} else {
-		var c chain
-		if c, err = link(o.Completes); err != nil {
-			return nil, err
-		}
-		if err = c.sealed(); err != nil {
-			return nil, err
-		}
 		s.out.Completes = c[len(c)-1].hash
-		// The checksum does not cover the recipients of the first profile, and
-		// only one of them could check it. Someone may have put in others.
-		var first []string
-		for _, r := range c[0].profile.Sealed.Recipients {
-			first = append(first, r.Key)
-		}
-		if len(recipients) == 0 {
-			recipients = first
-			e.warn(fmt.Sprintf("sealing for the recipients that %s names; make sure that they are the right ones, or give the recipient yourself: %s", c[0].name, strings.Join(first, ", ")))
-		} else if !sameSet(recipients, first) {
-			e.warn(fmt.Sprintf("%s is sealed for others: %s; only the recipients given are used", c[0].name, strings.Join(first, ", ")))
-		}
 		err = s.complete(ctx, c, bindings)
 	}
 	if err != nil {
@@ -86,21 +90,30 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 	if err := s.checkReadable(); err != nil {
 		return nil, err
 	}
-	slices.Sort(recipients)
-	recipients = slices.Compact(recipients)
-	if len(recipients) == 0 {
-		return nil, errors.New("no recipient to seal for")
-	}
-	for _, r := range recipients {
-		if err := sopsfile.CheckRecipient(r); err != nil {
-			return nil, fmt.Errorf("recipient: %w", err)
-		}
-	}
 	plain, err := s.out.Encode()
 	if err != nil {
 		return nil, err
 	}
 	return sopsfile.Encrypt(plain, recipients)
+}
+
+// recipientsFor returns the recipients of a profile that completes c: those
+// given, or else those of the first profile. The checksum does not cover the
+// latter, and only one of them could check it: someone may have put in others.
+// A warning therefore names them.
+func (e *Engine) recipientsFor(c chain, given []string) []string {
+	var first []string
+	for _, r := range c[0].profile.Sealed.Recipients {
+		first = append(first, r.Key)
+	}
+	if len(given) == 0 {
+		e.warn(fmt.Sprintf("sealing for the recipients that %s names; make sure that they are the right ones, or give the recipient yourself: %s", c[0].name, strings.Join(first, ", ")))
+		return first
+	}
+	if !sameSet(given, first) {
+		e.warn(fmt.Sprintf("%s is sealed for others: %s; only the recipients given are used", c[0].name, strings.Join(first, ", ")))
+	}
+	return given
 }
 
 // sameSet compares two lists without order and repetition.
@@ -444,6 +457,23 @@ func (c chain) sealed() error {
 	return errors.Join(errs...)
 }
 
+// checkRecipients checks the recipients of the sealed profiles. They come from
+// someone else and must not be shown before.
+func (c chain) checkRecipients() error {
+	var errs []error
+	for _, p := range c {
+		if p.profile.Sealed == nil {
+			continue
+		}
+		for i, r := range p.profile.Sealed.Recipients {
+			if err := sopsfile.CheckRecipient(r.Key); err != nil {
+				errs = append(errs, p.profile.Sealed.Source.Errorf(fmt.Sprintf("sops.age[%d].recipient", i), "%v", err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // evaluator finds only the policies in the profile.
 func (c chain) evaluator() *policy.Evaluator {
 	l := policy.CarriedLoader{}
@@ -651,17 +681,7 @@ func CheckProfiles(ctx context.Context, files []ProfileFile) error {
 	if err != nil || len(c) == 0 {
 		return err
 	}
-	var errs []error
-	for _, p := range c {
-		if p.profile.Sealed == nil {
-			continue
-		}
-		for i, r := range p.profile.Sealed.Recipients {
-			if err := sopsfile.CheckRecipient(r.Key); err != nil {
-				errs = append(errs, p.profile.Sealed.Source.Errorf(fmt.Sprintf("sops.age[%d].recipient", i), "%v", err))
-			}
-		}
-	}
+	errs := []error{c.checkRecipients()}
 	merged, err := c.merge()
 	if err != nil {
 		return errors.Join(append(errs, err)...)
