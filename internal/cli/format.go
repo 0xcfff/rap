@@ -66,7 +66,7 @@ func writeSection(out *bytes.Buffer, title string, rows [][2]string) {
 }
 
 func parameterLines(p rap.Parameter) []string {
-	if p.Secret {
+	if p.Secret && !p.Expression {
 		return []string{"<secret>"}
 	}
 	list, ok := p.Value.([]any)
@@ -84,7 +84,7 @@ func parameterLines(p rap.Parameter) []string {
 }
 
 // ruleText describes a rule of core.http.token, which was checked and has all
-// its fields. It leaves out what does not restrict anything.
+// its fields.
 func ruleText(v any) string {
 	rule, ok := v.(map[string]any)
 	if !ok {
@@ -93,9 +93,13 @@ func ruleText(v any) string {
 	text := inline(rule["host"])
 	if methods := inline(rule["methods"]); methods != "[*]" {
 		text += ", methods " + methods
+	} else {
+		text += ", any method"
 	}
 	if paths := inline(rule["paths"]); paths != "[/*]" {
 		text += ", paths " + paths
+	} else {
+		text += ", any path"
 	}
 	if places, ok := rule["in"].([]any); ok {
 		var names []string

@@ -24,7 +24,7 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 		return nil, err
 	}
 	at := origin{source: diag.Source{File: setFlag}}
-	d := &Description{Chain: chain}
+	d := &Description{Chain: chain, Unused: l.unused}
 	if l.core.anyName {
 		params, err := anyNames(at, set, nil)
 		if err != nil {
@@ -65,8 +65,8 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 		return nil, err
 	}
 
-	maps.DeleteFunc(params, func(_ string, v *value) bool { return v.kind == reference && v.name != idName })
 	l.core.complete(params)
+	maps.DeleteFunc(params, isItself)
 	d.Fixed = parameters(params, l.vars)
 	return d, nil
 }
@@ -142,7 +142,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	if err != nil {
 		return nil, err
 	}
-	r.Parameters = parameters(params, l.vars)
+	r.Parameters, r.Pending = l.split(params)
 	return r, nil
 }
 
@@ -253,12 +253,31 @@ func convert(s string, t document.Type) (any, error) {
 	return s, nil
 }
 
+// isItself reports whether the parameter name is just the open variable of the
+// same name, so that showing it would say nothing.
+func isItself(name string, v *value) bool { return v.kind == reference && v.name == name }
+
+// split lists the parameters that have a value and those that are still open.
+func (l *level) split(params map[string]*value) (known, pending []Parameter) {
+	open := map[string]*value{}
+	for name, v := range params {
+		if v.hasReferences() {
+			open[name] = v
+			delete(params, name)
+		}
+	}
+	maps.DeleteFunc(open, isItself)
+	return parameters(params, l.vars), parameters(open, l.vars)
+}
+
 // parameters lists values by name.
 func parameters(values map[string]*value, vars map[string]*variable) []Parameter {
 	var r []Parameter
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		v := values[name]
-		r = append(r, Parameter{Name: name, Value: v.plain(), Secret: v.isSecret(vars), StandIn: v.standIn})
+		p := Parameter{Name: name, Value: v.plain(), Secret: v.isSecret(vars), StandIn: v.standIn}
+		p.Expression = p.Secret && v.isExpression()
+		r = append(r, p)
 	}
 	return r
 }

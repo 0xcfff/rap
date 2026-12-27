@@ -90,6 +90,7 @@ var _ = Describe("policy chains", func() {
 			"paths":   list{"/*"},
 			"prefix":  "Bearer ",
 			"require": true,
+			"token":   "{{ .apiKey }}",
 		}), "fixed")
 
 		r := mustEvaluate(threeLevels(), binding("./p.yaml", object{"apiKey": "env://K", "team": 7}))

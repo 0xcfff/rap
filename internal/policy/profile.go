@@ -178,7 +178,7 @@ func (e *Evaluator) EvaluateFilled(ctx context.Context, b document.Binding, fill
 	if err != nil {
 		return nil, err
 	}
-	result.Parameters = parameters(params, l.vars)
+	result.Parameters, result.Pending = l.split(params)
 	return result, nil
 }
 
@@ -191,7 +191,7 @@ func shown(name string) string {
 }
 
 // finish puts the values and the binding's ID into the parameters of the core
-// policy and checks them. Parameters that are still open are left out.
+// policy and checks them. Some can still be open.
 func (l *level) finish(values map[string]*value, id *value) (map[string]*value, error) {
 	if err := l.checkSize(values); err != nil {
 		return nil, id.wrap(err)
@@ -209,7 +209,6 @@ func (l *level) finish(values map[string]*value, id *value) (map[string]*value, 
 	if err := l.core.check(params); err != nil {
 		return nil, err
 	}
-	maps.DeleteFunc(params, func(_ string, v *value) bool { return v.hasReferences() })
 	l.core.complete(params)
 	return params, nil
 }

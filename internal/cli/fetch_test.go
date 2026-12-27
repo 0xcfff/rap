@@ -56,7 +56,7 @@ Fill in:
   token   string, secret, required
 
 Fixed:
-  rules   api.telegram.org, secret in the URL path
+  rules   api.telegram.org, any method, any path, secret in the URL path
 `))
 	})
 

@@ -36,6 +36,8 @@ type level struct {
 	vars   map[string]*variable
 	// closed says for variables of earlier levels why they cannot be set.
 	closed map[string]string
+	// unused are the variables that the last policy declares and never uses.
+	unused []error
 }
 
 // missing says why there is no open variable called name.
@@ -153,6 +155,11 @@ func (l *level) extend(p *document.Policy) (*level, error) {
 		fail(err)
 		next.vars[name] = v
 	}
+	for _, name := range slices.Sorted(maps.Keys(p.Vars)) {
+		if _, ok := exprs.used[name]; !ok {
+			next.unused = append(next.unused, origin{p.Source, "vars"}.key(name).errorf("is declared but used nowhere: a value for it has no effect"))
+		}
+	}
 	for name := range exprs.used {
 		if next.vars[name] == nil {
 			next.vars[name] = &variable{Variable: Variable{Name: name, Type: document.String}}
@@ -243,6 +250,7 @@ func declare(at origin, name string, d document.Var, exprs *expressions) (*varia
 	if err != nil {
 		return v, err
 	}
+	fallback = fallback.withWritten(false)
 	if fallback.isSecret(nil) { // from the parent's default
 		v.Secret = true
 	}

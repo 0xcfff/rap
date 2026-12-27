@@ -82,3 +82,4 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - `diag.Error` carries file, line, field and reason. `diag.Source` travels with every document, so later stages can report the right field without knowing about YAML. The library exports the type as `rap.Error`.
 - Several problems are joined with `errors.Join`.
 - `policy.Parameter` prints a secret as `<secret>` with every verb of package `fmt`.
+- `show` prints the expression of a secret parameter, such as `{{ .account }}.{{ .key }}`, only while `Parameter.Expression` is set. The evaluator marks what is written under `parameters` in a policy; everything else, such as a default or a value from `--set` or a binding, has no mark and hides the whole parameter. A new way to make a value is therefore hidden until it is marked.

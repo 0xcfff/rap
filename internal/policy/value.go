@@ -74,6 +74,10 @@ type value struct {
 	pointer bool // the text is a pointer that was not read yet
 	standIn bool // made from a StandIn, so what it is says nothing
 	builtin bool // the default of a core policy, unchanged
+	// written is set for what stands under parameters in a policy. Defaults and
+	// values from bindings, pointers and --set do not have it, and a text or list
+	// only if all its parts do.
+	written bool
 }
 
 // newValue converts a plain Go value. parse, if not nil, reads each string.
@@ -84,7 +88,7 @@ func newValue(o origin, v any, parse func(origin, string) (*value, error)) (*val
 			return parse(o, v)
 		}
 	case []any:
-		r := &value{origin: o, kind: array}
+		r := &value{origin: o, kind: array, written: parse != nil}
 		for i, item := range v {
 			c, err := newValue(o.index(i), item, parse)
 			if err != nil {
@@ -94,7 +98,7 @@ func newValue(o origin, v any, parse func(origin, string) (*value, error)) (*val
 		}
 		return r, nil
 	case map[string]any:
-		r := &value{origin: o, kind: object, fields: map[string]*value{}}
+		r := &value{origin: o, kind: object, fields: map[string]*value{}, written: parse != nil}
 		for _, k := range slices.Sorted(maps.Keys(v)) {
 			if parse != nil && strings.Contains(k, "{{") {
 				return nil, o.errorf("an expression cannot be part of a key")
@@ -107,7 +111,35 @@ func newValue(o origin, v any, parse func(origin, string) (*value, error)) (*val
 		}
 		return r, nil
 	}
-	return &value{origin: o, scalar: v}, nil
+	return &value{origin: o, scalar: v, written: parse != nil}, nil
+}
+
+// withWritten returns v with another mark in all its parts.
+func (v *value) withWritten(written bool) *value {
+	r := *v
+	r.written = written
+	r.items, r.fields = nil, nil
+	for _, c := range v.items {
+		r.items = append(r.items, c.withWritten(written))
+	}
+	if v.kind == object {
+		r.fields = map[string]*value{}
+		for k, c := range v.fields {
+			r.fields[k] = c.withWritten(written)
+		}
+	}
+	return &r
+}
+
+// isExpression reports whether v is only what policies say: it depends on open
+// variables, and no value is in it. It can be shown even if it is secret.
+func (v *value) isExpression() bool { return v.hasReferences() && v.isWritten() }
+
+func (v *value) isWritten() bool {
+	if v.kind == reference {
+		return true
+	}
+	return v.written && !slices.ContainsFunc(v.children(), func(c *value) bool { return !c.isWritten() })
 }
 
 // children are the values directly inside v, in a fixed order.
@@ -178,7 +210,7 @@ func (v *value) substitute(get func(name string) *value) *value {
 		for _, c := range v.items {
 			parts = append(parts, c.substitute(get))
 		}
-		return joinText(&value{origin: v.origin, secret: v.secret, standIn: v.standIn}, parts)
+		return joinText(&value{origin: v.origin, secret: v.secret, standIn: v.standIn, written: v.written}, parts)
 	}
 	return &r
 }
@@ -188,12 +220,13 @@ func (v *value) substitute(get func(name string) *value) *value {
 // those of the parts are added.
 func joinText(from *value, parts []*value) *value {
 	o := from.origin
-	r := &value{origin: o, kind: text, secret: from.secret, standIn: from.standIn}
+	r := &value{origin: o, kind: text, secret: from.secret, standIn: from.standIn, written: from.written}
 	var add func(parts []*value)
 	add = func(parts []*value) {
 		for _, p := range parts {
 			r.secret = r.secret || p.secret
 			r.standIn = r.standIn || p.standIn
+			r.written = r.written && (p.written || p.kind == reference)
 			last := len(r.items) - 1
 			switch {
 			case p.kind == text:
@@ -201,18 +234,18 @@ func joinText(from *value, parts []*value) *value {
 			case p.kind == reference:
 				r.items = append(r.items, p)
 			case last >= 0 && r.items[last].kind == scalar:
-				r.items[last] = &value{origin: o, scalar: r.items[last].scalar.(string) + formatScalar(p.scalar)}
+				r.items[last] = &value{origin: o, scalar: r.items[last].scalar.(string) + formatScalar(p.scalar), written: r.items[last].written && p.written}
 			default:
-				r.items = append(r.items, &value{origin: o, scalar: formatScalar(p.scalar)})
+				r.items = append(r.items, &value{origin: o, scalar: formatScalar(p.scalar), written: p.written})
 			}
 		}
 	}
 	add(parts)
 	switch {
 	case len(r.items) == 0:
-		return &value{origin: o, scalar: "", secret: r.secret, standIn: r.standIn}
+		return &value{origin: o, scalar: "", secret: r.secret, standIn: r.standIn, written: r.written}
 	case len(r.items) == 1 && r.items[0].kind == scalar:
-		return &value{origin: o, scalar: r.items[0].scalar, secret: r.secret, standIn: r.standIn}
+		return &value{origin: o, scalar: r.items[0].scalar, secret: r.secret, standIn: r.standIn, written: r.written}
 	}
 	return r
 }

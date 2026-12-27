@@ -99,6 +99,9 @@ type Parameter struct {
 	Secret bool
 	// StandIn is set if the value is, or contains as text, a StandIn.
 	StandIn bool
+	// Expression is set for a secret whose Value is only the expression in the
+	// policies, with no value in it yet. It can be shown.
+	Expression bool
 }
 
 // Format implements fmt.Formatter for every verb.
@@ -115,9 +118,14 @@ func (p Parameter) Format(f fmt.State, _ rune) {
 type Description struct {
 	Chain []string // references from the given policy to its core policy
 	Open  []Variable
-	// Fixed are the parameters nobody can change any more. Expressions that
-	// depend on open variables or the binding's ID are left as text.
+	// Fixed are the parameters of the core policy as the policies set them.
+	// Expressions that depend on open variables or the binding's ID are left as
+	// text. A parameter that is just the open variable of its own name is left
+	// out.
 	Fixed []Parameter
+	// Unused has a warning for each variable that the policy itself declares and
+	// does not use.
+	Unused []error
 }
 
 // ResolvedBinding is a binding resolved to its core policy.
@@ -131,7 +139,9 @@ type ResolvedBinding struct {
 	Parameters []Parameter
 	// Open are the variables without a value and without a default. It is
 	// empty unless the binding is partial.
-	Open     []Variable
+	Open []Variable
+	// Pending are the parameters that depend on Open, as in Description.Fixed.
+	Pending  []Parameter
 	Metadata map[string]any
 }
 

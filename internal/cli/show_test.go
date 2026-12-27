@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -14,7 +16,7 @@ Fill in:
   token   string, secret, required
 
 Fixed:
-  rules   api.telegram.org, secret in the URL path
+  rules   api.telegram.org, any method, any path, secret in the URL path
 `))
 	})
 
@@ -49,6 +51,7 @@ Fixed:
   paths    /*
   prefix   "Bearer "
   require  true
+  token    {{ .apiKey }}
 `))
 	})
 
@@ -80,7 +83,7 @@ Fill in:
 		Expect(succeed("show", "--bindings", "agent1")).To(Equal(`telegram: ../policies/telegram.yaml  ->  core.http.token
 
 Fixed:
-  rules   api.telegram.org, secret in the URL path
+  rules   api.telegram.org, any method, any path, secret in the URL path
   token   <secret>
 
 api: core.http.bearer
@@ -118,19 +121,112 @@ parameters:
       in: [{ basic: { username: me } }]
 `})
 		Expect(succeed("show", "./p.yaml")).To(HaveSuffix(`
-  rules   a.example.com, secret in the header Authorization after "Bearer "
+  rules   a.example.com, any method, any path, secret in the header Authorization after "Bearer "
           b.example.com, methods [GET, POST], paths [/x/*], secret in the header X-Key or the header Authorization after "token " or the query parameter key, stand-in not required
-          c.example.com, secret in the password of basic authentication for user me
+          c.example.com, any method, any path, secret in the password of basic authentication for user me
 `))
 	})
 
-	It("leaves out what a rule does not restrict", func() {
+	It("says that a rule restricts neither method nor path, also if the policy spells it out", func() {
 		write(map[string]string{"p.yaml": policyHead + `extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
   rules: [{ host: a.example.com, methods: ["*"], paths: ["/*"], require: true, in: [{ header: X-Key, prefix: "" }] }]
 `})
-		Expect(succeed("show", "./p.yaml")).To(HaveSuffix("\n  rules   a.example.com, secret in the header X-Key\n"))
+		Expect(succeed("show", "./p.yaml")).To(HaveSuffix("\n  rules   a.example.com, any method, any path, secret in the header X-Key\n"))
+	})
+
+	It("says which of the two a rule does not restrict", func() {
+		write(map[string]string{"p.yaml": policyHead + `extends: core.http.token
+parameters:
+  token: '{{ var "token" }}'
+  rules:
+    - { host: a.example.com, methods: [GET], in: [{ path: true }] }
+    - { host: b.example.com, paths: [/x], in: [{ path: true }] }
+    - { host: c.example.com, methods: '{{ .m }}', paths: ['/{{ .p }}'], in: [{ path: true }] }
+vars: { m: { type: list, default: ["*"] } }
+`})
+		Expect(succeed("show", "./p.yaml")).To(HaveSuffix(`
+  rules   a.example.com, methods [GET], any path, secret in the URL path
+          b.example.com, any method, paths [/x], secret in the URL path
+          c.example.com, methods {{ .m }}, paths [/{{ .p }}], secret in the URL path
+`))
+	})
+
+	Describe("a parameter that comes from open variables", func() {
+		const report = policyHead + `extends: core.http.bearer
+vars: { projects: { type: list }, methods: { default: [GET] }, region: { default: eu } }
+parameters:
+  token: '{{ .account }}.{{ .key }}'
+  hosts: ['{{ .region }}.example.com']
+  prefix: '{{ .id }}: '
+  methods: '{{ .methods }}'
+  paths: '{{ .projects }}'
+`
+		// fixed returns the last section of show.
+		fixed := func(args ...string) string {
+			GinkgoHelper()
+			_, after, found := strings.Cut(succeed(append([]string{"show"}, args...)...), "\nFixed:\n")
+			Expect(found).To(BeTrue())
+			return after
+		}
+		BeforeEach(func() { write(map[string]string{"report.yaml": report}) })
+
+		It("is shown with its expression, also a secret one", func() {
+			Expect(fixed("./report.yaml")).To(Equal(`  header   Authorization
+  hosts    {{ .region }}.example.com
+  paths    {{ .projects }}
+  prefix   "{{ .id }}: "
+  require  true
+  token    {{ .account }}.{{ .key }}
+`))
+		})
+
+		It("hides a secret one as soon as --set gives a part of it", func() {
+			for _, name := range []string{"account", "key"} {
+				out := succeed("show", "./report.yaml", "--set", name+"=s3cret")
+				Expect(out).To(And(HaveSuffix("\n  token    <secret>\n"), Not(ContainSubstring("s3cret"))))
+			}
+			Expect(fixed("./report.yaml", "--set", "account={{ .key }}")).To(HaveSuffix("  token    <secret>\n"))
+			Expect(fixed("./report.yaml", "--set", "account=")).To(HaveSuffix("  token    <secret>\n"))
+			Expect(fixed("./report.yaml", "--set", "region=us")).To(HaveSuffix("  token    {{ .account }}.{{ .key }}\n"))
+		})
+
+		It("is shown for a partial binding, without the values of a secret one", func() {
+			const head = bindingHead + "id: api\npolicy: ./report.yaml\nresolve: partial\n"
+			write(map[string]string{"report.yaml": report, "none.yaml": head, "part.yaml": head + "parameters: { account: env://S3CRET, region: env://R }\n"})
+			Expect(fixed("--bindings", "none.yaml")).To(Equal(`  header   Authorization
+  hosts    eu.example.com
+  methods  GET
+  paths    {{ .projects }}
+  prefix   "api: "
+  require  true
+  token    {{ .account }}.{{ .key }}
+`))
+			Expect(fixed("--bindings", "part.yaml")).To(And(
+				ContainSubstring("  hosts    <env://R>.example.com\n"), HaveSuffix("  token    <secret>\n"), Not(ContainSubstring("S3CRET"))))
+		})
+
+		It("is hidden if a default is part of a secret one", func() {
+			write(map[string]string{"p.yaml": policyHead + `extends: core.http.bearer
+parameters:
+  token: '{{ (var "header").default }}{{ .key }}'
+  hosts: ['{{ .tenant }}.example.com']
+vars: { tenant: { secret: true } }
+`})
+			Expect(fixed("./p.yaml")).To(And(
+				ContainSubstring("  hosts    {{ .tenant }}.example.com\n"), HaveSuffix("  token    <secret>\n")))
+			Expect(fixed("./p.yaml", "--set", "tenant=s3cret")).To(ContainSubstring("  hosts    <secret>\n"))
+		})
+
+		It("is shown with the rules that a secret is part of, until it has a value", func() {
+			write(map[string]string{"p.yaml": policyHead + `extends: core.http.token
+vars: { tenant: { secret: true } }
+parameters: { token: '{{ .t }}', rules: [{ host: '{{ .tenant }}.example.com', in: [{ path: true }] }] }
+`})
+			Expect(fixed("./p.yaml")).To(Equal("  rules   {{ .tenant }}.example.com, any method, any path, secret in the URL path\n  token   {{ .t }}\n"))
+			Expect(fixed("./p.yaml", "--set", "tenant=s3cret")).To(Equal("  rules   <secret>\n  token   {{ .t }}\n"))
+		})
 	})
 
 	It("does not print the default of a secret variable", func() {

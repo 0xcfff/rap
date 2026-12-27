@@ -44,7 +44,7 @@ func (e *expressions) parse(o origin, s string) (*value, error) {
 		)
 		switch n := n.(type) {
 		case *parse.TextNode:
-			part = &value{origin: o, scalar: string(n.Text)}
+			part = &value{origin: o, scalar: string(n.Text), written: true}
 		case *parse.ActionNode:
 			part, err = e.action(o, n.Pipe)
 		default:
@@ -63,7 +63,7 @@ func (e *expressions) parse(o origin, s string) (*value, error) {
 			return nil, o.errorf("%s cannot be part of a text", withArticle(p.typeOf(nil)))
 		}
 	}
-	return joinText(&value{origin: o}, parts), nil
+	return joinText(&value{origin: o, written: true}, parts), nil
 }
 
 func (e *expressions) action(o origin, pipe *parse.PipeNode) (*value, error) {

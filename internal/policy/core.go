@@ -156,7 +156,8 @@ func withFields(v *value, defaults map[string]any) *value {
 	r.fields = maps.Clone(v.fields)
 	for name, def := range defaults {
 		if r.fields[name] == nil {
-			r.fields[name], _ = newValue(v.key(name), def, nil) // fails only when it parses
+			d, _ := newValue(v.key(name), def, nil) // fails only when it parses
+			r.fields[name] = d.withWritten(true)    // a constant, not a secret
 		}
 	}
 	return &r

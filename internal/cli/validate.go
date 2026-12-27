@@ -31,8 +31,14 @@ func validate(ctx context.Context, inv *Invocation, args []string) error {
 
 	var errs []error
 	for _, ref := range policies {
-		_, err := engine.Describe(ctx, ref, nil)
-		errs = append(errs, err)
+		d, err := engine.Describe(ctx, ref, nil)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, w := range d.Unused {
+			fmt.Fprintf(inv.Stderr, "rap validate: warning: %v\n", w)
+		}
 	}
 	bindings, err := engine.Resolve(ctx, in.bindings, rap.SkipSecrets)
 	errs = append(errs, err)

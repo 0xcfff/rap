@@ -56,6 +56,19 @@ var _ = Describe("validate", func() {
 		Expect(succeed("validate", "--", "./policies/telegram.yaml")).To(Equal("valid: 1 policy\n"))
 	})
 
+	It("warns of a variable that is declared and used nowhere", func() {
+		write(map[string]string{
+			"base.yaml": policyHead + "extends: core.http.bearer\nvars:\n  note: { default: none }\n  host: {}\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: ['{{ .host }}']\n",
+			"leaf.yaml": policyHead + "extends: ./base.yaml\nparameters:\n  token: '{{ var \"token\" }}'\n  host: a.example.com\n",
+		})
+		code, stdout, stderr := run("validate", "./base.yaml")
+		Expect(code).To(Equal(0))
+		Expect(stdout).To(Equal("valid: 1 policy\n"))
+		Expect(stderr).To(Equal("rap validate: warning: base.yaml:5: vars.note: is declared but used nowhere: a value for it has no effect\n"))
+
+		Expect(succeed("validate", "./leaf.yaml")).To(Equal("valid: 1 policy\n"), "it is not the policy to correct")
+	})
+
 	It("takes what follows -- as arguments", func() {
 		code, _, stderr := run("validate", "--", "--bindings")
 		Expect(code).To(Equal(1))

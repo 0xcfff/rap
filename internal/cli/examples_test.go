@@ -48,7 +48,7 @@ var _ = Describe("examples", func() {
 		Expect(succeed("show", "./policies/"+name)).To(Equal(
 			"./policies/" + name + "  ->  " + core + "\n\nFill in:\n  token   string, secret, required\n\nFixed:\n" + fixed))
 	},
-		Entry("Telegram", "telegram.yaml", "core.http.token", `  rules   api.telegram.org, secret in the URL path
+		Entry("Telegram", "telegram.yaml", "core.http.token", `  rules   api.telegram.org, any method, any path, secret in the URL path
 `),
 		Entry("OpenRouter", "openrouter.yaml", "core.http.bearer", `  header   Authorization
   hosts    openrouter.ai
@@ -57,8 +57,8 @@ var _ = Describe("examples", func() {
   prefix   "Bearer "
   require  true
 `),
-		Entry("GitHub", "github-pat.yaml", "core.http.token", `  rules   api.github.com, secret in the header Authorization after "Bearer "
-          github.com, secret in the password of basic authentication for user x-access-token
+		Entry("GitHub", "github-pat.yaml", "core.http.token", `  rules   api.github.com, any method, any path, secret in the header Authorization after "Bearer "
+          github.com, any method, any path, secret in the password of basic authentication for user x-access-token
 `),
 	)
 
