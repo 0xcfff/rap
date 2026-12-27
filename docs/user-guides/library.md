@@ -27,6 +27,22 @@ result, err := engine.Render(ctx, "examples/database.env.tmpl", bindings, nil)
 
 `madeUp` stands in for the environment in the example. Leave `LookupEnv` out to use the real one.
 
+## Decide about a secret that everyone could read
+
+`Seal` fails if a secret is also in a readable field of the profile. Set `OnReadableSecret` to decide about each case yourself. This accepts it in the parameters of the first binding, such as a user name that is the same as the password, and nowhere else:
+
+```go
+options := rap.SealOptions{
+	Recipients: []string{key.Recipient().String()},
+	OnReadableSecret: func(e *rap.ReadableSecretError) bool {
+		fmt.Println(e)
+		return e.Field == "bindings[0].parameters"
+	},
+}
+```
+
+If it returns false for one, `Seal` fails with a `*rap.ReadableSecretError` for each refused case. `errors.As` finds it.
+
 ## What to use
 
 | To | Use | Command |

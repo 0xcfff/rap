@@ -105,3 +105,7 @@ Only the first file of a chain holds policies.
 ## [2026-12-27] change | user-guides/profiles.md, engineering/architecture/packages.md
 
 The second party must have the policy; two versions are compared by the hosts that get the secrets. Ways that are left to redirect a secret.
+
+## [2026-12-27] change | user-guides/profiles.md, commands.md, library.md, engineering/architecture/packages.md
+
+`seal --force` and `SealOptions.OnReadableSecret` for a secret that is also in a readable field.

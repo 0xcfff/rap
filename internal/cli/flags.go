@@ -91,8 +91,10 @@ func (in *input) engine(inv *Invocation, command string) (*rap.Engine, error) {
 	return rap.New(rap.Options{
 		ConfigFile: string(in.config),
 		Offline:    in.offline,
-		Warn: func(message string) {
-			fmt.Fprintf(inv.Stderr, "rap %s: warning: %s\n", command, message)
-		},
+		Warn:       func(message string) { warn(inv, command, message) },
 	})
+}
+
+func warn(inv *Invocation, command, message string) {
+	fmt.Fprintf(inv.Stderr, "rap %s: warning: %s\n", command, message)
 }

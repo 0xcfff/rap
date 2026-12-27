@@ -85,6 +85,39 @@ func ExampleError() {
 	// env://CRM_DATABASE_PASSWORD: the environment variable is not set
 }
 
+// Accept a secret in the parameters of the first binding, here a user name that
+// is the same as the password, and in no other place that everyone can read.
+func ExampleSealOptions_onReadableSecret() {
+	engine, err := rap.New(rap.Options{LookupEnv: func(string) (string, bool) { return "crm-agent", true }})
+	if err != nil {
+		log.Fatal(err)
+	}
+	key, err := age.GenerateHybridIdentity()
+	if err != nil {
+		log.Fatal(err)
+	}
+	options := rap.SealOptions{
+		Recipients: []string{key.Recipient().String()},
+		OnReadableSecret: func(e *rap.ReadableSecretError) bool {
+			fmt.Println(e)
+			return e.Field == "bindings[0].parameters"
+		},
+	}
+	_, err = engine.Seal(context.Background(), []string{"examples/database.yaml"}, options)
+	fmt.Println("accepted:", err == nil)
+
+	options.Metadata = map[string]string{"owner": "crm-agent"}
+	_, err = engine.Seal(context.Background(), []string{"examples/database.yaml"}, options)
+	var readable *rap.ReadableSecretError
+	fmt.Println("refused:", errors.As(err, &readable), readable.Field)
+	// Output:
+	// examples/database.yaml:7: parameters.password: the secret is also in bindings[0].parameters of the profile, where everyone can read it
+	// accepted: true
+	// examples/database.yaml:7: parameters.password: the secret is also in metadata of the profile, where everyone can read it
+	// examples/database.yaml:7: parameters.password: the secret is also in bindings[0].parameters of the profile, where everyone can read it
+	// refused: true metadata
+}
+
 // Seal bindings for a recipient, who opens the profile and fills a template.
 func ExampleEngine_Seal() {
 	ctx := context.Background()

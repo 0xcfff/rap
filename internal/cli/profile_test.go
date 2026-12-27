@@ -85,6 +85,32 @@ var _ = Describe("profiles", func() {
 			To(ContainSubstring("metadata:\n  note: a=b c\n  recipientKey: " + recipient + "\nbindings:"))
 	})
 
+	Context("with a secret that is also in a readable field", func() {
+		const problem = "agent1/telegram.yaml:6: parameters.token: the secret is also in metadata of the profile, where everyone can read it\n"
+		args := func(more ...string) []string {
+			return append([]string{"seal", "--bindings", "agent1/", "-r", recipient, "--meta", "note=s3cret-value", "--output", "out"}, more...)
+		}
+
+		It("are not written", func() {
+			Expect(fail(1, args()...)).To(Equal("rap seal: " + problem))
+			Expect("out").NotTo(BeAnExistingFile())
+		})
+
+		It("are written with a warning with --force", func() {
+			code, stdout, stderr := run(args("--force")...)
+			Expect(code).To(Equal(0), stderr)
+			Expect(stdout).To(BeEmpty())
+			Expect(stderr).To(Equal("rap seal: warning: " + problem))
+			Expect(succeed("unseal", "--profile", "out")).To(ContainSubstring("note: s3cret-value"))
+		})
+
+		It("are not written with --force if something else is wrong", func() {
+			Expect(os.Unsetenv("TELEGRAM_BOT_TOKEN")).To(Succeed())
+			Expect(fail(1, args("--force")...)).To(ContainSubstring("the environment variable is not set"))
+			Expect("out").NotTo(BeAnExistingFile())
+		})
+	})
+
 	It("take recipients from files, as age does", func() {
 		other := makeKey("other.txt")
 		Expect(os.WriteFile("recipients.txt", []byte("# team\n\n"+other+"\n"), 0o644)).To(Succeed())

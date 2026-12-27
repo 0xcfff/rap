@@ -36,7 +36,23 @@ type SealOptions struct {
 	// Completes are the profile to add to and those that it completes itself,
 	// in any order.
 	Completes []ProfileFile
+	// OnReadableSecret is called for each place where a secret is also in a field
+	// that everyone can read, and says whether to go on. If it returns false once,
+	// or is nil, Seal fails with these errors and returns no profile.
+	OnReadableSecret func(*ReadableSecretError) (goOn bool)
 }
+
+// ReadableSecretError says that a secret is also in a readable field of the
+// profile. It does not contain the secret. Problem is also what errors.As gives
+// for an *Error.
+type ReadableSecretError struct {
+	Problem *Error // where the secret is from, and the reason, which names Field
+	Field   string // the readable field in the profile, such as "bindings[0].metadata"
+}
+
+func (e *ReadableSecretError) Error() string { return e.Problem.Error() }
+
+func (e *ReadableSecretError) Unwrap() error { return e.Problem }
 
 // Seal reads the bindings in files and folders with their secrets and returns a
 // sealed profile. With Completes the bindings fill open variables of the
@@ -91,7 +107,7 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkReadable(); err != nil {
+	if err := s.checkReadable(o.OnReadableSecret); err != nil {
 		return nil, err
 	}
 	plain, err := s.out.Encode()
@@ -238,17 +254,15 @@ func setValue(b *document.ProfileBinding, name string, value any, secret bool) {
 const minSearched = 8
 
 // checkReadable makes sure that no secret is in the part of the profile that
-// everyone can read, such as metadata, and warns of secrets that are empty.
-func (s *sealing) checkReadable() error {
+// everyone can read, such as metadata, unless goOn accepts it. It warns of
+// secrets that are empty.
+func (s *sealing) checkReadable(goOn func(*ReadableSecretError) bool) error {
 	var errs []error
-	type place struct{ file, field string }
+	type place struct{ file, field, readable string }
 	seen := map[place]bool{}
 	for _, secret := range s.secrets {
-		at := place{secret.Source.File, secret.Source.Prefix + "." + secret.Field}
-		if seen[at] {
-			continue
-		}
-		if secret.Value == "" {
+		at := place{file: secret.Source.File, field: secret.Source.Prefix + "." + secret.Field}
+		if secret.Value == "" && !seen[at] {
 			seen[at] = true
 			s.engine.warn(secret.Source.Errorf(secret.Field, "the secret is empty, which everyone can see in the profile").Error())
 		}
@@ -259,9 +273,15 @@ func (s *sealing) checkReadable() error {
 				continue
 			}
 			s.out.Readable(func(field, readable string) {
-				if !seen[at] && strings.Contains(readable, text) {
-					seen[at] = true
-					errs = append(errs, secret.Source.Errorf(secret.Field, "the secret is also in %s of the profile, where everyone can read it", field))
+				at.readable = field
+				if seen[at] || !strings.Contains(readable, text) {
+					return
+				}
+				seen[at] = true
+				err := &ReadableSecretError{Field: field}
+				errors.As(secret.Source.Errorf(secret.Field, "the secret is also in %s of the profile, where everyone can read it", field), &err.Problem)
+				if goOn == nil || !goOn(err) {
+					errs = append(errs, err)
 				}
 			})
 		}

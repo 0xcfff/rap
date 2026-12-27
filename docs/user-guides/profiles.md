@@ -228,5 +228,13 @@ $ rap unseal --profile renamed.profile.yaml --private-key agent.key | grep nobod
 ```
 
 - **Everything that is not a secret.** Hosts, paths, user names, metadata, IDs, references, the text of carried policies and the names of secrets are readable. So is the length of each secret, and whether it is empty; `seal` warns of empty ones.
-- **Secrets in the wrong place.** `seal` fails if a secret of 8 or more characters is also in a readable field. White space around the secret does not count. It does not look for shorter ones.
+- **Secrets in the wrong place.** `seal` fails if a secret of 8 or more characters is also in a readable field, and names both places. White space around the secret does not count. It does not look for shorter ones. If the text is meant to be there, `--force` writes the profile with a warning:
+
+```console
+$ rap seal --bindings database.yaml -R agent.pub --meta note=made-up-password --output note.profile.yaml
+rap seal: database.yaml:7: parameters.password: the secret is also in metadata of the profile, where everyone can read it
+$ rap seal --bindings database.yaml -R agent.pub --meta note=made-up-password --force --output note.profile.yaml
+rap seal: warning: database.yaml:7: parameters.password: the secret is also in metadata of the profile, where everyone can read it
+```
+
 - **What happens later.** A recipient keeps access to every profile it was given. To take access away, change the secrets themselves. The output of `unseal` and `render` is not encrypted.

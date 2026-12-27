@@ -389,6 +389,60 @@ parameters:
 			Entry("in a partial binding", "resolve: partial\nparameters: { token: env://TOKEN, prefix: env://TOKEN }\n", "bindings[0].parameters", nil),
 		)
 
+		Describe("with a caller that decides about each repeated secret", func() {
+			var found []*rap.ReadableSecretError
+			try := func(goOn func(*rap.ReadableSecretError) bool) ([]byte, error) {
+				GinkgoHelper()
+				write(map[string]string{"b.yaml": bindingsHead +
+					"  - { id: a, policy: core.http.bearer, parameters: { token: env://TOKEN, hosts: [a.example.com], prefix: env://TOKEN }, metadata: { note: s3cret-value } }\n" +
+					"  - { id: b, policy: core.http.basic, parameters: { username: u, password: env://OTHER, hosts: [b.example.com] }, metadata: { x: s3cret-other } }\n"})
+				found = nil
+				o := to(key("key.txt"))
+				o.Metadata = map[string]string{"note": "s3cret-other"}
+				if goOn != nil {
+					o.OnReadableSecret = func(e *rap.ReadableSecretError) bool { found = append(found, e); return goOn(e) }
+				}
+				return engine(map[string]string{"TOKEN": secretValue, "OTHER": "s3cret-other"}).Seal(context.Background(), []string{"b.yaml"}, o)
+			}
+			// places returns the field of each secret and where it is readable.
+			places := func() []string {
+				var r []string
+				for _, e := range found {
+					Expect(e.Error()).NotTo(ContainSubstring("s3cret"))
+					r = append(r, e.Problem.Field+" in "+e.Field)
+				}
+				return r
+			}
+			all := []string{
+				"bindings[0].parameters.token in bindings[0].metadata", "bindings[0].parameters.token in bindings[0].parameters",
+				"bindings[1].parameters.password in metadata", "bindings[1].parameters.password in bindings[1].metadata",
+			}
+
+			It("goes on if the caller says so every time", func() {
+				data, err := try(func(*rap.ReadableSecretError) bool { return true })
+				Expect(err).NotTo(HaveOccurred())
+				Expect(places()).To(Equal(all))
+				_, err = unseal(rap.ProfileFile{Name: "p", Data: data})
+				Expect(err).NotTo(HaveOccurred())
+			})
+
+			It("fails for those that the caller refuses, after asking about all", func() {
+				data, err := try(func(e *rap.ReadableSecretError) bool { return e.Field != "metadata" })
+				Expect(data).To(BeNil())
+				Expect(places()).To(Equal(all))
+				expectProblem(err, "b.yaml", "bindings[1].parameters.password", "also in metadata of the profile")
+				Expect(strings.Count(err.Error(), "\n")).To(BeZero(), "%v", err)
+			})
+
+			It("fails for all without a decision, in a form that the caller can recognize", func() {
+				_, err := try(nil)
+				var readable *rap.ReadableSecretError
+				Expect(errors.As(err, &readable)).To(BeTrue())
+				Expect(readable.Field).To(Equal("bindings[0].metadata"))
+				Expect(strings.Split(err.Error(), "\n")).To(HaveLen(len(all)))
+			})
+		})
+
 		It("can have what a secret of less than 8 characters without white space says", func() {
 			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://SHORT, hosts: [a.example.com] }\nmetadata: { note: 1234567 }\n"})
 			seal(engine(map[string]string{"SHORT": "  1234567\n\n"}), to(key("key.txt")), "b.yaml")

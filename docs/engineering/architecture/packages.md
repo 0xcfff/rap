@@ -53,6 +53,7 @@ flowchart TD
 | `rap.Options.LookupEnv` | Replaces the process environment for `env://` pointers. |
 | `rap.Options.CacheDir`, `GitEnv` | Another cache folder and more environment variables for `git`. Specs redirect `https://` to temporary repositories with them; `internal/gittest` makes both. Specs of the command set the process environment instead. |
 | `rap.Options.Warn` | Receives what is not an error but may be a mistake, such as an empty secret in a profile or a folder without bindings. `rap.Warnings` and `CheckProfiles` return theirs instead. The command prints it to stderr. |
+| `rap.SealOptions.OnReadableSecret` | Decides about each secret that is also in a readable field. Without it, `Seal` fails. `--force` accepts all and prints them. |
 | `cli.Invocation` | Arguments, streams and terminal detection of one run, so tests run the command in-process. |
 
 Specs that cover behaviour across packages use one of two seams: the public package `rap`, or the command run in-process through `cli.Run`. The specs inside a package cover its details.

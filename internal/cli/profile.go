@@ -74,6 +74,7 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 		profiles, recipients, recipFiles files
 		output                           file
 		entries                          []string
+		force                            bool
 	)
 	fs := newFlags("seal")
 	in.addTo(fs)
@@ -89,6 +90,7 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 		return nil
 	})
 	fs.Var(&output, "output", "`file` for the profile (default: stdout)")
+	fs.BoolVar(&force, "force", false, "write the profile also if a secret is in a field that everyone can read, with a warning; changes nothing else")
 	rest, err := parseFlags(inv, fs, args)
 	if err != nil {
 		return err
@@ -127,9 +129,14 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 	if err != nil {
 		return err
 	}
-	result, err := engine.Seal(ctx, in.bindings, rap.SealOptions{
-		Recipients: recipients, Metadata: meta, Completes: completes,
-	})
+	options := rap.SealOptions{Recipients: recipients, Metadata: meta, Completes: completes}
+	if force {
+		options.OnReadableSecret = func(e *rap.ReadableSecretError) bool {
+			warn(inv, "seal", e.Error())
+			return true
+		}
+	}
+	result, err := engine.Seal(ctx, in.bindings, options)
 	if err != nil {
 		return err
 	}
