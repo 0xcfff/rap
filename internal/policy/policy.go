@@ -31,7 +31,7 @@ type Address struct {
 type Loader interface {
 	// Load reads the policy that ref names. from is the file that contains
 	// ref: local references are relative to it, and a remote file may not use
-	// the prefixes of rap.yaml. Errors about ref say only the reason; the
+	// the prefixes of the settings. Errors about ref say only the reason; the
 	// evaluator adds the file and field.
 	Load(ctx context.Context, ref string, from Address) (*Loaded, error)
 }
@@ -47,6 +47,9 @@ type Loaded struct {
 type Pointers interface {
 	// IsPointer reports whether a string starts with a known scheme.
 	IsPointer(value string) bool
+	// NoResolver explains why a value that looks like a pointer is none. For
+	// any other value it returns "". It does not quote the value.
+	NoResolver(value string) string
 	// Value returns a value for p. A string for a number or boolean variable
 	// is converted by the evaluator. A StandIn says that the value was not read.
 	Value(ctx context.Context, p Pointer) (any, error)

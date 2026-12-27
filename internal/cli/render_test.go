@@ -64,9 +64,9 @@ var _ = Describe("render", func() {
 
 	It("takes an empty value as a value, all the way to the file", func() {
 		write(map[string]string{
-			"rap.yaml":  configHead + "resolvers: { x: { command: ./quiet.sh } }\n",
-			"quiet.sh":  "#!/bin/sh\n",
-			"empty.txt": "",
+			".rap/config.yaml": configHead + "resolvers: { x: { command: ../quiet.sh } }\n",
+			"quiet.sh":         "#!/bin/sh\n",
+			"empty.txt":        "",
 			"b.yaml": bindingsHead +
 				"  - { id: env, policy: core.http.bearer, parameters: { token: env://EMPTY, hosts: [a.example.com], prefix: env://EMPTY } }\n" +
 				"  - { id: file, policy: core.http.bearer, parameters: { token: file://empty.txt, hosts: [a.example.com] } }\n" +
@@ -366,10 +366,10 @@ var _ = Describe("an external resolver", func() {
 
 	BeforeEach(func() {
 		write(map[string]string{
-			"rap.yaml": configHead + "resolvers: { vault: { command: ./trace.sh } }\n",
-			"trace.sh": trace,
-			"b.yaml":   bindingHead + "id: api\npolicy: core.http.bearer\nparameters: { token: 'vault://a b & c; touch d', hosts: [a.example.com] }\n",
-			"t.tmpl":   secretsTemplate,
+			".rap/config.yaml": configHead + "resolvers: { vault: { command: ../trace.sh } }\n",
+			"trace.sh":         trace,
+			"b.yaml":           bindingHead + "id: api\npolicy: core.http.bearer\nparameters: { token: 'vault://a b & c; touch d', hosts: [a.example.com] }\n",
+			"t.tmpl":           secretsTemplate,
 		})
 	})
 

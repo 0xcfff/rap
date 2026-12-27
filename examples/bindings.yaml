@@ -16,4 +16,4 @@ bindings:
   - id: github-token
     policy: ./policies/github-pat.yaml
     parameters:
-      token: example://github/personal access token # read by resolve-example.sh
+      token: example://github/personal access token # read by .rap/resolve-example.sh

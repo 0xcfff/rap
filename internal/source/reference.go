@@ -93,7 +93,7 @@ func checkPath(s string) error {
 	return nil
 }
 
-// folders reads the prefixes of rap.yaml.
+// folders reads the prefixes of a settings file.
 func folders(c *document.Config) (map[string]folder, error) {
 	r := map[string]folder{}
 	var errs []error
@@ -129,7 +129,7 @@ func fileName(name string) string { return strings.ReplaceAll(name, ".", "-") + 
 var stdVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
 
 // expand turns a short name into the address it stands for. inRepository says
-// that the name is in a file of a repository, which cannot use rap.yaml.
+// that the name is in a file of a repository, which cannot use the settings.
 func (l *Loader) expand(ref string, inRepository bool) (address, error) {
 	full, version, hasVersion := strings.Cut(ref, "@")
 	if !isShortName(full) {
@@ -141,9 +141,9 @@ func (l *Loader) expand(ref string, inRepository bool) (address, error) {
 	case prefix == stdPrefix:
 		from = folder{stdRepository, stdFolder}
 	case inRepository:
-		return address{}, fmt.Errorf("a policy in a repository cannot use the prefix %s, as only your rap.yaml defines it: use a full address", prefix)
+		return address{}, fmt.Errorf("a policy in a repository cannot use the prefix %s, as only your settings define it: use a full address", prefix)
 	case !known:
-		return address{}, fmt.Errorf("unknown prefix %s: it is not in sources of rap.yaml; a local file starts with ./ or ../", prefix)
+		return address{}, fmt.Errorf("unknown prefix %s: it is not in sources of the settings, looked for in %s; a local file starts with ./ or ../", prefix, l.places)
 	}
 	if !hasVersion || version == "" {
 		return address{}, errNoVersion

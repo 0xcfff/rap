@@ -32,8 +32,8 @@ var _ = Describe("policies and templates from Git", func() {
 		})
 		remote.Git("tag", "v1.2.0")
 		write(map[string]string{
-			"rap.yaml": configHead + "sources:\n  acme: " + infra + "//access\nresolvers:\n  kpx: { command: ./never.sh }\n",
-			"never.sh": "#!/bin/sh\ntouch called\n",
+			".rap/config.yaml": configHead + "sources:\n  acme: " + infra + "//access\nresolvers:\n  kpx: { command: ../never.sh }\n",
+			"never.sh":         "#!/bin/sh\ntouch called\n",
 			"b.yaml": bindingsHead +
 				"  - { id: telegram, policy: std.telegram.bot@v1.0.0, parameters: { token: kpx://telegram } }\n" +
 				"  - { id: crm, policy: acme.crm@v1.2.0, parameters: { token: kpx://crm } }\n",
@@ -124,7 +124,7 @@ Fixed:
 	It("prints a reference that has a known form but is wrong", func() {
 		for ref, reason := range map[string]string{
 			"std.telegram.bot": "needs a version",
-			"other.crm@v1.0.0": "unknown prefix other",
+			"other.crm@v1.0.0": "unknown prefix other: it is not in sources of the settings, looked for in .rap/config.yaml and ",
 			"core.nothing":     "unknown core policy",
 			"./no.yaml":        "does not exist",
 		} {

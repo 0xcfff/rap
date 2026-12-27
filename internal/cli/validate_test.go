@@ -196,10 +196,10 @@ var _ = Describe("validate", func() {
 	)
 
 	DescribeTable("names file, field and reason of an error in the settings file", func(text, place, reason string) {
-		write(map[string]string{"conf/rap.yaml": configHead + text})
-		code, _, stderr := run("validate", "core.http.bearer", "--config", "conf/rap.yaml")
+		write(map[string]string{"conf/settings.yaml": configHead + text})
+		code, _, stderr := run("validate", "core.http.bearer", "--config", "conf/settings.yaml")
 		Expect(code).To(Equal(1))
-		Expect(stderr).To(And(ContainSubstring("conf/rap.yaml:"), ContainSubstring(place+": "), ContainSubstring(reason)))
+		Expect(stderr).To(And(ContainSubstring("conf/settings.yaml:"), ContainSubstring(place+": "), ContainSubstring(reason)))
 	},
 		Entry("std", "sources: { std: github.com/acme/infra//x }\n", "sources.std", "cannot be redefined"),
 		Entry("core", "sources: { core: github.com/acme/infra//x }\n", "sources.core", "cannot be redefined"),

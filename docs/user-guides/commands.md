@@ -29,7 +29,7 @@ Results go to standard output or `--output`; errors and warnings go to standard 
 | Flag | Meaning |
 | --- | --- |
 | `--bindings PATH` | A file or folder with [bindings](bindings.md#several-bindings). Can be repeated. |
-| `--config FILE` | The [settings file](references.md#settings-rapyaml). Default: `rap.yaml` in the current folder, if it exists. |
+| `--config FILE` | The only [settings file](references.md#settings) to use. Default: those of the repository and your own, as far as they exist. |
 | `--offline` | Use only the [cache](references.md#downloads-and-the-cache) and download nothing. |
 
 `--profile -` reads a profile from standard input.
@@ -129,7 +129,8 @@ format rap/v1
 
 | Name | Used for |
 | --- | --- |
-| `rap.yaml` | Settings, from the current folder |
+| `.rap/config.yaml` | [Settings](references.md#settings) of the repository |
+| `$XDG_CONFIG_HOME/rap/config.yaml`, `~/.config/rap/config.yaml`; on Windows `%AppData%\rap\config.yaml` | Your own settings |
 | `$XDG_CACHE_HOME/rap`, `~/.cache/rap` | The cache on Linux; other systems use their own user cache folder |
 | `SOPS_AGE_KEY`, `SOPS_AGE_KEY_FILE`, `SOPS_AGE_KEY_CMD`, `~/.config/sops/age/keys.txt` | The private key for `unseal` without `--private-key`; [SOPS](https://getsops.io/docs/usage/identities/age/) describes them |
 | `GIT_ALLOW_PROTOCOL` | Transports for downloads. Default: `https:ssh` |

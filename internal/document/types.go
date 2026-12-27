@@ -1,7 +1,7 @@
 // Package document reads the YAML files that users write: policies, bindings,
-// rap.yaml and values files, and reads and writes profiles. It checks everything that can be checked by
-// looking at one file; what needs the parent policy is checked by package
-// policy.
+// settings and values files, and reads and writes profiles. It checks
+// everything that can be checked by looking at one file; what needs the parent
+// policy is checked by package policy.
 //
 // Values in parameters, defaults and metadata are plain Go values: string,
 // bool, int, float64, []any and map[string]any.
@@ -54,7 +54,7 @@ type Binding struct {
 	Metadata   map[string]any
 }
 
-// Config is the settings file rap.yaml.
+// Config is a settings file.
 type Config struct {
 	Source    diag.Source
 	Sources   map[string]string           // prefix to repository and folder

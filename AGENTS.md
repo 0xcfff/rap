@@ -6,13 +6,13 @@
 
 | Path | Holds |
 | --- | --- |
-| `rap.go`, `fetch.go`, `version.go` | Public package `rap`, the library. |
+| `rap.go`, `settings.go`, `fetch.go`, `version.go` | Public package `rap`, the library. `settings.go` finds and merges the settings files. |
 | `seal.go`, `chain.go`, `compare.go` | Its part for profiles: sealing and opening; linking and merging profiles that belong together; comparing the policies in a profile with those at hand. |
 | `cmd/rap/` | The command's `main`; only connects the process to `internal/cli`. |
 | `internal/cli/` | Commands, flags, exit codes. |
 | `internal/document/` | Reads and checks single YAML files. |
 | `internal/policy/` | Evaluates policy chains. |
-| `internal/source/` | Finds policies and templates by reference; `rap.yaml` prefixes, `std`. |
+| `internal/source/` | Finds policies and templates by reference; prefixes from the settings, `std`. |
 | `internal/git/` | Runs `git`; the download cache. |
 | `internal/gittest/` | Temporary repositories for specs, in place of `https://` addresses. |
 | `internal/resolve/` | Reads the values behind pointers such as `env://NAME`. |

@@ -23,9 +23,18 @@ A version is a tag or a full commit ID. A branch or a short commit ID is an erro
 
 `rap` has no lock file.
 
-## Settings: rap.yaml
+## Settings
 
-`rap` reads `rap.yaml` in the current folder if it exists, or the file given with `--config`. It has two optional fields: `sources` for short names, and `resolvers` for [external resolvers](bindings.md#external-resolvers).
+Two files, both optional:
+
+| Settings | File |
+| --- | --- |
+| Of a repository | `.rap/config.yaml` in the root of the Git repository that holds the current folder. If a folder further down has a `.rap/` too, the nearest one counts, going up from the current folder. Outside a repository `rap` looks only in the current folder. |
+| Your own | `rap/config.yaml` in `$XDG_CONFIG_HOME`, or in `~/.config` without that variable, also on macOS. On Windows in `%AppData%`. |
+
+If both define the same name, that of the repository counts, as a whole. `--config FILE` replaces both.
+
+A settings file has two optional fields: `sources` for short names, and `resolvers` for [external resolvers](bindings.md#external-resolvers).
 
 ```yaml
 # sources.yaml
@@ -54,6 +63,13 @@ Fixed:
   sslmode   verify-full
 ```
 
+An unknown prefix is an error that names the files in which `rap` has looked:
+
+```console
+$ rap show other.crm@v1.0.0
+rap show: other.crm@v1.0.0: unknown prefix other: it is not in sources of the settings, looked for in .rap/config.yaml and /.../rap/config.yaml; a local file starts with ./ or ../
+```
+
 `core` and `std` cannot be redefined. `std` stands for the [standard policies](policy-reference.md#standard-policies) of `rap`. Their tags are named `policies/vX.Y.Z`, but a reference has only `vX.Y.Z`. No such tag exists yet.
 
 ## Policies in repositories
@@ -62,7 +78,7 @@ A policy in a repository can extend others:
 
 - `./` and `../` mean the same repository and commit. They cannot leave the repository.
 - Full addresses, `core` and `std` work as everywhere.
-- Prefixes from `rap.yaml` do not work: they are yours, and the policy must mean the same for everybody.
+- Prefixes from the settings do not work: they are yours, and the policy must mean the same for everybody.
 
 Symbolic links in the repository are not followed, and Git LFS is not supported.
 

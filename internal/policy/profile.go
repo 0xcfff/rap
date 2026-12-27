@@ -94,7 +94,13 @@ func (l *level) bind(b document.Binding, p Pointers) (map[string]*value, error) 
 			err = at.errorf("must be %s: a pointer cannot give one", withArticle(open.Type))
 		case v.pointer:
 		case open.Secret:
-			err = at.errorf("is secret: use a pointer such as env://NAME, not the value itself")
+			reason := "is secret: use a pointer such as env://NAME, not the value itself"
+			if s, ok := v.scalar.(string); ok {
+				if hint := p.NoResolver(s); hint != "" {
+					reason += "; if it is a pointer, " + hint
+				}
+			}
+			err = at.errorf("%s", reason)
 		default:
 			err = v.checkType(open.Type, nil)
 		}

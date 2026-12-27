@@ -8,7 +8,7 @@ Policies on top of the core policies, bindings that connect them to their secret
 | `policies/openrouter.yaml` | Bearer token for one host and path |
 | `policies/github-pat.yaml` | One token for two hosts: bearer for the API, basic authentication for Git |
 | `bindings.yaml` | Where each token is |
-| `rap.yaml`, `resolve-example.sh` | An external resolver for pointers that start with `example://` |
+| `.rap/` | Settings: an external resolver for pointers that start with `example://`, and its script |
 | `proxy.yaml.tmpl` | The template for a proxy. It also makes up the stand-in that a client sends in place of each secret |
 | `policies/crm-database.yaml`, `database.yaml` | A PostgreSQL database and its binding |
 | `database.env.tmpl` | The template for connection strings |

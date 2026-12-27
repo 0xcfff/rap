@@ -27,7 +27,7 @@ func policyText(extends string) string {
 }
 
 func config(sources map[string]string) *document.Config {
-	return &document.Config{Source: diag.Source{File: "rap.yaml"}, Sources: sources}
+	return &document.Config{Source: diag.Source{File: "config.yaml"}, Sources: sources}
 }
 
 var _ = Describe("Loader", func() {
@@ -58,10 +58,9 @@ var _ = Describe("Loader", func() {
 		r.Git("tag", "policies/v1.0.0")
 		r.Git("tag", "v2.0.0")
 		var err error
-		loader, err = source.NewLoader(config(map[string]string{
-			"acme": infra + "//access/policies",
-			"root": "GitHub.com/acme/infra//.",
-		}), &git.Store{Dir: filepath.Join(GinkgoT().TempDir(), "cache"), Env: server.Env()})
+		loader, err = source.NewLoader(&git.Store{Dir: filepath.Join(GinkgoT().TempDir(), "cache"), Env: server.Env()}, "here and there",
+			config(map[string]string{"acme": infra + "//access/policies"}),
+			config(map[string]string{"acme": infra + "//shared", "root": "GitHub.com/acme/infra//."}))
 		Expect(err).NotTo(HaveOccurred())
 	})
 
@@ -100,7 +99,7 @@ var _ = Describe("Loader", func() {
 		Entry("a tag of the tool", "std.telegram.bot@v2.0.0", "has no tag policies/v2.0.0"),
 		Entry("a short commit", "std.telegram.bot@abcdef1", "full commit ID"),
 		Entry("a missing file", infra+"//no.yaml@v1.2.0", "has no file no.yaml"),
-		Entry("an unknown prefix", "other.crm@v1.0.0", "unknown prefix other"),
+		Entry("an unknown prefix", "other.crm@v1.0.0", "unknown prefix other: it is not in sources of the settings, looked for in here and there"),
 		Entry("a file without ./", "policy.yaml", "./"),
 		Entry("an absolute path", "/etc/policy.yaml", "./"),
 		Entry("a single word", "s3cret", "not a known reference"),
@@ -161,7 +160,7 @@ var _ = Describe("Loader", func() {
 			_, err := loader.Load(ctx, ref, from)
 			Expect(err).To(MatchError(ContainSubstring(reason)))
 		},
-			Entry("a prefix from rap.yaml", "acme.a.b@v1.2.0", "cannot use the prefix acme"),
+			Entry("a prefix from the settings", "acme.a.b@v1.2.0", "cannot use the prefix acme"),
 			Entry("any other prefix", "other.x@v1.2.0", "cannot use the prefix other"),
 			Entry("a path out of the repository", "../../x.yaml", "leaves the repository"),
 			Entry("a path out and back in", "../../infra/root.yaml", "leaves the repository"),
@@ -184,9 +183,9 @@ var _ = Describe("Loader", func() {
 		Expect(name).To(Equal(infra + "//x.tmpl@" + commit))
 	})
 
-	DescribeTable("reports a source in rap.yaml", func(text, reason string) {
-		_, err := source.NewLoader(config(map[string]string{"acme": text}), &git.Store{})
-		Expect(err).To(MatchError(And(HavePrefix("rap.yaml: sources.acme: "), ContainSubstring(reason))))
+	DescribeTable("reports a source in the settings", func(text, reason string) {
+		_, err := source.NewLoader(&git.Store{}, "", config(map[string]string{"acme": text}))
+		Expect(err).To(MatchError(And(HavePrefix("config.yaml: sources.acme: "), ContainSubstring(reason))))
 	},
 		Entry("an option", "--upload-pack=x/y//policies", "host and a path"),
 		Entry("a transport", "ext::sh/x//policies", "without https://"),

@@ -22,12 +22,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/0xcfff/rap/internal/diag"
@@ -70,16 +67,16 @@ type (
 	ResolvedBinding = policy.ResolvedBinding
 )
 
-// DefaultConfigFile is used from the current folder, if it exists, when
-// Options names no other.
-const DefaultConfigFile = "rap.yaml"
-
 // RenderSecrets is the core policy that carries secrets for templates.
 const RenderSecrets = policy.RenderSecrets
 
 // Options are the settings of an Engine. The zero value is ready to use.
 type Options struct {
-	// ConfigFile is the settings file. If it is given, it must exist.
+	// ConfigFile is the settings file, which must exist. If it is empty, New
+	// looks for settings as the command does: in .rap/config.yaml of the Git
+	// repository that holds the current folder and in rap/config.yaml of the
+	// user's folder for settings. Both are optional; for a name that both define
+	// the repository's counts.
 	ConfigFile string
 	// Warn, if set, is called with what is not an error but may be a mistake.
 	Warn func(message string)
@@ -117,6 +114,7 @@ type Engine struct {
 	store     *git.Store
 	warn      func(string)
 	inputs    *fileSet
+	places    string // where settings are looked for
 }
 
 // fileSet collects the names of files. It is safe for concurrent use.
@@ -148,9 +146,9 @@ func (l noteLocal) Load(ctx context.Context, ref string, from policy.Address) (*
 	return p, err
 }
 
-// InputFiles returns the local files that the bindings and policies used so far
-// refer to: policies, and what file:// pointers name, also if it was not read.
-// A program that writes a file should not replace one of them, nor a file that
+// InputFiles returns the settings files and the local files that the bindings
+// and policies used so far refer to: policies, and what file:// pointers name,
+// also if it was not read. A program that writes a file should not replace one of them, nor a file that
 // it named itself.
 func (e *Engine) InputFiles() []string {
 	e.inputs.mu.Lock()
@@ -160,69 +158,36 @@ func (e *Engine) InputFiles() []string {
 
 // New returns an Engine.
 func New(o Options) (*Engine, error) {
-	config, err := readConfig(o.ConfigFile)
-	if err != nil {
-		return nil, err
-	}
 	warn := o.Warn
 	if warn == nil {
 		warn = func(string) {}
+	}
+	settings, err := readSettings(o.ConfigFile, warn)
+	if err != nil {
+		return nil, err
 	}
 	dir, err := cacheDir(o.CacheDir)
 	if err != nil {
 		return nil, err
 	}
 	store := &git.Store{Dir: dir, Offline: o.Offline, Env: o.GitEnv, Warn: warn}
-	loader, err := source.NewLoader(config, store)
+	loader, err := source.NewLoader(store, settings.places, settings.configs...)
 	if err != nil {
 		return nil, err
 	}
 	inputs := &fileSet{}
+	for _, file := range settings.files {
+		inputs.add(file)
+	}
 	return &Engine{
 		evaluator: policy.NewEvaluator(noteLocal{loader, inputs}),
-		registry:  resolve.New(config.Resolvers, o.LookupEnv),
+		registry:  resolve.New(settings.resolvers(), o.LookupEnv),
 		loader:    loader,
 		store:     store,
 		warn:      warn,
 		inputs:    inputs,
+		places:    settings.places,
 	}, nil
-}
-
-func readConfig(file string) (*document.Config, error) {
-	optional := file == ""
-	if optional {
-		file = DefaultConfigFile
-	}
-	data, err := os.ReadFile(file)
-	if optional && errors.Is(err, fs.ErrNotExist) {
-		return &document.Config{}, nil
-	}
-	if err != nil {
-		return nil, diag.FileError(file, err)
-	}
-	config, err := document.ReadConfig(file, data)
-	if err != nil {
-		return nil, err
-	}
-	return config, locateCommands(config, file)
-}
-
-// locateCommands makes relative commands that contain a path separator start at
-// the folder of the settings file. The result is absolute, as "./x" joined with
-// "." would become a bare name, which is looked up in PATH.
-func locateCommands(c *document.Config, file string) error {
-	for scheme, r := range c.Resolvers {
-		if filepath.IsAbs(r.Command) || !strings.ContainsFunc(r.Command, func(c rune) bool { return c == '/' || c == filepath.Separator }) {
-			continue
-		}
-		command, err := filepath.Abs(filepath.Join(filepath.Dir(file), r.Command))
-		if err != nil {
-			return err
-		}
-		r.Command = command
-		c.Resolvers[scheme] = r
-	}
-	return nil
 }
 
 // Describe reports what a policy needs. ref is a reference as in a binding,
@@ -293,11 +258,21 @@ type pointers struct {
 	registry *resolve.Registry
 	secrets  Secrets
 	files    *fileSet
+	places   string
 }
 
-func (e *Engine) pointers(s Secrets) policy.Pointers { return pointers{e.registry, s, e.inputs} }
+func (e *Engine) pointers(s Secrets) policy.Pointers {
+	return pointers{e.registry, s, e.inputs, e.places}
+}
 
 func (p pointers) IsPointer(value string) bool { return p.registry.IsPointer(value) }
+
+func (p pointers) NoResolver(value string) string {
+	if p.IsPointer(value) || !resolve.LooksLikePointer(value) {
+		return ""
+	}
+	return "no resolver for it is in the settings, looked for in " + p.places
+}
 
 func (p pointers) Value(ctx context.Context, ptr policy.Pointer) (any, error) {
 	if name, ok := p.registry.File(ptr.Text, ptr.File); ok {

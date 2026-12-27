@@ -56,8 +56,8 @@ var _ = Describe("profiles with policies from Git", func() {
 
 		partial := "resolve: partial, policy: acme."
 		write(map[string]string{
-			"rap.yaml": settings,
-			"a.yaml":   bindingsHead + "  - { id: crm, " + partial + "crm@v1.2.0 }\n  - { id: bot, " + partial + "bot@v1.2.0 }\n",
+			".rap/config.yaml": settings,
+			"a.yaml":           bindingsHead + "  - { id: crm, " + partial + "crm@v1.2.0 }\n  - { id: bot, " + partial + "bot@v1.2.0 }\n",
 			"b.yaml": bindingsHead + "  - { id: crm, policy: acme.crm@v1.2.0, parameters: { token: env://TOKEN } }\n" +
 				"  - { id: bot, policy: acme.bot@v1.2.0, parameters: { token: env://TOKEN } }\n",
 		})
@@ -81,7 +81,7 @@ var _ = Describe("profiles with policies from Git", func() {
 		GinkgoHelper()
 		Expect(os.WriteFile("t.tmpl", []byte("{{ range .bindings }}{{ .id }} {{ .secrets.token }} {{ with .parameters.paths }}{{ first . }}{{ else }}{{ (first .parameters.rules).host }}{{ end }}\n{{ end }}"), 0o600)).To(Succeed())
 		disconnect()
-		Expect(os.Remove("rap.yaml")).To(Succeed())
+		Expect(os.Remove(".rap/config.yaml")).To(Succeed())
 		Expect(succeed("validate", "--profile", "a.profile", "--profile", "b.profile")).To(Equal("valid: 2 profiles\n"))
 		opened := succeed("unseal", "--profile", "b.profile", "--profile", "a.profile")
 		return pipe(opened, "render", "--profile", "-", "--template", "t.tmpl")
@@ -107,7 +107,7 @@ var _ = Describe("profiles with policies from Git", func() {
 	DescribeTable("are completed with --offline and an empty cache, with a warning", func(settings string) {
 		sealA()
 		disconnect()
-		Expect(os.WriteFile("rap.yaml", []byte(settings), 0o600)).To(Succeed())
+		Expect(os.WriteFile(".rap/config.yaml", []byte(settings), 0o600)).To(Succeed())
 		Expect(completeB("--offline")).To(And(
 			ContainSubstring("bindings[0].policy: the copy of "+infra+"//access/crm.yaml@"+commit+" in a.profile is used, but cannot be compared"),
 			ContainSubstring("bindings[0].policy: the copy of "+infra+"//shared/base.yaml@"+commit+" in a.profile is used, but cannot be compared"),
@@ -115,7 +115,7 @@ var _ = Describe("profiles with policies from Git", func() {
 			ContainSubstring("bindings[1].policy: the copy of "+stdRap+"//policies/telegram-bot.yaml@"+stdCommit+" in a.profile is used, but cannot be compared")))
 		Expect(open()).To(Equal(wanted))
 	},
-		Entry("with the prefix in rap.yaml", settings),
+		Entry("with the prefix in the settings", settings),
 		Entry("without it", configHead),
 	)
 

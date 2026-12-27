@@ -169,7 +169,7 @@ var _ = Describe("profiles", func() {
 		BeforeEach(func() {
 			sealed()
 			for name, text := range map[string]string{
-				"rap.yaml":         configHead,
+				".rap/config.yaml": configHead,
 				"other.yaml":       configHead,
 				"values.yaml":      "a: b\n",
 				"recipients.txt":   recipient + "\n",
@@ -178,6 +178,7 @@ var _ = Describe("profiles", func() {
 				"partial.yaml":     strings.Replace(telegramBinding, "../", "./", 1) + "resolve: partial\n",
 				"policies/notes.x": "not read\n",
 			} {
+				Expect(os.MkdirAll(filepath.Dir(name), 0o755)).To(Succeed())
 				Expect(os.WriteFile(name, []byte(text), 0o600)).To(Succeed())
 			}
 			GinkgoT().Setenv("TELEGRAM_BOT_TOKEN", "s3cret-value")
@@ -199,13 +200,13 @@ var _ = Describe("profiles", func() {
 			Entry("binding in a linked folder", "agent1/telegram.yaml", "render", "--bindings", "folder", "--template", "link"),
 			Entry("values", "values.yaml", "render", "--bindings", "agent1", "--template", "link", "--values", "values.yaml"),
 			Entry("values, by a hard link", "hard", "render", "--bindings", "agent1", "--template", "link", "--values", "values.yaml"),
-			Entry("settings", "rap.yaml", "render", "--bindings", "agent1", "--template", "link"),
+			Entry("settings", ".rap/config.yaml", "render", "--bindings", "agent1", "--template", "link"),
 			Entry("other settings", "other.yaml", "render", "--bindings", "agent1", "--template", "link", "--config", "other.yaml"),
 			Entry("policy", "policies/telegram.yaml", "render", "--bindings", "agent1", "--template", "link"),
 			Entry("file with a secret", "token.txt", "render", "--bindings", "file.yaml", "--template", "link"),
 			Entry("the same with made-up secrets", "token.txt", "render", "--bindings", "file.yaml", "--template", "link", "--fake-secrets"),
 			Entry("binding for seal", "agent1/telegram.yaml", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
-			Entry("settings for seal", "rap.yaml", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
+			Entry("settings for seal", ".rap/config.yaml", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
 			Entry("recipients", "recipients.txt", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
 			Entry("policy for seal", "policies/telegram.yaml", "seal", "--bindings", "agent1", "-R", "recipients.txt"),
 			Entry("file with a secret for seal", "token.txt", "seal", "--bindings", "file.yaml", "-R", "recipients.txt"),

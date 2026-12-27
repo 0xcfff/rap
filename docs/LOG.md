@@ -73,3 +73,7 @@ A folder or list without bindings gives a warning, no error.
 ## [2026-12-27] change | user-guides/policy-reference.md, templates.md
 
 `host` of `core.db.postgres` takes socket folders and lists too; how the connection string looks for them.
+
+## [2026-12-27] change | user-guides/, engineering/architecture/packages.md
+
+Settings of the repository in `.rap/config.yaml` and of the user in `rap/config.yaml`, in place of `rap.yaml`.

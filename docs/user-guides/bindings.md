@@ -77,17 +77,17 @@ rap render: database.yaml:7: parameters.password: env://CRM_DATABASE_PASSWORD: t
 
 ## External resolvers
 
-For everything else, name a command in [`rap.yaml`](references.md#settings-rapyaml). The examples have one:
+For everything else, name a command in the [settings](references.md#settings). The examples have one:
 
 ```console
-$ cat rap.yaml
+$ cat .rap/config.yaml
 apiVersion: rap/v1
 kind: Config
 resolvers:
   example:
     command: ./resolve-example.sh
     timeout: 5s
-$ cat resolve-example.sh
+$ cat .rap/resolve-example.sh
 #!/bin/sh
 # An external resolver: gets the pointer as its only argument and prints the
 # value. A real one would ask a secret store.
@@ -103,7 +103,7 @@ esac
 | Field | Meaning |
 | --- | --- |
 | name under `resolvers` | The scheme, without `://`. `env` and `file` are taken. |
-| `command` | The program. A relative path with a slash starts at the folder of `rap.yaml`; a bare name is looked up in `PATH`. Arguments are not possible: write a script. |
+| `command` | The program. A relative path with a slash starts at the folder of the settings file, here `.rap/`; a bare name is looked up in `PATH`. Arguments are not possible: write a script. |
 | `timeout` | With a unit, such as `15s`. Default 30 seconds. |
 
 How the command runs:
@@ -132,4 +132,7 @@ $ echo $?
 1
 ```
 
-Commands come only from your own `rap.yaml`. Policies, bindings and profiles from others can use a scheme you have defined, but cannot define one. A binding can name any pointer, so read bindings from others before you render or seal them.
+Commands come only from the settings. Policies, bindings and profiles from others can use a scheme that is defined there, but cannot define one.
+
+- The settings of a repository count as soon as you run `rap` in it, also in a clone of somebody else's, and they win over your own. Read `.rap/` before you render or seal there, or name your own file with `--config`.
+- A binding can name any pointer, so read bindings from others too.

@@ -316,9 +316,9 @@ sops:
 
 	It("checks the recipients before it reads a secret", func() {
 		write(map[string]string{
-			"b.yaml":   bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: x://a }\n",
-			"rap.yaml": configHead + "resolvers: { x: { command: ./read.sh } }\n",
-			"read.sh":  "#!/bin/sh\ntouch called\n",
+			"b.yaml":           bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: x://a }\n",
+			".rap/config.yaml": configHead + "resolvers: { x: { command: ../read.sh } }\n",
+			"read.sh":          "#!/bin/sh\ntouch called\n",
 		})
 		for _, o := range []rap.SealOptions{to(), to(key("key.txt"), "AGE-SECRET-KEY-1s3cret")} {
 			_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, o)
@@ -479,9 +479,9 @@ parameters:
 
 	It("never treats a value in a profile as a pointer or an expression", func() {
 		write(map[string]string{
-			"b.yaml":   bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://P, hosts: [a.example.com], prefix: env://Q }\n",
-			"rap.yaml": configHead + "resolvers: { x: { command: ./fail.sh } }\n",
-			"fail.sh":  "#!/bin/sh\ntouch called\n",
+			"b.yaml":           bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://P, hosts: [a.example.com], prefix: env://Q }\n",
+			".rap/config.yaml": configHead + "resolvers: { x: { command: ../fail.sh } }\n",
+			"fail.sh":          "#!/bin/sh\ntouch called\n",
 		})
 		f := seal(engine(map[string]string{"P": "file://key.txt", "Q": "x://{{ .id }}"}), to(key("key.txt")), "b.yaml")
 		open, err := unseal(f)

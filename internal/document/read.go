@@ -38,7 +38,7 @@ func severalInPolicyFile(roots []root) error {
 	return roots[1].src.Errorf("", "holds more than one document; a policy file holds exactly one policy")
 }
 
-// ReadConfig reads rap.yaml, which holds exactly one Config.
+// ReadConfig reads a settings file, which holds exactly one Config.
 func ReadConfig(name string, data []byte) (*Config, error) {
 	r, err := parseOne(name, data)
 	if err != nil {

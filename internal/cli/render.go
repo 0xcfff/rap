@@ -42,18 +42,17 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 	if *fake {
 		terminal = nil
 	}
-	if err := keepInputs(inv, string(output), slices.Concat(in.files(), profiles, values, files{string(template)})); err != nil {
+	engine, err := in.engine(inv, "render")
+	if err != nil {
+		return err
+	}
+	if err := keepInputs(inv, string(output), slices.Concat(engine.InputFiles(), in.files(), profiles, values, files{string(template)})); err != nil {
 		return err
 	}
 	write, err := openResult(inv, string(output), terminal)
 	if err != nil {
 		return err
 	}
-	engine, err := in.engine(inv, "render")
-	if err != nil {
-		return err
-	}
-
 	secrets := rap.ReadSecrets
 	if *fake {
 		secrets = rap.FakeSecrets

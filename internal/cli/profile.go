@@ -105,7 +105,11 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := keepInputs(inv, string(output), slices.Concat(in.files(), profiles, recipFiles)); err != nil {
+	engine, err := in.engine(inv, "seal")
+	if err != nil {
+		return err
+	}
+	if err := keepInputs(inv, string(output), slices.Concat(engine.InputFiles(), in.files(), profiles, recipFiles)); err != nil {
 		return err
 	}
 	write, err := openResult(inv, string(output), nil)
@@ -120,10 +124,6 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 		recipients = append(recipients, more...)
 	}
 	completes, err := readProfiles(inv, profiles)
-	if err != nil {
-		return err
-	}
-	engine, err := in.engine(inv, "seal")
 	if err != nil {
 		return err
 	}

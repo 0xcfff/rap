@@ -67,17 +67,13 @@ type input struct {
 
 func (in *input) addTo(fs *flag.FlagSet) {
 	fs.Var(&in.bindings, "bindings", "`path` of a file or folder with bindings, not recursive; can be repeated")
-	fs.Var(&in.config, "config", "settings `file` (default "+rap.DefaultConfigFile+" in the current folder, if it exists)")
+	fs.Var(&in.config, "config", "settings `file`, used alone (default: .rap/config.yaml of the Git repository and rap/config.yaml in the folder for settings, such as ~/.config, as far as they exist)")
 	fs.BoolVar(&in.offline, "offline", false, "use only the cache and download nothing")
 }
 
-// files returns the settings file and the files with bindings, those in folders
-// included.
+// files returns the files with bindings, those in folders included.
 func (in *input) files() []string {
-	names := []string{string(in.config)}
-	if in.config == "" {
-		names[0] = rap.DefaultConfigFile
-	}
+	var names []string
 	for _, path := range in.bindings {
 		names = append(names, path)
 		entries, _ := os.ReadDir(path) // none for a file; reading it later reports other problems

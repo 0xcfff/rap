@@ -45,6 +45,8 @@ type fakePointers struct {
 
 func (p *fakePointers) IsPointer(v string) bool { return strings.HasPrefix(v, "env://") }
 
+func (p *fakePointers) NoResolver(string) string { return "" }
+
 func (p *fakePointers) Value(_ context.Context, ptr policy.Pointer) (any, error) {
 	p.asked = append(p.asked, ptr)
 	v, ok := p.values[ptr.Text]

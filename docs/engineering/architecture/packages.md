@@ -33,7 +33,7 @@ flowchart TD
 
 | Package | Decides | Leaves to others |
 | --- | --- | --- |
-| `rap` | How the parts are connected; whether secrets are read, made up or skipped (`Secrets`); where a relative resolver command starts; checks across all bindings of a run. | The work itself. |
+| `rap` | How the parts are connected; whether secrets are read, made up or skipped (`Secrets`); which settings files count and where a relative resolver command starts; checks across all bindings of a run. | The work itself. |
 | `internal/cli` | Arguments, the text that `show` prints, how output files are written, exit codes. | Process streams and terminal detection: `cmd/rap` passes them in. |
 | `internal/document` | What can be checked by looking at one file. | Anything that needs the parent policy: `internal/policy`. |
 | `internal/policy` | What a chain of policies fixes, seals and passes on; core policies. | Finding policy files (`Loader`) and reading secrets (`Pointers`). |

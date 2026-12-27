@@ -3,7 +3,9 @@ package source
 import (
 	"context"
 	"errors"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/0xcfff/rap/internal/document"
@@ -15,16 +17,25 @@ import (
 // is not in the cache.
 type Loader struct {
 	store   *git.Store
-	folders map[string]folder // by prefix, from rap.yaml
+	folders map[string]folder // by prefix, from the settings
+	places  string            // where settings are looked for
 }
 
-// NewLoader returns a loader with the sources of the settings file.
-func NewLoader(c *document.Config, s *git.Store) (*Loader, error) {
-	f, err := folders(c)
-	if err != nil {
+// NewLoader returns a loader with the sources of the settings files. If several
+// define the same prefix, the first one counts. places says for messages where
+// settings are looked for.
+func NewLoader(s *git.Store, places string, configs ...*document.Config) (*Loader, error) {
+	l := &Loader{store: s, folders: map[string]folder{}, places: places}
+	var errs []error
+	for _, c := range slices.Backward(configs) {
+		f, err := folders(c)
+		errs = append(errs, err)
+		maps.Copy(l.folders, f)
+	}
+	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Loader{store: s, folders: f}, nil
+	return l, nil
 }
 
 // Load implements policy.Loader.

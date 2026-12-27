@@ -13,7 +13,7 @@ const configHead = "apiVersion: rap/v1\nkind: Config\n"
 
 var _ = Describe("ReadConfig", func() {
 	It("reads sources and resolvers with their positions", func() {
-		c, err := document.ReadConfig("rap.yaml", []byte(configHead+`sources:
+		c, err := document.ReadConfig("config.yaml", []byte(configHead+`sources:
   acme: github.com/acme/infra//access/policies
 resolvers:
   kpx:
@@ -27,11 +27,11 @@ resolvers:
 			"kpx": {Command: "/usr/local/bin/resolve-kpx", Timeout: 15 * time.Second},
 			"op":  {Command: "resolve-op"},
 		}))
-		Expect(c.Source.Errorf("resolvers.kpx.command", "bad")).To(MatchError("rap.yaml:7: resolvers.kpx.command: bad"))
+		Expect(c.Source.Errorf("resolvers.kpx.command", "bad")).To(MatchError("config.yaml:7: resolvers.kpx.command: bad"))
 	})
 
 	It("accepts sources and resolvers without entries", func() {
-		_, err := document.ReadConfig("rap.yaml", []byte(configHead+"sources:\nresolvers:\n"))
+		_, err := document.ReadConfig("config.yaml", []byte(configHead+"sources:\nresolvers:\n"))
 		Expect(err).NotTo(HaveOccurred())
 	})
 
@@ -44,37 +44,37 @@ resolvers:
 		resolver := func(s string) string { return configHead + "resolvers:\n  kpx: " + s + "\n" }
 		DescribeTable("reports them",
 			func(in string, want ...string) {
-				_, err := document.ReadConfig("rap.yaml", []byte(in))
+				_, err := document.ReadConfig("config.yaml", []byte(in))
 				expectProblems(err, want...)
 			},
-			Entry("empty", "", "rap.yaml: is empty"),
-			Entry("other kind", policyHead, "rap.yaml:2: kind: must be Config"),
-			Entry("two documents", configHead+"---\n"+configHead, "rap.yaml:4: holds more than one document; only one is allowed"),
-			Entry("unknown field", configHead+"source: {}\n", "rap.yaml:3: source: unknown field"),
-			Entry("sources type", configHead+"sources: [a]\n", "rap.yaml:3: sources: must be a map"),
-			Entry("core", configHead+"sources:\n  core: github.com/a/b//c\n", "rap.yaml:4: sources.core: is built in and cannot be redefined"),
-			Entry("std", configHead+"sources:\n  std: github.com/a/b//c\n", "rap.yaml:4: sources.std: is built in and cannot be redefined"),
-			Entry("dotted prefix", configHead+"sources:\n  a.b: github.com/a/b//c\n", "rap.yaml:4: sources: has a field with a wrong name"),
-			Entry("source type", configHead+"sources:\n  a: { url: x }\n", "rap.yaml:4: sources.a: must be a string"),
-			Entry("source null", configHead+"sources:\n  a:\n", "rap.yaml:4: sources.a: is required"),
-			Entry("source, no folder", configHead+"sources:\n  a: github.com/a/"+secret+"\n", "rap.yaml:4: sources.a: "+source),
-			Entry("source, URL", configHead+"sources:\n  a: https://github.com/a/b\n", "rap.yaml:4: sources.a: "+source),
-			Entry("source, version", configHead+"sources:\n  a: github.com/a/b//c@v1.0.0\n", "rap.yaml:4: sources.a: "+source),
-			Entry("resolver type", resolver(secret), "rap.yaml:4: resolvers.kpx: must be a map"),
-			Entry("resolver field", resolver("{ command: x, args: [a] }"), "rap.yaml:4: resolvers.kpx.args: unknown field"),
-			Entry("no command", resolver("{ timeout: 1s }"), "rap.yaml:4: resolvers.kpx.command: is required"),
-			Entry("empty resolver", resolver(""), "rap.yaml:4: resolvers.kpx.command: is required"),
-			Entry("command list", resolver("{ command: [a, b] }"), "rap.yaml:4: resolvers.kpx.command: must be a string"),
-			Entry("no unit", resolver("{ command: x, timeout: 15 }"), "rap.yaml:4: resolvers.kpx.timeout: "+timeout),
-			Entry("bad timeout", resolver("{ command: x, timeout: "+secret+" }"), "rap.yaml:4: resolvers.kpx.timeout: "+timeout),
-			Entry("zero timeout", resolver("{ command: x, timeout: 0s }"), "rap.yaml:4: resolvers.kpx.timeout: "+timeout),
-			Entry("negative timeout", resolver("{ command: x, timeout: -1s }"), "rap.yaml:4: resolvers.kpx.timeout: "+timeout),
-			Entry("env", configHead+"resolvers:\n  env: { command: x }\n", "rap.yaml:4: resolvers.env: is built in and cannot be redefined"),
-			Entry("file", configHead+"resolvers:\n  file: { command: x }\n", "rap.yaml:4: resolvers.file: is built in and cannot be redefined"),
-			Entry("scheme with digit", configHead+"resolvers:\n  1p: { command: x }\n", "rap.yaml:4: resolvers: has a field with a wrong name"),
-			Entry("scheme with _", configHead+"resolvers:\n  k_x: { command: x }\n", "rap.yaml:4: resolvers.k_x: "+scheme),
-			Entry("scheme with ://", configHead+"resolvers:\n  kpx://: { command: x }\n", "rap.yaml:4: resolvers: has a field with a wrong name"),
-			Entry("upper-case scheme", configHead+"resolvers:\n  KPX: { command: x }\n", "rap.yaml:4: resolvers.KPX: "+scheme),
+			Entry("empty", "", "config.yaml: is empty"),
+			Entry("other kind", policyHead, "config.yaml:2: kind: must be Config"),
+			Entry("two documents", configHead+"---\n"+configHead, "config.yaml:4: holds more than one document; only one is allowed"),
+			Entry("unknown field", configHead+"source: {}\n", "config.yaml:3: source: unknown field"),
+			Entry("sources type", configHead+"sources: [a]\n", "config.yaml:3: sources: must be a map"),
+			Entry("core", configHead+"sources:\n  core: github.com/a/b//c\n", "config.yaml:4: sources.core: is built in and cannot be redefined"),
+			Entry("std", configHead+"sources:\n  std: github.com/a/b//c\n", "config.yaml:4: sources.std: is built in and cannot be redefined"),
+			Entry("dotted prefix", configHead+"sources:\n  a.b: github.com/a/b//c\n", "config.yaml:4: sources: has a field with a wrong name"),
+			Entry("source type", configHead+"sources:\n  a: { url: x }\n", "config.yaml:4: sources.a: must be a string"),
+			Entry("source null", configHead+"sources:\n  a:\n", "config.yaml:4: sources.a: is required"),
+			Entry("source, no folder", configHead+"sources:\n  a: github.com/a/"+secret+"\n", "config.yaml:4: sources.a: "+source),
+			Entry("source, URL", configHead+"sources:\n  a: https://github.com/a/b\n", "config.yaml:4: sources.a: "+source),
+			Entry("source, version", configHead+"sources:\n  a: github.com/a/b//c@v1.0.0\n", "config.yaml:4: sources.a: "+source),
+			Entry("resolver type", resolver(secret), "config.yaml:4: resolvers.kpx: must be a map"),
+			Entry("resolver field", resolver("{ command: x, args: [a] }"), "config.yaml:4: resolvers.kpx.args: unknown field"),
+			Entry("no command", resolver("{ timeout: 1s }"), "config.yaml:4: resolvers.kpx.command: is required"),
+			Entry("empty resolver", resolver(""), "config.yaml:4: resolvers.kpx.command: is required"),
+			Entry("command list", resolver("{ command: [a, b] }"), "config.yaml:4: resolvers.kpx.command: must be a string"),
+			Entry("no unit", resolver("{ command: x, timeout: 15 }"), "config.yaml:4: resolvers.kpx.timeout: "+timeout),
+			Entry("bad timeout", resolver("{ command: x, timeout: "+secret+" }"), "config.yaml:4: resolvers.kpx.timeout: "+timeout),
+			Entry("zero timeout", resolver("{ command: x, timeout: 0s }"), "config.yaml:4: resolvers.kpx.timeout: "+timeout),
+			Entry("negative timeout", resolver("{ command: x, timeout: -1s }"), "config.yaml:4: resolvers.kpx.timeout: "+timeout),
+			Entry("env", configHead+"resolvers:\n  env: { command: x }\n", "config.yaml:4: resolvers.env: is built in and cannot be redefined"),
+			Entry("file", configHead+"resolvers:\n  file: { command: x }\n", "config.yaml:4: resolvers.file: is built in and cannot be redefined"),
+			Entry("scheme with digit", configHead+"resolvers:\n  1p: { command: x }\n", "config.yaml:4: resolvers: has a field with a wrong name"),
+			Entry("scheme with _", configHead+"resolvers:\n  k_x: { command: x }\n", "config.yaml:4: resolvers.k_x: "+scheme),
+			Entry("scheme with ://", configHead+"resolvers:\n  kpx://: { command: x }\n", "config.yaml:4: resolvers: has a field with a wrong name"),
+			Entry("upper-case scheme", configHead+"resolvers:\n  KPX: { command: x }\n", "config.yaml:4: resolvers.KPX: "+scheme),
 		)
 	})
 })

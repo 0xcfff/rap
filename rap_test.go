@@ -208,41 +208,34 @@ var _ = Describe("external resolvers", func() {
 
 	DescribeTable("find their command", func(command string, onPath bool) {
 		write(map[string]string{
-			"conf/rap.yaml":    configHead + "resolvers: { x: { command: " + command + " } }\n",
-			"conf/tool.sh":     script,
-			"conf/bin/tool.sh": script,
-			"bin/named.sh":     script,
-			"b.yaml":           bindingHead + useIt,
+			"conf/settings.yaml": configHead + "resolvers: { x: { command: " + command + " } }\n",
+			"conf/tool.sh":       script,
+			"conf/bin/tool.sh":   script,
+			"bin/named.sh":       script,
+			"b.yaml":             bindingHead + useIt,
 		})
 		if onPath {
 			dir, err := filepath.Abs("bin")
 			Expect(err).NotTo(HaveOccurred())
 			GinkgoT().Setenv("PATH", dir+":"+os.Getenv("PATH"))
 		}
-		e, err := rap.New(rap.Options{ConfigFile: "conf/rap.yaml"})
+		e, err := rap.New(rap.Options{ConfigFile: "conf/settings.yaml"})
 		Expect(err).NotTo(HaveOccurred())
 		got, err := resolve(e, rap.ReadSecrets, "b.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(values(got[0])).To(HaveKeyWithValue("key", "x://a b & c; d"))
 	},
-		Entry("next to rap.yaml", "./tool.sh", false),
-		Entry("in a folder next to rap.yaml", "bin/tool.sh", false),
+		Entry("next to the settings file", "./tool.sh", false),
+		Entry("in a folder next to the settings file", "bin/tool.sh", false),
 		Entry("by a bare name in PATH", "named.sh", true),
 	)
 
-	It("do not take a bare name from the folder of rap.yaml", func() {
+	It("do not take a bare name from the folder of the settings", func() {
 		write(map[string]string{
-			"rap.yaml": configHead + "resolvers: { x: { command: tool.sh } }\n", "tool.sh": script, "b.yaml": bindingHead + useIt,
+			".rap/config.yaml": configHead + "resolvers: { x: { command: tool.sh } }\n", ".rap/tool.sh": script, "b.yaml": bindingHead + useIt,
 		})
 		_, err := resolve(engine(nil), rap.ReadSecrets, "b.yaml")
 		expectProblem(err, "b.yaml", "parameters.key", "command tool.sh")
 	})
 
-	It("take ./ from the current folder's rap.yaml", func() {
-		write(map[string]string{
-			"rap.yaml": configHead + "resolvers: { x: { command: ./tool.sh } }\n", "tool.sh": script, "b.yaml": bindingHead + useIt,
-		})
-		_, err := resolve(engine(nil), rap.ReadSecrets, "b.yaml")
-		Expect(err).NotTo(HaveOccurred())
-	})
 })

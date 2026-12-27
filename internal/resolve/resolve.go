@@ -1,5 +1,5 @@
 // Package resolve reads the values behind pointers: env://, file:// and the
-// external commands of rap.yaml.
+// external commands of the settings.
 package resolve
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -58,6 +59,12 @@ func (r *Registry) IsPointer(value string) bool {
 	_, ok := r.parse(value)
 	return ok
 }
+
+var scheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
+
+// LooksLikePointer reports whether value starts with something like a scheme,
+// whether there is a resolver for it or not.
+func LooksLikePointer(value string) bool { return scheme.MatchString(value) }
 
 func (r *Registry) parse(value string) (target, bool) {
 	scheme, rest, ok := strings.Cut(value, "://")
