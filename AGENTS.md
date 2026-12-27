@@ -6,13 +6,14 @@
 
 | Path | Holds |
 | --- | --- |
-| `rap.go`, `version.go` | Public package `rap`, the library. |
+| `rap.go`, `seal.go`, `version.go` | Public package `rap`, the library. |
 | `cmd/rap/` | The command's `main`; only connects the process to `internal/cli`. |
 | `internal/cli/` | Commands, flags, exit codes. |
 | `internal/document/` | Reads and checks single YAML files. |
 | `internal/policy/` | Evaluates policy chains. |
 | `internal/resolve/` | Reads the values behind pointers such as `env://NAME`. |
 | `internal/render/` | Fills templates. |
+| `internal/sopsfile/` | Encrypts and decrypts profiles as SOPS files. |
 | `internal/diag/` | The error type for problems in users' files. |
 | `policies/` | The `std` policies, released separately from the tool. |
 | `examples/` | Policies, bindings and a template for users to try. Specs in `internal/cli` run every command of its README. |
@@ -40,6 +41,8 @@ The specs that connect to a PostgreSQL server are skipped unless one of these va
 
 - `RAP_TEST_POSTGRES`: connection string of an administrator of a running server, version 16 or later, that asks for passwords with `scram-sha-256`.
 - `RAP_TEST_POSTGRES_BINARIES`: a folder outside the repository. The specs download the binaries of a server into it if they are missing (about 75 MB) and start the server.
+
+Some specs compare profiles with the `sops` program and are skipped without it. Install it with `go install github.com/getsops/sops/v3/cmd/sops@v3.13.3`; with `RAP_REQUIRE_SOPS=1`, as in CI, a missing program is a failure.
 
 ## Specs
 
