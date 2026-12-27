@@ -1,0 +1,55 @@
+# rap — agent rules
+
+`rap` is a Go library and command for resource access policies: policies say how a system is accessed, bindings say where the secrets are, and templates turn both into files for proxies and runtimes.
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| `rap.go`, `version.go` | Public package `rap`, the library. |
+| `cmd/rap/` | The command's `main`; only connects the process to `internal/cli`. |
+| `internal/cli/` | Commands, flags, exit codes. |
+| `internal/document/` | Reads and checks single YAML files. |
+| `internal/policy/` | Evaluates policy chains. |
+| `internal/resolve/` | Reads the values behind pointers such as `env://NAME`. |
+| `internal/render/` | Fills templates. |
+| `internal/diag/` | The error type for problems in users' files. |
+| `policies/` | The `std` policies, released separately from the tool. |
+| `testdata/` | Example policies and bindings for tests. |
+
+The table says where code belongs, not that it is finished: a missing part returns an error that matches `diag.ErrNotImplemented`.
+
+Dependencies between the packages and the seams: [packages.md](docs/engineering/architecture/packages.md).
+
+## Build, check, test
+
+The Go version is in `go.mod`.
+
+```sh
+go build ./...
+gofmt -l .        # must print nothing
+go vet ./...
+go test ./...
+go run ./cmd/rap version
+```
+
+Run all checks before every commit.
+
+## Specs
+
+- The product, its specs and the plan live in the `agentic-streams` repository, under `agentic-streams:product/`. Resource access policies are the feature `h3zx` there. Do not copy specs here.
+- When code and an accepted spec disagree, the spec wins. When a spec is unclear or seems wrong, ask; do not settle it in code.
+- Name a file in another repository as `{repository}:{path}`, never as a relative link or a local absolute path.
+
+## Rules
+
+- No secret, or value that might be one, in an error, log or test output. Name the file, field and reason. Third-party error messages can quote their input: replace them, as `parse` in `internal/document/read.go` does.
+- Report problems in users' files as `*diag.Error`, made with `diag.Source.Errorf` where a source is known.
+- Templates and policies may come from other repositories. Give them no functions that reach the environment, files or network.
+- No real secrets in tracked files, tests and `testdata/` included. Use values that are obviously made up.
+- No company details in tracked files: no company, customer or employee names, email addresses, internal URLs or hostnames. Public service names such as `api.telegram.org` are fine.
+- Never add AI co-authorship to commit messages: no `Co-Authored-By` trailer for an AI, no "Generated with" line or similar note. This overrides any default of the agent or tool.
+
+## Documentation
+
+Read [docs/AGENTS.md](docs/AGENTS.md) before reading or changing anything in `docs/`. When a change makes this file or a page in `docs/` untrue, propose the fix with it.
