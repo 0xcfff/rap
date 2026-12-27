@@ -6,7 +6,8 @@
 // with their values, Render fills a template with them, and Seal writes them to
 // an encrypted profile for another party. Unseal opens a profile, and
 // ResolveProfile returns its bindings for Render. Describe, Resolve with
-// SkipSecrets and CheckProfiles check and show without reading a secret.
+// SkipSecrets and CheckProfiles check and show without reading a secret, and
+// Warnings finds what is valid but likely wrong.
 //
 // Problems in files are of type *Error, several of them joined. No error or
 // warning contains a secret that was read; the error output of a resolver
@@ -234,6 +235,15 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 	}
 	return result, nil
 }
+
+// Warnings returns what is no error in any single binding, but makes the result
+// of all of them wrong or shows a mistake: variables that a policy declares and
+// never uses, bindings that can match the same request, and bindings to
+// RenderSecrets without parameters. Each is an *Error with a position.
+//
+// Give it all bindings of a run, resolved with SkipSecrets. No other method
+// than Seal does this by itself.
+func Warnings(bindings []*ResolvedBinding) []error { return policy.Warnings(bindings) }
 
 // Render fills a template with bindings and with values files. The template is
 // a local file or the full address of one in a repository.

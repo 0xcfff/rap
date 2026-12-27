@@ -148,6 +148,8 @@ type ResolvedBinding struct {
 	// still replace. What depends on Open is an expression.
 	Fixed    []Parameter
 	Metadata map[string]any
+
+	findings findings // for Warnings
 }
 
 // Evaluator evaluates policies.

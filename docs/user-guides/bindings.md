@@ -50,6 +50,31 @@ In a folder all `*.yaml` and `*.yml` files are read, but not the folders in it. 
 
 A folder without bindings and an empty list, `bindings: []`, give a warning, and the run goes on with what there is. Only `seal` fails if there is no binding at all. A path that does not exist is an error, and so is a file given by itself that is not for bindings, such as a policy.
 
+## Two bindings for one request
+
+If two bindings match the same host, method and path, a proxy cannot tell which secret belongs into a request. `validate` and `seal` warn of that:
+
+```yaml
+# reports.yaml
+apiVersion: rap/v1
+kind: PolicyBindings
+bindings:
+  - id: reader
+    policy: core.http.bearer
+    parameters: { token: env://READER, hosts: [reports.example.com], methods: [GET] }
+  - id: admin
+    policy: core.http.bearer
+    parameters: { token: env://ADMIN, hosts: [reports.example.com], paths: [/v1/*] }
+```
+
+```console
+$ rap validate --bindings reports.yaml
+rap validate: warning: reports.yaml:8: bindings[1]: binding "admin" and binding "reader" at reports.yaml:5 can match the same request: reports.example.com, method GET, path /v1/*
+valid: 2 bindings
+```
+
+The same host with other methods or paths is fine. Hosts are compared without upper case, and without a port they have port 443. A value that only a pointer tells, a secret, and a variable that is still open are not compared.
+
 ## Pointers and plain values
 
 A value that starts with the scheme of a known resolver, such as `env://`, is a pointer. Every other string is a plain value, `https://...` included.

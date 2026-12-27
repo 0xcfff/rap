@@ -98,6 +98,14 @@ func (s Source) Errorf(field, format string, args ...any) error {
 	return &Error{File: s.File, Line: s.line(full), Field: hiddenKey.ReplaceAllString(full, "(hidden)"), Reason: fmt.Sprintf(format, args...)}
 }
 
+// Position returns the file and, if it is known, the line of the document.
+func (s Source) Position() string {
+	if line := s.line(s.Prefix); line > 0 {
+		return fmt.Sprintf("%s:%d", s.File, line)
+	}
+	return s.File
+}
+
 // NameErrorf returns an *Error about the name of a field in the map at path,
 // such as an unknown one. If it does not look like a name, the error says only
 // that.

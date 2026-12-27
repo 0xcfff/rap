@@ -51,7 +51,16 @@ $ rap validate ./policies/telegram.yaml ./policies/openrouter.yaml --bindings bi
 valid: 3 bindings, 2 policies
 ```
 
-A variable that a given policy declares and never uses is a warning; the exit code stays 0. For what it cannot see, read about [pointers](bindings.md#pointers-and-plain-values) and [profiles](profiles.md#check-a-profile).
+What is valid but likely wrong is a warning; the exit code stays 0:
+
+- a variable that a policy declares and never uses, in the given policies and in every policy that a binding uses, also through `extends`
+- two bindings that can match [the same request](bindings.md#two-bindings-for-one-request)
+- a binding to `core.render.secrets` without parameters
+- a folder or a list [without bindings](bindings.md#several-bindings)
+
+`seal` gives the same warnings, with `--profile` for the bindings of both. `render` and `show` give only the last one.
+
+For what it cannot see, read about [pointers](bindings.md#pointers-and-plain-values) and [profiles](profiles.md#check-a-profile).
 
 ## show
 

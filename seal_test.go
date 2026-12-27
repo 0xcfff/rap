@@ -472,7 +472,7 @@ parameters:
 			f = edit(f, recipient, "age1evil1qqqqqqqq")
 			_, err := unseal(f)
 			expectProblem(err, f.Name, "", "public age key")
-			err = rap.CheckProfiles(context.Background(), []rap.ProfileFile{f})
+			_, err = rap.CheckProfiles(context.Background(), []rap.ProfileFile{f})
 			expectProblem(err, f.Name, "sops.age[0].recipient", "public age key")
 		})
 	})
@@ -856,7 +856,7 @@ bindings:
 		for i := range 60 {
 			fmt.Fprintf(&b, "  - { address: ./p%d.yaml, extends: ./p%d.yaml, parameters: { token: '{{ var \"token\" }}', v%d: '{{ .v%d }}{{ .v%d }}' } }\n", i+1, i, i, i+1, i+1)
 		}
-		err := rap.CheckProfiles(context.Background(), []rap.ProfileFile{{Name: "crafted", Data: []byte(b.String())}})
+		_, err := rap.CheckProfiles(context.Background(), []rap.ProfileFile{{Name: "crafted", Data: []byte(b.String())}})
 		Expect(err).To(MatchError(And(ContainSubstring("crafted"), ContainSubstring("grow too large"))))
 	})
 
@@ -882,9 +882,9 @@ bindings:
 		setUp(nil)
 		b := seal(gitEngine(repo, envB), completing(a), "b.yaml")
 		for _, files := range [][]rap.ProfileFile{{a}, {b}, {b, a}} {
-			Expect(rap.CheckProfiles(context.Background(), files)).To(Succeed())
+			Expect(rap.CheckProfiles(context.Background(), files)).To(BeEmpty())
 		}
-		err := rap.CheckProfiles(context.Background(), []rap.ProfileFile{edit(a, "user: bot", "user: 'a:b'")})
+		_, err := rap.CheckProfiles(context.Background(), []rap.ProfileFile{edit(a, "user: bot", "user: 'a:b'")})
 		expectProblem(err, a.Name, "bindings[0].parameters.user", "colon")
 	})
 })

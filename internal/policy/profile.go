@@ -133,6 +133,7 @@ func (e *Evaluator) EvaluateFilled(ctx context.Context, b document.Binding, fill
 		return nil, err
 	}
 	result := &ResolvedBinding{Source: b.Source, ID: b.ID, ResolvedFrom: b.Policy, Policy: l.core.name, Metadata: b.Metadata}
+	result.findings.unused = l.allUnused
 	values := map[string]*value{}
 	var errs []error
 	for _, f := range filled {
@@ -163,8 +164,10 @@ func (e *Evaluator) EvaluateFilled(ctx context.Context, b document.Binding, fill
 	}
 	if l.core.anyName {
 		result.Parameters = parameters(values, nil)
+		result.findings.isEmpty = len(values) == 0 && r != RequireNothing
 		return result, errors.Join(errs...)
 	}
+	given := maps.Clone(values)
 	for _, name := range slices.Sorted(maps.Keys(l.vars)) {
 		v := l.vars[name]
 		switch {
@@ -180,11 +183,19 @@ func (e *Evaluator) EvaluateFilled(ctx context.Context, b document.Binding, fill
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	params, err := l.finish(values, &value{origin: origin{b.Source, "id"}, scalar: b.ID})
+	id := &value{origin: origin{b.Source, "id"}, scalar: b.ID}
+	params, err := l.finish(values, id)
 	if err != nil {
 		return nil, err
 	}
+	result.findings.requests = l.requests(params)
 	result.Parameters = l.known(params)
+	if r == RequireNothing { // somebody can still replace the defaults
+		if params, err = l.finish(given, id); err != nil {
+			return nil, err
+		}
+		result.findings.requests = l.requests(params)
+	}
 	return result, nil
 }
 

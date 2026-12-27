@@ -104,6 +104,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	r := &ResolvedBinding{
 		Source: b.Source, ID: b.ID, ResolvedFrom: b.Policy, Policy: l.core.name, Metadata: b.Metadata,
 	}
+	r.findings.unused = l.allUnused
 	values, err := l.bind(b, p)
 	if l.core.anyName {
 		if err == nil {
@@ -113,6 +114,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 			return nil, err
 		}
 		r.Parameters = parameters(values, nil)
+		r.findings.isEmpty = len(values) == 0 && !b.Partial
 		return r, nil
 	}
 
@@ -145,6 +147,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	if err != nil {
 		return nil, err
 	}
+	r.findings.requests = l.requests(params)
 	r.Parameters = l.known(params)
 	if len(r.Open) == 0 {
 		return r, nil
@@ -156,6 +159,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	if params, err = l.finish(values, id); err != nil {
 		return nil, err
 	}
+	r.findings.requests = l.requests(params)
 	maps.DeleteFunc(params, isItself)
 	r.Fixed = parameters(params, l.vars)
 	return r, nil

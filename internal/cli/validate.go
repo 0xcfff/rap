@@ -29,6 +29,15 @@ func validate(ctx context.Context, inv *Invocation, args []string) error {
 		return err
 	}
 
+	seen := map[string]bool{} // a policy can be given and used by bindings
+	warn := func(warnings []error) {
+		for _, w := range warnings {
+			if text := w.Error(); !seen[text] {
+				seen[text] = true
+				fmt.Fprintf(inv.Stderr, "rap validate: warning: %s\n", text)
+			}
+		}
+	}
 	var errs []error
 	for _, ref := range policies {
 		d, err := engine.Describe(ctx, ref, nil)
@@ -36,17 +45,18 @@ func validate(ctx context.Context, inv *Invocation, args []string) error {
 			errs = append(errs, err)
 			continue
 		}
-		for _, w := range d.Unused {
-			fmt.Fprintf(inv.Stderr, "rap validate: warning: %v\n", w)
-		}
+		warn(d.Unused)
 	}
 	bindings, err := engine.Resolve(ctx, in.bindings, rap.SkipSecrets)
 	errs = append(errs, err)
+	warn(rap.Warnings(bindings))
 	read, err := readProfiles(inv, profiles)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	if err := errors.Join(append(errs, rap.CheckProfiles(ctx, read))...); err != nil {
+	warnings, err := rap.CheckProfiles(ctx, read)
+	warn(warnings)
+	if err := errors.Join(append(errs, err)...); err != nil {
 		return err
 	}
 

@@ -40,6 +40,8 @@ type SealOptions struct {
 // Seal reads the bindings in files and folders with their secrets and returns a
 // sealed profile. With Completes the bindings fill open variables of the
 // partial bindings with the same ID; no private key is needed for that.
+// Options.Warn gets what Warnings returns for all bindings of the profile, those
+// of Completes included.
 func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byte, error) {
 	bindings, err := document.LoadBindings(paths, e.warn)
 	if err != nil {
@@ -138,6 +140,7 @@ func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) err
 		resolved []*ResolvedBinding
 		errs     []error
 		carry    = carrier{names: map[policy.Address]string{}, taken: map[string]bool{}}
+		checked  []*ResolvedBinding // for warnings, which show no value that was read
 	)
 	for _, b := range bindings {
 		r, err := s.engine.evaluator.Evaluate(ctx, b, s.pointers())
@@ -152,6 +155,12 @@ func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) err
 			continue
 		}
 		s.addSecrets(filled)
+		unread, err := s.engine.evaluator.Evaluate(ctx, b, s.engine.pointers(SkipSecrets))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		checked = append(checked, unread)
 		out := document.ProfileBinding{
 			Source: b.Source, ID: b.ID, ResolvedFrom: b.Policy, Policy: r.Policy, Partial: b.Partial, Metadata: b.Metadata,
 		}
@@ -178,7 +187,19 @@ func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) err
 		s.out.Bindings = append(s.out.Bindings, out)
 	}
 	s.out.Policies = carry.policies
-	return errors.Join(append(errs, render.CheckNames(resolved))...)
+	return s.finish(errs, resolved, checked)
+}
+
+// finish checks all bindings of the profile together. checked are the same as
+// resolved, without what was read.
+func (s *sealing) finish(errs []error, resolved, checked []*ResolvedBinding) error {
+	if err := errors.Join(append(errs, render.CheckNames(resolved))...); err != nil {
+		return err
+	}
+	for _, w := range Warnings(checked) {
+		s.engine.warn(w.Error())
+	}
+	return nil
 }
 
 func (s *sealing) addSecrets(filled []policy.Filled) {
@@ -317,6 +338,7 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 	if err != nil {
 		return err
 	}
+	checked := slices.Clone(resolved)
 	evaluator := c.evaluator()
 	first := c[0].name
 	var errs []error
@@ -357,13 +379,21 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 		}
 		resolved[i] = r
 		s.addSecrets(filled)
+		unread, err := evaluator.Fill(ctx, b, s.engine.pointers(SkipSecrets))
+		if err == nil {
+			checked[i], err = evaluator.EvaluateFilled(ctx, b, slices.Concat(m.filled, unread), require)
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		out := document.ProfileBinding{
 			Source: b.Source, ID: b.ID, ResolvedFrom: m.resolvedFrom, Policy: b.Policy, Partial: true, Metadata: b.Metadata,
 		}
 		setFilled(&out, filled)
 		s.out.Bindings = append(s.out.Bindings, out)
 	}
-	return errors.Join(append(errs, render.CheckNames(resolved))...)
+	return s.finish(errs, resolved, checked)
 }
 
 // UnsealOptions are the settings of Unseal.
@@ -432,28 +462,31 @@ func Unseal(ctx context.Context, files []ProfileFile, o UnsealOptions) ([]byte, 
 // CheckProfiles checks a profile, sealed or not, together with those that
 // complete it. It needs no key and does not see the secrets, so it cannot check
 // them or the SOPS checksum. Of a profile that completes one that is not given
-// it checks only the form.
-func CheckProfiles(ctx context.Context, files []ProfileFile) error {
+// it checks only the form. The warnings are those of Warnings.
+func CheckProfiles(ctx context.Context, files []ProfileFile) (warnings []error, err error) {
 	if len(files) == 1 {
 		p, err := document.ReadProfile(files[0].Name, files[0].Data)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if p.Completes != "" {
-			return nil
+			return nil, nil
 		}
 	}
 	c, err := link(files)
 	if err != nil || len(c) == 0 {
-		return err
+		return nil, err
 	}
 	errs := []error{c.checkRecipients()}
 	merged, err := c.merge()
 	if err != nil {
-		return errors.Join(append(errs, err)...)
+		return nil, errors.Join(append(errs, err)...)
 	}
-	_, err = c.evaluate(ctx, merged, policy.RequireNothing)
-	return errors.Join(append(errs, err)...)
+	resolved, err := c.evaluate(ctx, merged, policy.RequireNothing)
+	if err := errors.Join(append(errs, err)...); err != nil {
+		return nil, err
+	}
+	return Warnings(resolved), nil
 }
 
 // ResolveProfile returns the bindings of a complete profile with readable

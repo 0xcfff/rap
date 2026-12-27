@@ -163,7 +163,7 @@ $ echo $?
 
 - `rap show POLICY` checks it and shows what is open and fixed.
 - `rap show POLICY --set name=value` fills a string, number or boolean variable for a try. Secrets are allowed here but land in the history of your shell: use made-up ones.
-- `rap validate POLICY...` checks several. It also warns of variables under `vars` that nothing uses.
+- `rap validate POLICY...` checks several. It also warns of variables under `vars` that nothing uses. With `--bindings` it looks for them in every policy of the bindings.
 
 ```console
 $ rap show ./team-orders.yaml --set account=made-up --set key=made-up

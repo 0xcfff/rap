@@ -161,7 +161,7 @@ rap unseal: first.profile.yaml:24: bindings[1].parameters.password: required, bu
 
 ## Check a profile
 
-`rap validate --profile FILE` checks the form of a profile, sealed or not, and whether several files fit together. It has no key, so it checks neither the secrets nor the checksum. Only `unseal` finds a change:
+`rap validate --profile FILE` checks the form of a profile, sealed or not, and whether several files fit together. It gives the same [warnings](commands.md#validate) as for bindings. It has no key, so it checks neither the secrets nor the checksum. Only `unseal` finds a change:
 
 ```console
 $ sed 's/db.example.com/db.example.net/' database.profile.yaml > changed.profile.yaml

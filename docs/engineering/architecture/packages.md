@@ -52,7 +52,7 @@ flowchart TD
 | `policy.Pointers` | Gives the evaluator the values behind pointers. Package `rap` implements it on top of `resolve.Registry`; the implementation decides whether anything is read. For a value that is not read it returns a `policy.StandIn`. |
 | `rap.Options.LookupEnv` | Replaces the process environment for `env://` pointers. |
 | `rap.Options.CacheDir`, `GitEnv` | Another cache folder and more environment variables for `git`. Specs redirect `https://` to temporary repositories with them; `internal/gittest` makes both. Specs of the command set the process environment instead. |
-| `rap.Options.Warn` | Receives what is not an error but may be a mistake, such as an empty secret in a profile. The command prints it to stderr. |
+| `rap.Options.Warn` | Receives what is not an error but may be a mistake, such as an empty secret in a profile or a folder without bindings. `rap.Warnings` and `CheckProfiles` return theirs instead. The command prints it to stderr. |
 | `cli.Invocation` | Arguments, streams and terminal detection of one run, so tests run the command in-process. |
 
 Specs that cover behaviour across packages use one of two seams: the public package `rap`, or the command run in-process through `cli.Run`. The specs inside a package cover its details.
@@ -68,6 +68,8 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 ## Values that are not read
 
 `validate`, `show` and `--fake-secrets` read no pointer. The evaluator marks what a stand-in feeds, also as part of a text, and leaves it out of every check of content. A new check has to do this too: in `internal/policy/core.go`, use `checkKnown` or `canCheck`. A run that reads the values checks all of them.
+
+`policy.Warnings` compares bindings only by what is known without reading. `Seal` therefore evaluates every binding once more with `SkipSecrets`: a warning cannot show a value that was read, and `validate` and `seal` give the same ones. The defaults of a partial binding do not count, as somebody can still replace them.
 
 ## Profiles
 

@@ -48,6 +48,8 @@ type level struct {
 	closed map[string]string
 	// unused are the variables that the last policy declares and never uses.
 	unused []error
+	// allUnused are those of the whole chain.
+	allUnused []error
 }
 
 // missing says why there is no open variable called name.
@@ -138,9 +140,11 @@ func (e *Evaluator) open(ctx context.Context, ref string, at origin, from Addres
 	}
 	l := core.level()
 	for _, p := range slices.Backward(policies) {
+		unused := l.allUnused
 		if l, err = l.extend(p.Policy); err != nil {
 			return nil, nil, err
 		}
+		l.allUnused = append(unused, l.unused...)
 	}
 	return chain, l, nil
 }
