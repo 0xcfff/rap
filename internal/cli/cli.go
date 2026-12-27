@@ -24,7 +24,7 @@ type Invocation struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
-	// StdoutIsTerminal makes render refuse to print secrets.
+	// StdoutIsTerminal makes render and unseal refuse to print secrets.
 	StdoutIsTerminal bool
 	// IsTerminal says whether an open file is a terminal, for --output.
 	IsTerminal func(*os.File) bool
@@ -39,9 +39,11 @@ type command struct {
 
 func commands() []command {
 	return []command{
-		{"validate", "check policies and bindings", validate},
+		{"validate", "check policies, bindings and profiles", validate},
 		{"show", "show what a policy needs or what a binding resolves to", show},
-		{"render", "write files from bindings through a template", render},
+		{"render", "write files from bindings or a profile through a template", render},
+		{"seal", "write a profile for a recipient, or complete a partial one", seal},
+		{"unseal", "open a profile with the recipient's private key", unseal},
 		{"version", "show the tool and format versions", version},
 	}
 }

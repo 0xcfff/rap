@@ -111,6 +111,17 @@ var _ = Describe("Run", func() {
 		Entry("render without bindings", "render", "--template", "t"),
 		Entry("render without a template", "render", "--bindings", "b"),
 		Entry("render with an argument", "render", "x", "--bindings", "b", "--template", "t"),
+		Entry("render from bindings and a profile", "render", "--bindings", "b", "--profile", "p", "--template", "t"),
+		Entry("render from two profiles", "render", "--profile", "p", "--profile", "q", "--template", "t"),
+		Entry("seal without bindings", "seal", "-r", "age1x"),
+		Entry("seal without a recipient", "seal", "--bindings", "b"),
+		Entry("seal with an argument", "seal", "x", "--bindings", "b", "-r", "age1x"),
+		Entry("--meta without a value", "seal", "--bindings", "b", "-r", "age1x", "--meta", "s3cret"),
+		Entry("--meta twice for one name", "seal", "--bindings", "b", "-r", "age1x", "--meta", "a=s3cret", "--meta", "a=s3cret"),
+		Entry("unseal without a profile", "unseal"),
+		Entry("unseal with an argument", "unseal", "x", "--profile", "p"),
+		Entry("stdin for two profiles", "unseal", "--profile", "-", "--profile", "-"),
+		Entry("--private-key outside unseal", "render", "--profile", "p", "--template", "t", "--private-key", "k"),
 		Entry("an empty path, as from an unset shell variable", "render", "--bindings", "b", "--template", "t", "--output", ""),
 	)
 
@@ -126,9 +137,6 @@ var _ = Describe("Run", func() {
 		Expect(stdout).To(BeEmpty())
 		Expect(stderr).To(And(ContainSubstring("not supported yet"), ContainSubstring(want)))
 	},
-		Entry("a profile to render", "--profile", "render", "--profile", "-", "--template", "t.tmpl"),
-		Entry("a profile to check", "--profile", "validate", "--profile", "p.yaml"),
-		Entry("a profile next to bindings", "--profile", "render", "--profile", "p.yaml", "--bindings", "b.yaml", "--template", "t.tmpl"),
 		Entry("a short name", "std.telegram.bot@v1.0.0", "show", "std.telegram.bot@v1.0.0"),
 		Entry("a policy from Git in a binding", "git.yaml:4: policy", "validate", "--bindings", "git.yaml"),
 		Entry("the same with --offline", "git.yaml:4: policy", "validate", "--offline", "--bindings", "git.yaml"),

@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"flag"
+	"fmt"
 
 	"github.com/0xcfff/rap"
 )
@@ -39,7 +40,6 @@ func (f *files) Set(s string) error {
 type input struct {
 	bindings files
 	config   file
-	profile  file
 }
 
 func (in *input) addTo(fs *flag.FlagSet) {
@@ -49,14 +49,12 @@ func (in *input) addTo(fs *flag.FlagSet) {
 	fs.Bool("offline", false, "use only the cache; has no effect yet, as nothing is downloaded")
 }
 
-func (in *input) addProfileTo(fs *flag.FlagSet) {
-	fs.Var(&in.profile, "profile", "profile `file`; not supported yet")
-}
-
-// engine returns the engine for a command.
-func (in *input) engine() (*rap.Engine, error) {
-	if in.profile != "" {
-		return nil, errors.New("--profile: profiles are not supported yet")
-	}
-	return rap.New(rap.Options{ConfigFile: string(in.config)})
+// engine returns the engine for a command. Its warnings go to stderr.
+func (in *input) engine(inv *Invocation, command string) (*rap.Engine, error) {
+	return rap.New(rap.Options{
+		ConfigFile: string(in.config),
+		Warn: func(message string) {
+			fmt.Fprintf(inv.Stderr, "rap %s: warning: %s\n", command, message)
+		},
+	})
 }

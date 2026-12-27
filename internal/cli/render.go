@@ -9,12 +9,12 @@ import (
 func render(ctx context.Context, inv *Invocation, args []string) error {
 	var (
 		in               input
-		values           files
+		values, profiles files
 		template, output file
 	)
 	flags := newFlags("render")
 	in.addTo(flags)
-	in.addProfileTo(flags)
+	addProfilesTo(flags, &profiles, "`file` with a complete profile whose secrets are readable, as unseal writes it")
 	flags.Var(&template, "template", "template `file`")
 	flags.Var(&values, "values", "YAML `file` with extra values for the template, not secret; can be repeated, the later one wins")
 	flags.Var(&output, "output", "`file` for the result, which only its owner can read (default: stdout)")
@@ -26,8 +26,12 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 	switch {
 	case len(rest) > 0:
 		return usagef("takes no arguments, only flags")
-	case len(in.bindings) == 0 && in.profile == "":
-		return usagef("--bindings is required")
+	case len(in.bindings) == 0 && len(profiles) == 0:
+		return usagef("--bindings or --profile is required")
+	case len(in.bindings) > 0 && len(profiles) > 0:
+		return usagef("takes --bindings or --profile, not both")
+	case len(profiles) > 1:
+		return usagef("takes one profile; combine several with rap unseal")
 	case template == "":
 		return usagef("--template is required")
 	case inv.StdoutIsTerminal && output == "" && !*fake:
@@ -41,7 +45,7 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 			return err
 		}
 	}
-	engine, err := in.engine()
+	engine, err := in.engine(inv, "render")
 	if err != nil {
 		return err
 	}
@@ -50,7 +54,15 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 	if *fake {
 		secrets = rap.FakeSecrets
 	}
-	bindings, err := engine.Resolve(ctx, in.bindings, secrets)
+	var bindings []*rap.ResolvedBinding
+	if len(profiles) > 0 {
+		var read []rap.ProfileFile
+		if read, err = readProfiles(inv, profiles); err == nil {
+			bindings, err = rap.ResolveProfile(ctx, read[0], secrets)
+		}
+	} else {
+		bindings, err = engine.Resolve(ctx, in.bindings, secrets)
+	}
 	if err != nil {
 		return err
 	}

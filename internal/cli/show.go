@@ -44,7 +44,7 @@ func show(ctx context.Context, inv *Invocation, args []string) error {
 		}
 		set[name] = value
 	}
-	engine, err := in.engine()
+	engine, err := in.engine(inv, "show")
 	if err != nil {
 		return err
 	}
