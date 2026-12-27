@@ -33,3 +33,7 @@ Added `internal/sopsfile`, the loader for carried policies, and how profiles are
 ## [2026-12-27] change | engineering/architecture/packages.md
 
 Policies and templates from Git: packages `internal/source` and `internal/git`, the cache, and the seams for specs.
+
+## [2026-12-27] add | engineering/ci-and-releases.md
+
+What CI checks and how releases work.

@@ -37,7 +37,7 @@ func CheckRecipient(key string) error {
 	if strings.HasPrefix(key, "age1pq1") {
 		_, err = age.ParseHybridRecipient(key)
 	} else {
-		_, err = age.ParseX25519Recipient(key)
+		_, err = age.ParseX25519Recipient(key) //nolint:staticcheck // the usual kind of age key; the deprecation only recommends the newer hybrid kind
 	}
 	if err != nil {
 		// Not quoted: it may be a private key in the wrong place.

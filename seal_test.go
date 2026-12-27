@@ -77,7 +77,7 @@ var repo = fakeGit{"acme.crm": crmPolicy, "base.yaml": basePolicy, "access/crm.y
 // key makes an age key and its file.
 func key(file string) (public string) {
 	GinkgoHelper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // the usual kind of age key; the deprecation only recommends the newer hybrid kind
 	Expect(err).NotTo(HaveOccurred())
 	Expect(os.WriteFile(file, []byte("# made for a spec\n"+id.String()+"\n"), 0o600)).To(Succeed())
 	return id.Recipient().String()
@@ -231,6 +231,16 @@ sops:
 		key("stranger.txt")
 		_, err := rap.Unseal(context.Background(), []rap.ProfileFile{f}, rap.UnsealOptions{PrivateKeyFile: "stranger.txt"})
 		expectProblem(err, f.Name, "", "cannot be opened with this private key")
+	})
+
+	It("can be sealed for a hybrid age key, which starts with age1pq1", func() {
+		write(everythingFor())
+		id, err := age.GenerateHybridIdentity()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(os.WriteFile("key.txt", []byte(id.String()+"\n"), 0o600)).To(Succeed())
+		open, err := unseal(seal(engine(env), to(id.Recipient().String()), "b.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(open)).To(ContainSubstring(secretValue))
 	})
 
 	It("refuses recipients that are not plain age keys", func() {

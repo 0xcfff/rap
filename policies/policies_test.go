@@ -83,7 +83,7 @@ var _ = Describe("the std policies", func() {
 			}
 
 			By("sending it in a profile")
-			id, err := age.GenerateX25519Identity()
+			id, err := age.GenerateX25519Identity() //nolint:staticcheck // the usual kind of age key; the deprecation only recommends the newer hybrid kind
 			Expect(err).NotTo(HaveOccurred())
 			keyFile := filepath.Join(GinkgoT().TempDir(), "key.txt")
 			Expect(os.WriteFile(keyFile, []byte(id.String()+"\n"), 0o600)).To(Succeed())

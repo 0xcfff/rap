@@ -21,6 +21,7 @@
 | `policies/` | The `std` policies, released separately from the tool. `go test ./policies` checks them alone. |
 | `examples/` | Policies, bindings and a template for users to try. Specs in `internal/cli` run every command of its README. |
 | `testdata/` | Example policies and bindings for tests. |
+| `.github/` | Workflows for checks and releases: [ci-and-releases.md](docs/engineering/ci-and-releases.md). |
 
 Dependencies between the packages and the seams: [packages.md](docs/engineering/architecture/packages.md).
 
@@ -32,6 +33,7 @@ The Go version is in `go.mod`.
 go build ./...
 gofmt -l .        # must print nothing
 go vet ./...
+golangci-lint run # version: .github/scripts/install-tool.sh
 go test ./...
 go run ./cmd/rap version
 ```

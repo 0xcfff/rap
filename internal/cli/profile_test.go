@@ -17,7 +17,7 @@ import (
 // public one.
 func makeKey(file string) string {
 	GinkgoHelper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // the usual kind of age key; the deprecation only recommends the newer hybrid kind
 	Expect(err).NotTo(HaveOccurred())
 	Expect(os.WriteFile(file, []byte(id.String()+"\n"), 0o600)).To(Succeed())
 	return id.Recipient().String()
