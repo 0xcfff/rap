@@ -1,0 +1,143 @@
+# Policy reference
+
+The policies that come with `rap`: the `core` policies, which are built in, and the `std` policies, which extend them for single systems. `rap show` prints the same for the version you have.
+
+## Core policies
+
+Every chain ends at one of these. They have no version.
+
+| Policy | For |
+| --- | --- |
+| [`core.http.bearer`](#corehttpbearer) | A token in a header |
+| [`core.http.basic`](#corehttpbasic) | Basic authentication |
+| [`core.http.token`](#corehttptoken) | One token for several hosts or in unusual places |
+| [`core.db.postgres`](#coredbpostgres) | A PostgreSQL database |
+| [`core.render.secrets`](#corerendersecrets) | Secrets for templates, without access to a system |
+
+`rap` checks the values and passes them to the template. What a rule means in practice is up to the proxy or program that reads the rendered file.
+
+### core.http.bearer
+
+```console
+$ rap show core.http.bearer
+core.http.bearer
+
+Fill in:
+  hosts    list, required
+  token    string, secret, required
+  header   string, default Authorization
+  methods  list, default [*]
+  paths    list, default [/*]
+  prefix   string, default "Bearer "
+  require  boolean, default true
+```
+
+The request has the header `header` with `prefix` and the token. For a plain API key set `header: X-Api-Key` and `prefix: ""`.
+
+### core.http.basic
+
+```console
+$ rap show core.http.basic
+core.http.basic
+
+Fill in:
+  hosts     list, required
+  password  string, secret, required
+  username  string, required
+  methods   list, default [*]
+  paths     list, default [/*]
+  require   boolean, default true
+```
+
+`username` must not contain a colon.
+
+### core.http.token
+
+```console
+$ rap show core.http.token
+core.http.token
+
+Fill in:
+  rules   list, required
+  token   string, secret, required
+```
+
+`rules` is a list. Each rule has these fields:
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `host` | One host | required |
+| `methods`, `paths`, `require` | As [below](#shared-parameters) | as below |
+| `in` | A list of places where the secret may be | the header `Authorization` after `Bearer ` |
+
+A place is one of these:
+
+| Place | The secret is |
+| --- | --- |
+| `{ header: X-Api-Key }` | The value of the header |
+| `{ header: Authorization, prefix: "token " }` | The value of the header after a prefix |
+| `{ query: key }` | The query parameter `key` |
+| `{ path: true }` | A part of the URL path |
+| `{ basic: { username: x-access-token } }` | The password of basic authentication for this user |
+
+A header without `prefix` has no prefix, also if it is `Authorization`. Only a rule without `in` gets `Bearer `.
+
+### Shared parameters
+
+| Parameter | Rules |
+| --- | --- |
+| `hosts`, `host` | A name or an IP address, optionally with a port: `api.example.com`, `api.example.com:8443`. No scheme, path or wildcard. |
+| `methods` | A list, `[*]` for all. `*` cannot be mixed with others. |
+| `paths` | A list. Each starts with `/`. `/x/*` is `/x` and everything below, but not `/xy`; `/*` is everything. `*` can only be the last part. Parts such as `..`, `//`, `?` and encoded slashes are errors, because servers read them in different ways. |
+| `require` | `true`: a request in which the client does not send its stand-in for the secret must be refused. |
+
+A stand-in is what a client holds instead of the secret, for a proxy to replace. Policies do not define it. Your template makes it up, by the rules of the proxy.
+
+### core.db.postgres
+
+```console
+$ rap show core.db.postgres
+core.db.postgres
+
+Fill in:
+  database  string, required
+  host      string, required
+  password  string, secret, required
+  username  string, required
+  port      number, default 5432
+  sslmode   string, default verify-full
+```
+
+- `host` is one name or IP address, without a port. Socket paths and lists of hosts are errors.
+- `sslmode` is one of `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. Only the last checks both the certificate and the host name.
+- The program that connects gets the password itself. [database.env.tmpl](../../examples/database.env.tmpl) renders a connection string.
+
+### core.render.secrets
+
+Takes any names; all values are secret. Use it for secrets that a template needs but that give access to nothing a policy describes, such as a signing key. A binding uses it directly; no policy can extend it. The values are in [`.values`](templates.md#data), not in `.bindings`.
+
+Unlike elsewhere, a value written in the binding is allowed here and treated as a secret. It is in the file in plain text, so prefer a pointer.
+
+## Standard policies
+
+The `std` policies are in the folder [policies/](../../policies/README.md) of the `rap` repository.
+
+| Policy | Extends | Fill in | Fixed |
+| --- | --- | --- | --- |
+| `std.telegram.bot` | `core.http.token` | `token` | `api.telegram.org`, token in the URL path |
+| `std.openrouter` | `core.http.bearer` | `token` | `openrouter.ai`, paths `/api/v1/*` |
+| `std.github.pat` | `core.http.token` | `token` | `api.github.com` with a bearer header; `github.com` with basic authentication for the user `x-access-token` |
+
+No version has been published yet, so a reference such as `std.telegram.bot@v1.0.0` does not work today. Until then use the files in a clone of the repository, or copy them. From `examples/`:
+
+```console
+$ rap show ../policies/github-pat.yaml
+../policies/github-pat.yaml  ->  core.http.token
+
+Fill in:
+  token   string, secret, required
+
+Fixed:
+  rules   api.github.com, any method, any path, secret in the header Authorization after "Bearer "
+          github.com, any method, any path, secret in the password of basic authentication for user x-access-token
+```

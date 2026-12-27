@@ -37,3 +37,7 @@ Policies and templates from Git: packages `internal/source` and `internal/git`, 
 ## [2026-12-27] add | engineering/ci-and-releases.md
 
 What CI checks and how releases work.
+
+## [2026-12-27] add | user-guides/
+
+Guides for users: first example, policies, bindings, references, templates, profiles, commands and the Go library. A spec runs their commands, so that they stay true.

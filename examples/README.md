@@ -1,6 +1,6 @@
 # Examples
 
-Policies on top of the core policies, bindings that connect them to their secrets, and templates. Everything works offline, and all secrets are made up. These are not the `std` policies.
+Policies on top of the core policies, bindings that connect them to their secrets, and templates. Everything works offline, and all secrets are made up. These are not the `std` policies. The [guides](../docs/user-guides/INDEX.md) explain them.
 
 | File | Holds |
 | --- | --- |

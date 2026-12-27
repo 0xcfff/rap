@@ -1,0 +1,131 @@
+# Bindings and resolvers
+
+How to connect a policy to its inputs and say where the secrets are. A binding holds pointers to secrets, not the secrets, so it can be committed.
+
+## A binding
+
+```console
+$ cat database.yaml
+apiVersion: rap/v1
+kind: PolicyBinding
+id: crm-database
+policy: ./policies/crm-database.yaml
+parameters:
+  username: crm-agent
+  password: env://CRM_DATABASE_PASSWORD
+metadata:
+  envName: DATABASE_URL
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Required. Lowercase letters, digits and hyphens, starting with a letter. Unique in one run. |
+| `policy` | Required. A [reference](references.md) to a policy. |
+| `parameters` | Values for the open variables of the policy. |
+| `resolve` | `full` (default): a missing value is an error. `partial`: values may be missing; only for [sealing a profile](profiles.md#three-parties). |
+| `metadata` | Any map. Templates can read it; it has no effect on access. It is not secret. |
+
+`rap show POLICY` lists the variables to fill. `rap show --bindings PATH` shows the result for each binding:
+
+```console
+$ rap show --bindings database.yaml
+crm-database: ./policies/crm-database.yaml  ->  core.db.postgres
+
+Fixed:
+  database  crm
+  host      db.example.com
+  password  <secret>
+  port      5432
+  sslmode   verify-full
+  username  crm-agent
+```
+
+## Several bindings
+
+Use the kind `PolicyBindings` for a list in one file, as [bindings.yaml](../../examples/bindings.yaml) does, or several YAML documents in one file, or several files. `--bindings` takes a file or a folder and can be repeated.
+
+In a folder all `*.yaml` and `*.yml` files are read, but not the folders in it. Policies, settings and profiles there are allowed and are not used as bindings. Other YAML files are errors. A folder without any binding is an error too, as the path is probably wrong.
+
+## Pointers and plain values
+
+A value that starts with the scheme of a known resolver, such as `env://`, is a pointer. Every other string is a plain value, `https://...` included.
+
+- A secret variable takes only a pointer. A plain value is an error. The exception is [`core.render.secrets`](policy-reference.md#corerendersecrets).
+- A pointer is the whole value. It cannot be a part of a text, list or object, and it cannot fill a list or object variable.
+- For a number or boolean variable the text behind the pointer is converted.
+- Each pointer is read once in a run, even if several bindings use it.
+
+`validate`, `show`, `fetch` and `--fake-secrets` read no pointer. Only `render` and `seal` find out that a variable is not set or that its value does not fit.
+
+## Built-in resolvers
+
+| Pointer | Reads |
+| --- | --- |
+| `env://NAME` | An environment variable. It must be set, but can be empty. |
+| `file://path` | A file, without one final line break. A relative path starts at the folder of the binding's file; an absolute one looks like `file:///run/secrets/token`. |
+
+An empty value is valid. Only a failure to read is an error:
+
+```console
+$ rap render --bindings database.yaml --template database.env.tmpl --output database.env
+rap render: database.yaml:7: parameters.password: env://CRM_DATABASE_PASSWORD: the environment variable is not set
+```
+
+## External resolvers
+
+For everything else, name a command in [`rap.yaml`](references.md#settings-rapyaml). The examples have one:
+
+```console
+$ cat rap.yaml
+apiVersion: rap/v1
+kind: Config
+resolvers:
+  example:
+    command: ./resolve-example.sh
+    timeout: 5s
+$ cat resolve-example.sh
+#!/bin/sh
+# An external resolver: gets the pointer as its only argument and prints the
+# value. A real one would ask a secret store.
+case $1 in
+  "example://github/personal access token") echo "made-up-github-token" ;;
+  *)
+    echo "no such entry" >&2
+    exit 1
+    ;;
+esac
+```
+
+| Field | Meaning |
+| --- | --- |
+| name under `resolvers` | The scheme, without `://`. `env` and `file` are taken. |
+| `command` | The program. A relative path with a slash starts at the folder of `rap.yaml`; a bare name is looked up in `PATH`. Arguments are not possible: write a script. |
+| `timeout` | With a unit, such as `15s`. Default 30 seconds. |
+
+How the command runs:
+
+- It gets the whole pointer as its only argument, `example://github/personal access token` here. There is no shell, so spaces, `&` and `;` need no care.
+- Its standard output, without one final line break, is the value.
+- It gets no input and cannot ask for a password. Unlock your secret store before.
+- A non-zero exit code or the timeout stops `rap`. The error output of the command is shown then, so do not write secrets to it.
+
+```yaml
+# extra.yaml
+apiVersion: rap/v1
+kind: PolicyBinding
+id: extra
+policy: core.render.secrets
+parameters:
+  webhookKey: example://webhook
+```
+
+```console
+$ echo '{{ .values.webhookKey }}' > extra.tmpl
+$ rap render --bindings extra.yaml --template extra.tmpl --output extra.txt
+rap render: extra.yaml:7: parameters.webhookKey: example://webhook: command /.../resolve-example.sh: exit status 1; its error output:
+no such entry
+$ echo $?
+1
+```
+
+Commands come only from your own `rap.yaml`. Policies, bindings and profiles from others can use a scheme you have defined, but cannot define one. A binding can name any pointer, so read bindings from others before you render or seal them.

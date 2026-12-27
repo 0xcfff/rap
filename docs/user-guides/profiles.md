@@ -1,0 +1,193 @@
+# Profiles
+
+How to pass bindings with their secrets to another party, encrypted. The recipient needs neither your policies nor your secret store, only its private key.
+
+A profile is a [SOPS](https://getsops.io/) file for [age](https://age-encryption.org/) keys. Only the secrets in it are encrypted. Read [what the encryption does not protect](#what-the-encryption-does-not-protect) before you rely on it.
+
+The commands on this page run in [examples/](../../examples/). The parties share one folder here; in practice each has its own. In the output, `...` stands for text that is left out.
+
+## Two parties
+
+The **recipient** makes a key pair once, with `age-keygen` from age, and gives the public key to the sender. The private key stays where it is:
+
+```console
+$ age-keygen -o agent.key
+Public key: age1...
+$ age-keygen -y agent.key > agent.pub
+```
+
+Newer versions of `age-keygen` make keys that start with `age1pq1` and are about 2000 characters long, so a file is easier than an argument. `rap` accepts these and the short ones. SSH keys and age plugins are not supported.
+
+The **sender** seals the bindings. `seal` reads the secrets, as `render` does:
+
+```console
+$ export CRM_DATABASE_PASSWORD=made-up-password
+$ rap seal --bindings database.yaml -R agent.pub --output database.profile.yaml
+$ cat database.profile.yaml
+apiVersion: rap/v1
+kind: ResourceAccessProfile
+bindings:
+  - id: crm-database
+    resolvedFrom: ./policies/crm-database.yaml
+    policy: core.db.postgres
+    metadata:
+      envName: DATABASE_URL
+    parameters:
+      database: crm
+      host: db.example.com
+      port: 5432
+      sslmode: verify-full
+      username: crm-agent
+    secrets:
+      - name: password
+        secretValue: ENC[AES256_GCM,data:...,type:str]
+sops:
+  age:
+...
+      recipient: age1...
+  encrypted_regex: ^secretValue$
+...
+```
+
+`-r` takes a public key as an argument, `-R` a file with one on each line. Both can be repeated: every recipient can open the whole profile.
+
+The binding is resolved to its core policy, with all defaults. The template is not in the profile; the recipient has its own.
+
+The **recipient** opens the profile and renders. The pipe keeps the secrets off the disk until the last file:
+
+```console
+$ rap unseal --profile database.profile.yaml --private-key agent.key \
+    | rap render --profile - --template database.env.tmpl --output database.env
+$ cat database.env
+DATABASE_URL=postgres://crm-agent:made-up-password@db.example.com:5432/crm?sslmode=verify-full
+```
+
+Only `unseal` uses a private key. Without `--private-key` it looks in the [usual SOPS places](commands.md#files-and-environment). Standard `sops` can decrypt a profile too.
+
+## Three parties
+
+Two parties can each give a part of the values, and neither sees the secrets of the other. The first knows the Telegram token and the user name of the database. It marks the second binding as partial:
+
+```yaml
+# first.yaml
+apiVersion: rap/v1
+kind: PolicyBindings
+bindings:
+  - id: telegram
+    policy: ./policies/telegram.yaml
+    parameters:
+      token: env://TELEGRAM_BOT_TOKEN
+  - id: crm-database
+    policy: ./policies/crm-database.yaml
+    resolve: partial
+    parameters:
+      username: crm-agent
+```
+
+```console
+$ export TELEGRAM_BOT_TOKEN=made-up-telegram-token
+$ rap seal --bindings first.yaml -R agent.pub --output first.profile.yaml
+```
+
+A partial binding keeps its own policy. The profile carries a copy of that policy and of those it extends, except core policies.
+
+The second party has the password. Its binding has the same `id` and `policy` and gives only what is missing:
+
+```yaml
+# second.yaml
+apiVersion: rap/v1
+kind: PolicyBinding
+id: crm-database
+policy: ./policies/crm-database.yaml
+parameters:
+  password: env://CRM_DATABASE_PASSWORD
+metadata:
+  envName: DATABASE_URL
+```
+
+```console
+$ rap seal --profile first.profile.yaml --bindings second.yaml -R agent.pub --output second.profile.yaml
+$ cat second.profile.yaml
+apiVersion: rap/v1
+kind: ResourceAccessProfile
+completes: sha256:...
+bindings:
+  - id: crm-database
+    resolvedFrom: ./policies/crm-database.yaml
+    policy: ./crm-database.yaml
+    resolved: false
+    metadata:
+      envName: DATABASE_URL
+    secrets:
+      - name: password
+        secretValue: ENC[AES256_GCM,data:...,type:str]
+sops:
+  age:
+...
+      recipient: age1...
+  encrypted_regex: ^secretValue$
+...
+```
+
+The result is a second file with only the new values. `completes` is the hash of the first file, which never changes. The second party needs no private key and cannot read the Telegram token.
+
+The recipient needs both files, in any order:
+
+```console
+$ rap unseal --profile second.profile.yaml --profile first.profile.yaml --private-key agent.key --output both.yaml
+$ rap render --profile both.yaml --template database.env.tmpl --output database.env
+$ cat database.env
+DATABASE_URL=postgres://crm-agent:made-up-password@db.example.com:5432/crm?sslmode=verify-full
+```
+
+One file alone cannot be opened:
+
+```console
+$ rap unseal --profile first.profile.yaml --private-key agent.key --output both.yaml
+rap unseal: first.profile.yaml:24: bindings[1].parameters.password: required, but has no value
+```
+
+### Rules
+
+- A value that was given is final. A second one for the same variable is an error.
+- The second party can fill **every** variable that is still open, also one that has a default. Defaults are applied only when everything is unsealed. If the first party cares about such a value, it must give it in its binding or fix it in the policy.
+- If the second party has the policy too and its copy differs from the carried one, `seal` fails. If it does not have it, the carried copy is used.
+- The binding of the second party must be complete, unless it says `resolve: partial` too. A third file then completes the second. Whoever makes it needs all files before it: `--profile first --profile second`.
+- Bindings that are complete in the first file cannot be changed, and no new ones can be added.
+
+## Metadata
+
+`seal --meta key=value` adds an entry to `metadata` of the profile, for example a ticket number. Everyone can read it, and it proves nothing. The `metadata` of the bindings is in the profile as well.
+
+## Check a profile
+
+`rap validate --profile FILE` checks the form of a profile, sealed or not, and whether several files fit together. It has no key, so it checks neither the secrets nor the checksum. Only `unseal` finds a change:
+
+```console
+$ sed 's/db.example.com/db.example.net/' database.profile.yaml > changed.profile.yaml
+$ rap validate --profile changed.profile.yaml
+valid: 1 profile
+$ rap unseal --profile changed.profile.yaml --private-key agent.key --output changed.yaml
+rap unseal: changed.profile.yaml: the file was changed after it was sealed: the SOPS checksum or a secret does not match
+```
+
+## What the encryption does not protect
+
+What is protected: nobody but the recipients can read a secret, and `unseal` refuses a file in which somebody without a recipient's key has changed a value or exchanged two secrets.
+
+What is not:
+
+- **Who made the profile.** There are no signatures yet. Anyone who knows a public key can seal a new profile for it, with other hosts and other secrets. Get profiles over a channel you trust, or compare the SHA-256 of the file over a second one.
+- **The list of recipients.** The checksum leaves it out, so it can be changed without notice. By default the second party seals for the recipients that the first file names. Somebody who has put in their own key could then read the secrets of the second party. `seal` warns and shows the recipients; give `-r` or `-R` with a key you got from the recipient, as above.
+- **Names of fields.** The checksum covers values, not their names or the borders between two neighbouring values. `rap` refuses unknown fields and missing parameters, which finds most changes, but not all. A renamed entry in `metadata` is not found:
+
+```console
+$ rap seal --bindings database.yaml -R agent.pub --meta reviewed-by=nobody --output meta.profile.yaml
+$ sed 's/reviewed-by/approved-by/' meta.profile.yaml > renamed.profile.yaml
+$ rap unseal --profile renamed.profile.yaml --private-key agent.key | grep nobody
+  approved-by: nobody
+```
+
+- **Everything that is not a secret.** Hosts, paths, user names, metadata, IDs, references, the text of carried policies and the names of secrets are readable. So is the length of each secret, and whether it is empty; `seal` warns of empty ones.
+- **Secrets in the wrong place.** `seal` fails if a secret of 8 or more characters is also in a readable field. It does not look for shorter ones.
+- **What happens later.** A recipient keeps access to every profile it was given. To take access away, change the secrets themselves. The output of `unseal` and `render` is not encrypted.

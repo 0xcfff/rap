@@ -1,0 +1,97 @@
+# References, settings and the cache
+
+How policies and templates are named, where they are downloaded from, and how to work offline.
+
+## Forms
+
+| Form | Example | Recognized by |
+| --- | --- | --- |
+| Local file | `./policies/crm.yaml` | starts with `./` or `../`; has no version |
+| Full address | `github.com/acme/infra//access/policies/crm.yaml@v1.2.0` | contains `//` |
+| Short name | `acme.crm@v1.2.0` | everything else |
+| Built in | `core.http.bearer` | starts with `core.`; has no version |
+
+They work in `policy` of a binding, in `extends` of a policy, and as arguments of `show`, `validate` and `fetch`. `--template` takes a full address or any local path.
+
+- A local path starts at the folder of the file that contains it; on the command line, at the current folder.
+- A full address is a repository, `//`, the path in it, `@` and a version. Leave out `https://`. User names and passwords are refused.
+
+## Versions
+
+A version is a tag or a full commit ID. A branch or a short commit ID is an error. The owner of a repository can move a tag; a commit never changes. Use a commit if you do not trust the owner to leave the tags alone.
+
+`rap` has no lock file.
+
+## Settings: rap.yaml
+
+`rap` reads `rap.yaml` in the current folder if it exists, or the file given with `--config`. It has two optional fields: `sources` for short names, and `resolvers` for [external resolvers](bindings.md#external-resolvers).
+
+```yaml
+# sources.yaml
+apiVersion: rap/v1
+kind: Config
+sources:
+  acme: github.com/acme/infra//access/policies
+```
+
+A source is a prefix for one folder of a repository, without a version. Write `//.` for the top folder. In a short name, the part before the first dot is the prefix. In the rest dots become hyphens: `acme.crm.database` is `crm-database.yaml`.
+
+`github.com/acme/infra` is made up; use your own repository. Here it holds the example policies and has the tag `v1.2.0`:
+
+```console
+$ rap show acme.crm.database@v1.2.0 --config sources.yaml
+acme.crm.database@v1.2.0  ->  core.db.postgres
+
+Fill in:
+  password  string, secret, required
+  username  string, required
+
+Fixed:
+  database  crm
+  host      db.example.com
+  port      5432
+  sslmode   verify-full
+```
+
+`core` and `std` cannot be redefined. `std` stands for the [standard policies](policy-reference.md#standard-policies) of `rap`. Their tags are named `policies/vX.Y.Z`, but a reference has only `vX.Y.Z`. No such tag exists yet.
+
+## Policies in repositories
+
+A policy in a repository can extend others:
+
+- `./` and `../` mean the same repository and commit. They cannot leave the repository.
+- Full addresses, `core` and `std` work as everywhere.
+- Prefixes from `rap.yaml` do not work: they are yours, and the policy must mean the same for everybody.
+
+Symbolic links in the repository are not followed, and Git LFS is not supported.
+
+## Downloads and the cache
+
+`rap` downloads with the installed `git` over `https://`, when it needs a version that is not in the cache. `git` cannot ask for a password while `rap` runs. For a private repository use a credential helper, or let `git` rewrite the address to SSH:
+
+```sh
+git config --global url.ssh://git@github.com/.insteadOf https://github.com/
+```
+
+Only the transports `https` and `ssh` are allowed, unless you set `GIT_ALLOW_PROTOCOL`.
+
+The cache is the folder `rap` in your user cache folder, on Linux `$XDG_CACHE_HOME/rap` or `~/.cache/rap`. You can delete it at any time.
+
+A tag in the cache is not checked again: later runs use the commit found first. Only `rap fetch` looks again, and warns if a tag has moved:
+
+```console
+$ rap fetch --config sources.yaml acme.crm.database@v1.2.0 \
+    --template github.com/acme/infra//access/proxy.yaml.tmpl@v1.2.0
+github.com/acme/infra@v1.2.0  ...
+```
+
+It prints each version with its commit, shortened to `...` here. `rap fetch --bindings PATH` downloads what bindings need, with everything their policies extend.
+
+## Offline
+
+`--offline` forbids downloads. Run `rap fetch` before, then everything works from the cache. What is missing is named:
+
+```console
+$ rap show --offline github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0
+rap show: github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0: github.com/acme/infra@v1.3.0 is not in the cache, and nothing is downloaded with --offline; rap fetch downloads it
+```

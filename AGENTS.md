@@ -20,6 +20,7 @@
 | `internal/diag/` | The error type for problems in users' files. |
 | `policies/` | The `std` policies, released separately from the tool. `go test ./policies` checks them alone. |
 | `examples/` | Policies, bindings and a template for users to try. Specs in `internal/cli` run every command of its README. |
+| `docs/user-guides/`, `README.md` | For users. A spec in `internal/cli` runs their commands and compares the output: `docs_test.go`. |
 | `testdata/` | Example policies and bindings for tests. |
 | `.github/` | Workflows for checks and releases: [ci-and-releases.md](docs/engineering/ci-and-releases.md). |
 

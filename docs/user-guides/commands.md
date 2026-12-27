@@ -1,0 +1,136 @@
+# Commands
+
+Every command with its flags, output, exit codes, files and environment variables. `rap COMMAND -h` prints the flags of a command.
+
+| Command | Does | Reads secrets |
+| --- | --- | --- |
+| [`validate`](#validate) | Checks policies, bindings and profiles | no |
+| [`show`](#show) | Shows what a policy needs or what a binding resolves to | no |
+| [`render`](#render) | Writes a file from bindings or a profile through a template | yes, unless `--fake-secrets` |
+| [`seal`](#seal) | Writes a profile for a recipient, or completes a partial one | yes |
+| [`unseal`](#unseal) | Opens a profile with the recipient's private key | yes |
+| [`fetch`](#fetch) | Downloads policies and templates to the cache | no |
+| [`version`](#version) | Shows the version of the tool and of the formats | no |
+
+## For all commands
+
+Flags can be written with one or two hyphens, as `--flag value` or `--flag=value`, before or after arguments.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success. There can be warnings. |
+| 1 | The input is wrong or a step failed. |
+| 2 | Wrong usage: an unknown command or flag, a missing or contradicting flag, or secrets that would go to a terminal. |
+
+Results go to standard output or `--output`; errors and warnings go to standard error. An error in a file starts with the file, line and field. Errors and warnings contain no secrets, except what an [external resolver](bindings.md#external-resolvers) writes to its error output.
+
+`validate`, `show`, `render`, `seal` and `fetch` share these flags:
+
+| Flag | Meaning |
+| --- | --- |
+| `--bindings PATH` | A file or folder with [bindings](bindings.md#several-bindings). Can be repeated. |
+| `--config FILE` | The [settings file](references.md#settings-rapyaml). Default: `rap.yaml` in the current folder, if it exists. |
+| `--offline` | Use only the [cache](references.md#downloads-and-the-cache) and download nothing. An error for `fetch`. |
+
+`--profile -` reads a profile from standard input.
+
+`--output FILE` of `render`, `seal` and `unseal` replaces the file as a whole, with mode `0600`. A failed run leaves an existing file as it is. A pipe or a device such as `/dev/null` is written to. `seal` and `unseal` refuse to replace a profile they read. Nothing protects other input files: do not name a template or binding.
+
+## validate
+
+`rap validate [POLICY...] [--bindings PATH] [--profile FILE]`
+
+Checks all that is given and reports all problems. At least one of the three is required.
+
+| Flag | Meaning |
+| --- | --- |
+| `--profile FILE` | A profile, sealed or not. Repeat it for all profiles that belong together. |
+
+```console
+$ rap validate ./policies/telegram.yaml ./policies/openrouter.yaml --bindings bindings.yaml
+valid: 3 bindings, 2 policies
+```
+
+A variable that a given policy declares and never uses is a warning; the exit code stays 0. For what it cannot see, read about [pointers](bindings.md#pointers-and-plain-values) and [profiles](profiles.md#check-a-profile).
+
+## show
+
+`rap show POLICY [--set NAME=VALUE]` or `rap show --bindings PATH`
+
+Shows one policy or all bindings. Secrets are printed as `<secret>`, other values behind pointers as `<env://NAME>`.
+
+| Flag | Meaning |
+| --- | --- |
+| `--set NAME=VALUE` | Fills a variable for a try. Only for a policy, and only for strings, numbers and booleans. Can be repeated. |
+
+The output is for people. Its form can change; use the [library](library.md) in programs.
+
+## render
+
+`rap render (--bindings PATH | --profile FILE) --template FILE [--values FILE] [--output FILE]`
+
+Fills a [template](templates.md) with bindings or with an unsealed profile, not both.
+
+| Flag | Meaning |
+| --- | --- |
+| `--template FILE` | Required. A local file or a full address with a version. |
+| `--profile FILE` | One complete profile with readable secrets, as `unseal` writes it. |
+| `--values FILE` | Values that are not secret. Can be repeated; the later file wins. |
+| `--fake-secrets` | Replaces every secret with a made-up value and reads none. |
+| `--output FILE` | The result. Default: standard output. |
+
+Refuses to print to a terminal, unless `--fake-secrets` is given.
+
+## seal
+
+`rap seal --bindings PATH (-r KEY | -R FILE) [--meta KEY=VALUE] [--output FILE]`
+or `rap seal --bindings PATH --profile FILE [-r KEY | -R FILE] [--output FILE]`
+
+Writes a [profile](profiles.md). With `--profile` it completes a partial one.
+
+| Flag | Meaning |
+| --- | --- |
+| `-r KEY`, `--recipient KEY` | A public age key. Can be repeated. |
+| `-R FILE`, `--recipients-file FILE` | A file with public age keys, one on each line; `#` starts a comment. Can be repeated. |
+| `--profile FILE` | The profile to complete, and those that it completes itself. Without `-r` or `-R` the recipients are those that the first file names, with a warning. |
+| `--meta KEY=VALUE` | An entry for `metadata`, readable by everyone. Can be repeated. |
+| `--output FILE` | The profile. Default: standard output. |
+
+## unseal
+
+`rap unseal --profile FILE [--private-key FILE] [--output FILE]`
+
+Opens a profile. Give all files that belong together, in any order.
+
+| Flag | Meaning |
+| --- | --- |
+| `--profile FILE` | Required. A sealed profile. Can be repeated. |
+| `--private-key FILE` | A file with your private age key. Default: the usual SOPS places, see [below](#files-and-environment). |
+| `--output FILE` | The profile with readable secrets. Default: standard output. |
+| `--offline` | Has no effect: a profile needs nothing else. |
+
+Refuses to print to a terminal.
+
+## fetch
+
+`rap fetch [POLICY...] [--bindings PATH] [--template ADDRESS]`
+
+Downloads what is named, with everything it extends, and checks whether tags have moved. At least one of the three is required. `--template` can be repeated. [More](references.md#downloads-and-the-cache)
+
+## version
+
+```console
+$ rap version
+rap ...
+format rap/v1
+```
+
+## Files and environment
+
+| Name | Used for |
+| --- | --- |
+| `rap.yaml` | Settings, from the current folder |
+| `$XDG_CACHE_HOME/rap`, `~/.cache/rap` | The cache on Linux; other systems use their own user cache folder |
+| `SOPS_AGE_KEY`, `SOPS_AGE_KEY_FILE`, `SOPS_AGE_KEY_CMD`, `~/.config/sops/age/keys.txt` | The private key for `unseal` without `--private-key`; [SOPS](https://getsops.io/docs/usage/identities/age/) describes them |
+| `GIT_ALLOW_PROTOCOL` | Transports for downloads. Default: `https:ssh` |
+| `/etc/sops/audit.yaml` | Read by the SOPS library at every start of `rap`. If it exists and names a database for audit logs, `rap` connects to it, and stops or hangs if it cannot. The message can contain the connection string. |
