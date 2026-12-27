@@ -154,7 +154,8 @@ func readProfile(f fields) *Profile {
 		c.Policy = readPolicy(e)
 		p.Policies = append(p.Policies, c)
 	}
-	if p.Completes != "" && len(p.Policies) > 0 {
+	// Also if it is empty: there is one place to look for policies.
+	if _, ok := f.data["policies"]; ok && p.Completes != "" {
 		f.add("policies", "is only possible in the first profile, not in one that completes another")
 	}
 	return p

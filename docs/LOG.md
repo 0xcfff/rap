@@ -89,3 +89,7 @@ Downloads have a time limit.
 ## [2026-12-27] change | user-guides/, engineering/architecture/packages.md
 
 What `validate` and `seal` warn of: unused variables in every policy of a chain, bindings for the same request, empty `core.render.secrets`.
+
+## [2026-12-27] change | user-guides/profiles.md
+
+Only the first file of a chain holds policies.

@@ -129,7 +129,7 @@ sops:
 ...
 ```
 
-The result is a second file with only the new values. `completes` is the hash of the first file, which never changes. The second party needs no private key and cannot read the Telegram token.
+The result is a second file with only the new values. It never holds policies: those of the first file count, and `rap` refuses a second file that brings its own. `completes` is the hash of the first file, which never changes. The second party needs no private key and cannot read the Telegram token.
 
 The recipient needs both files, in any order:
 

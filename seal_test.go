@@ -872,6 +872,57 @@ bindings:
 		expectProblem(err, "c.yaml", "parameters.one", "already filled")
 	})
 
+	DescribeTable("get a second file with only what its bindings give, and no policies", func(first, second string, want document.ProfileBinding) {
+		setUp(map[string]string{"a.yaml": bindingHead + first, "b.yaml": bindingHead + second})
+		b := seal(gitEngine(repo, map[string]string{"KEY": "s3cret-of-b", "TEAM": "sales"}), completing(a), "b.yaml")
+		for _, field := range []string{"policies", "extends", "vars"} {
+			Expect(string(b.Data)).NotTo(ContainSubstring(field))
+		}
+		p, err := document.ReadProfile("b", b.Data)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(p.Completes).To(Equal(hash(a)))
+		Expect(p.Metadata).To(BeEmpty())
+		Expect(p.Policies).To(BeEmpty())
+		Expect(p.Bindings).To(HaveLen(1))
+		got := p.Bindings[0]
+		got.Source, want.Partial = want.Source, true
+		Expect(got).To(Equal(want))
+	},
+		Entry("a complete binding", "id: crm\npolicy: acme.crm@v1.0.0\nresolve: partial\nparameters: { user: bot }\n",
+			"id: crm\npolicy: acme.crm@v1.0.0\nparameters: { key: env://KEY, team: env://TEAM }\n",
+			document.ProfileBinding{ID: "crm", ResolvedFrom: "acme.crm@v1.0.0", Policy: repository + "//acme.crm@" + commit,
+				Parameters: map[string]any{"team": "sales"}, Secrets: []document.Secret{{Name: "key"}}}),
+		Entry("a binding that is partial again", "id: crm\npolicy: acme.crm@v1.0.0\nresolve: partial\n",
+			"id: crm\npolicy: acme.crm@v1.0.0\nresolve: partial\nparameters: { team: sales }\n",
+			document.ProfileBinding{ID: "crm", ResolvedFrom: "acme.crm@v1.0.0", Policy: repository + "//acme.crm@" + commit,
+				Parameters: map[string]any{"team": "sales"}}),
+		Entry("a core policy", "id: x\npolicy: core.http.bearer\nresolve: partial\nparameters: { hosts: [a.example.com] }\n",
+			"id: x\npolicy: core.http.bearer\nresolve: partial\nparameters: { token: env://KEY }\n",
+			document.ProfileBinding{ID: "x", ResolvedFrom: "core.http.bearer", Policy: "core.http.bearer", Secrets: []document.Secret{{Name: "token"}}}),
+		Entry("secrets for templates", "id: x\npolicy: core.render.secrets\nresolve: partial\nparameters: { one: s3cret-1 }\n",
+			"id: x\npolicy: core.render.secrets\nresolve: partial\nparameters: { two: env://KEY }\n",
+			document.ProfileBinding{ID: "x", ResolvedFrom: "core.render.secrets", Policy: "core.render.secrets", Secrets: []document.Secret{{Name: "two"}}}),
+	)
+
+	DescribeTable("refuse a second file that brings policies, alone and together", func(policies string) {
+		setUp(nil)
+		b := crafted("crafted", profileHead+"completes: "+hash(a)+"\nbindings: [{ id: crm, resolvedFrom: acme.crm@v1.0.0, policy: '"+
+			repository+"//acme.crm@"+commit+"', resolved: false, parameters: { team: x } }]\npolicies: "+policies+"\n", public)
+		const reason = "only possible in the first profile"
+		_, err := unseal(a, b)
+		expectProblem(err, "crafted", "policies", reason)
+		for _, files := range [][]rap.ProfileFile{{b}, {a, b}} {
+			_, err = rap.CheckProfiles(context.Background(), files)
+			expectProblem(err, "crafted", "policies", reason)
+		}
+		_, err = gitEngine(repo, envB).Seal(context.Background(), []string{"b.yaml"}, completing(a, b))
+		expectProblem(err, "crafted", "policies", reason)
+	},
+		Entry("one", "[{ address: ./p.yaml, extends: core.http.bearer }]"),
+		Entry("an empty list", "[]"),
+		Entry("null", "null"),
+	)
+
 	It("cannot be rendered", func() {
 		setUp(nil)
 		_, err := rap.ResolveProfile(context.Background(), a, rap.ReadSecrets)
