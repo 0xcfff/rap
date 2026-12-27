@@ -70,6 +70,7 @@ type value struct {
 	fields  map[string]*value // object
 	secret  bool
 	pointer string // if the value is exactly that of this pointer
+	standIn bool   // made from a StandIn, so what it is says nothing
 }
 
 // newValue converts a plain Go value. parse, if not nil, reads each string.
@@ -138,6 +139,9 @@ func (v *value) hasReferences() bool {
 // even if something in it is open.
 func (v *value) isOpen() bool { return v.kind == reference || v.kind == text }
 
+// canCheck reports whether v itself is the value that will be used.
+func (v *value) canCheck() bool { return !v.isOpen() && !v.standIn }
+
 func (v *value) isSecret(vars map[string]*variable) bool {
 	if v.secret || v.kind == reference && v.name != idName && vars[v.name].Secret {
 		return true
@@ -171,19 +175,22 @@ func (v *value) substitute(get func(name string) *value) *value {
 		for _, c := range v.items {
 			parts = append(parts, c.substitute(get))
 		}
-		return joinText(v.origin, parts, v.secret)
+		return joinText(&value{origin: v.origin, secret: v.secret, standIn: v.standIn}, parts)
 	}
 	return &r
 }
 
 // joinText makes a text of scalars, references and other texts. It becomes a
-// scalar if nothing in it is open.
-func joinText(o origin, parts []*value, secret bool) *value {
-	r := &value{origin: o, kind: text, secret: secret}
+// scalar if nothing in it is open. from gives the other properties, to which
+// those of the parts are added.
+func joinText(from *value, parts []*value) *value {
+	o := from.origin
+	r := &value{origin: o, kind: text, secret: from.secret, standIn: from.standIn}
 	var add func(parts []*value)
 	add = func(parts []*value) {
 		for _, p := range parts {
 			r.secret = r.secret || p.secret
+			r.standIn = r.standIn || p.standIn
 			last := len(r.items) - 1
 			switch {
 			case p.kind == text:
@@ -200,9 +207,9 @@ func joinText(o origin, parts []*value, secret bool) *value {
 	add(parts)
 	switch {
 	case len(r.items) == 0:
-		return &value{origin: o, scalar: "", secret: r.secret}
+		return &value{origin: o, scalar: "", secret: r.secret, standIn: r.standIn}
 	case len(r.items) == 1 && r.items[0].kind == scalar:
-		return &value{origin: o, scalar: r.items[0].scalar, secret: r.secret}
+		return &value{origin: o, scalar: r.items[0].scalar, secret: r.secret, standIn: r.standIn}
 	}
 	return r
 }

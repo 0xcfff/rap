@@ -47,9 +47,13 @@ type Pointers interface {
 	// IsPointer reports whether a string starts with a known scheme.
 	IsPointer(value string) bool
 	// Value returns a value for p. A string for a number or boolean variable
-	// is converted by the evaluator.
+	// is converted by the evaluator. A StandIn says that the value was not read.
 	Value(ctx context.Context, p Pointer) (any, error)
 }
+
+// StandIn is used in place of a value that was not read. The evaluator does not
+// check it, alone or as part of a text: only the real value can be wrong.
+type StandIn struct{ Value any }
 
 // Pointer is a pointer in a binding and the variable it fills.
 type Pointer struct {
@@ -78,6 +82,8 @@ type Parameter struct {
 	Secret bool
 	// Pointer is set if the value is exactly that of one pointer.
 	Pointer string
+	// StandIn is set if the value is, or contains as text, a StandIn.
+	StandIn bool
 }
 
 // Format implements fmt.Formatter for every verb.

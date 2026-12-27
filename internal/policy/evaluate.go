@@ -91,7 +91,8 @@ func (l *level) given(at origin, name string, raw any) (*value, error) {
 	return v, v.checkType(open.Type, nil)
 }
 
-// Evaluate resolves a binding. It checks everything, including the values. It
+// Evaluate resolves a binding. It checks everything, including the values, except
+// for what p gives as a StandIn. It
 // reads no pointer if it finds a problem without that.
 func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers) (*ResolvedBinding, error) {
 	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Source.File})
@@ -237,6 +238,10 @@ func readPointers(ctx context.Context, b document.Binding, p Pointers, pointers 
 		raw, err := p.Value(ctx, Pointer{
 			Text: text, File: b.Source.File, Binding: b.ID, Name: name, Type: open.Type, Secret: open.Secret,
 		})
+		if s, ok := raw.(StandIn); ok && err == nil {
+			values[name] = &value{origin: pointer.origin, scalar: s.Value, secret: open.Secret, pointer: text, standIn: true}
+			continue
+		}
 		if err == nil {
 			if s, ok := raw.(string); ok {
 				raw, err = convert(s, open.Type)
@@ -285,7 +290,7 @@ func parameters(values map[string]*value, vars map[string]*variable) []Parameter
 	var r []Parameter
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		v := values[name]
-		r = append(r, Parameter{Name: name, Value: v.plain(), Secret: v.isSecret(vars), Pointer: v.pointer})
+		r = append(r, Parameter{Name: name, Value: v.plain(), Secret: v.isSecret(vars), Pointer: v.pointer, StandIn: v.standIn})
 	}
 	return r
 }

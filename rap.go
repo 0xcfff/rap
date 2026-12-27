@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
@@ -37,10 +39,15 @@ type (
 // Options names no other.
 const DefaultConfigFile = "rap.yaml"
 
+// RenderSecrets is the core policy that carries secrets for templates.
+const RenderSecrets = policy.RenderSecrets
+
 // Options are the settings of an Engine. The zero value is ready to use.
 type Options struct {
 	// ConfigFile is the settings file. If it is given, it must exist.
 	ConfigFile string
+	// Warn, if set, is called with what is not an error but may be a mistake.
+	Warn func(message string)
 	// LookupEnv serves env:// pointers. Default: os.LookupEnv.
 	LookupEnv func(name string) (string, bool)
 }
@@ -49,10 +56,12 @@ type Options struct {
 type Secrets int
 
 const (
-	// SkipSecrets reads nothing. Secret values are stand-ins without meaning;
-	// use it to check and to show.
+	// SkipSecrets reads nothing. A secret becomes "<secret>" and any other
+	// value behind a pointer "<env://NAME>", whatever its type; use it to check
+	// and to show.
 	SkipSecrets Secrets = iota
-	// FakeSecrets reads nothing and makes up a value for every secret.
+	// FakeSecrets reads nothing and makes up every secret and every value
+	// behind a pointer.
 	FakeSecrets
 	// ReadSecrets calls the resolvers.
 	ReadSecrets
@@ -62,6 +71,7 @@ const (
 type Engine struct {
 	evaluator *policy.Evaluator
 	registry  *resolve.Registry
+	warn      func(string)
 }
 
 // New returns an Engine.
@@ -70,9 +80,14 @@ func New(o Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	warn := o.Warn
+	if warn == nil {
+		warn = func(string) {}
+	}
 	return &Engine{
 		evaluator: policy.NewEvaluator(policy.LocalLoader{}),
 		registry:  resolve.New(config.Resolvers, o.LookupEnv),
+		warn:      warn,
 	}, nil
 }
 
@@ -88,7 +103,29 @@ func readConfig(file string) (*document.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return document.ReadConfig(file, data)
+	config, err := document.ReadConfig(file, data)
+	if err != nil {
+		return nil, err
+	}
+	return config, locateCommands(config, file)
+}
+
+// locateCommands makes relative commands that contain a path separator start at
+// the folder of the settings file. The result is absolute, as "./x" joined with
+// "." would become a bare name, which is looked up in PATH.
+func locateCommands(c *document.Config, file string) error {
+	for scheme, r := range c.Resolvers {
+		if filepath.IsAbs(r.Command) || !strings.ContainsFunc(r.Command, func(c rune) bool { return c == '/' || c == filepath.Separator }) {
+			continue
+		}
+		command, err := filepath.Abs(filepath.Join(filepath.Dir(file), r.Command))
+		if err != nil {
+			return err
+		}
+		r.Command = command
+		c.Resolvers[scheme] = r
+	}
+	return nil
 }
 
 // Describe reports what a policy needs. ref is a reference as in a binding,
@@ -99,11 +136,15 @@ func (e *Engine) Describe(ctx context.Context, ref string, set map[string]any) (
 }
 
 // Resolve reads the bindings in files and folders and resolves them to their
-// core policies. It reports the problems of all bindings, joined.
+// core policies. It reports the problems of all bindings, joined. Values that
+// are not read are not checked: only ReadSecrets finds what is wrong with them.
 func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*ResolvedBinding, error) {
-	bindings, err := document.LoadBindings(paths)
+	bindings, empty, err := document.LoadBindings(paths)
 	if err != nil {
 		return nil, err
+	}
+	for _, folder := range empty {
+		e.warn(folder + ": the folder holds no bindings; folders in it are not read")
 	}
 	var (
 		result []*ResolvedBinding
@@ -116,18 +157,23 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 			continue
 		}
 		if s != ReadSecrets {
-			hideLiterals(r)
+			hideLiterals(r, s)
 		}
 		result = append(result, r)
 	}
+	errs = append(errs, render.CheckNames(result))
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return result, nil
 }
 
-// Render fills the template file with bindings and with values files.
+// Render fills the template file with bindings and with values files. A
+// template from a Git repository is not supported yet.
 func (e *Engine) Render(ctx context.Context, templateFile string, bindings []*ResolvedBinding, valuesFiles []string) ([]byte, error) {
+	if isRemote(templateFile) {
+		return nil, fmt.Errorf("%s: templates from Git repositories are not supported yet", templateFile)
+	}
 	text, err := os.ReadFile(templateFile)
 	if err != nil {
 		return nil, err
@@ -147,6 +193,12 @@ func (e *Engine) Render(ctx context.Context, templateFile string, bindings []*Re
 	return render.Render(templateFile, string(text), bindings, values)
 }
 
+// isRemote reports whether a template is given by its full address. A local
+// path that contains // must start with / or a dot.
+func isRemote(template string) bool {
+	return strings.Contains(template, "//") && !strings.HasPrefix(template, ".") && !filepath.IsAbs(template)
+}
+
 // pointers implements policy.Pointers for each kind of Secrets.
 type pointers struct {
 	registry *resolve.Registry
@@ -159,29 +211,70 @@ func (p pointers) Value(ctx context.Context, ptr policy.Pointer) (any, error) {
 	if p.secrets == ReadSecrets {
 		return p.registry.Read(ctx, ptr.Text, ptr.File)
 	}
-	switch ptr.Type {
-	case document.Number:
-		return 1, nil
-	case document.Boolean:
-		return true, nil
+	return policy.StandIn{Value: p.secrets.standIn(ptr)}, nil
+}
+
+// standIn returns what is used instead of a value that is not read.
+func (s Secrets) standIn(ptr policy.Pointer) any {
+	switch {
+	case s == SkipSecrets && ptr.Secret:
+		return secretText
+	case s == SkipSecrets:
+		return "<" + ptr.Text + ">"
+	case ptr.Type == document.Number:
+		return 1
+	case ptr.Type == document.Boolean:
+		return true
 	default:
-		return standIn(ptr.Binding, ptr.Name), nil
+		return fmt.Sprintf("fake-%s-%s", ptr.Binding, ptr.Name)
 	}
 }
 
+const secretText = "<secret>"
+
 // hideLiterals replaces the secrets that a core.render.secrets binding holds
 // as literals, which never pass through pointers.
-func hideLiterals(b *ResolvedBinding) {
+func hideLiterals(b *ResolvedBinding, s Secrets) {
 	if b.Policy != policy.RenderSecrets {
 		return
 	}
 	for i := range b.Parameters {
-		if p := &b.Parameters[i]; p.Pointer == "" {
-			p.Value = standIn(b.ID, p.Name)
+		p := &b.Parameters[i]
+		switch {
+		case p.StandIn:
+			continue
+		case s == SkipSecrets:
+			p.Value = secretText
+		default:
+			p.Value = fake(p.Value, fmt.Sprintf("fake-%s-%s", b.ID, p.Name))
 		}
+		p.StandIn = true
 	}
 }
 
-func standIn(binding, name string) string {
-	return fmt.Sprintf("fake-%s-%s", binding, name)
+// fake replaces every value inside v and keeps the lists and maps, so that a
+// template finds the fields it expects.
+func fake(v any, text string) any {
+	switch v := v.(type) {
+	case []any:
+		list := make([]any, len(v))
+		for i, item := range v {
+			list[i] = fake(item, text)
+		}
+		return list
+	case map[string]any:
+		m := make(map[string]any, len(v))
+		for key, item := range v {
+			m[key] = fake(item, text)
+		}
+		return m
+	case nil:
+		return nil
+	case string:
+		return text
+	case bool:
+		return true
+	default:
+		return 1
+	}
 }

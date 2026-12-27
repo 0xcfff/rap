@@ -70,7 +70,7 @@ var _ = Describe("LocalLoader", func() {
 	})
 
 	It("resolves the Telegram binding from its files", func() {
-		bindings, err := document.LoadBindings([]string{"../../testdata/telegram/binding.yaml"})
+		bindings, _, err := document.LoadBindings([]string{"../../testdata/telegram/binding.yaml"})
 		Expect(err).NotTo(HaveOccurred())
 		r, err := evaluator.Evaluate(context.Background(), bindings[0], &fakePointers{})
 		Expect(err).NotTo(HaveOccurred())

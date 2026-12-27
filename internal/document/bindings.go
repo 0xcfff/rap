@@ -14,21 +14,23 @@ import (
 // LoadBindings reads the bindings in the given files and folders, in order.
 // Folders are not searched recursively; their *.yaml and *.yml files are read
 // by name. IDs are unique over all paths. Other rap documents in a folder are
-// checked and left out. A file given by itself must hold a binding.
-func LoadBindings(paths []string) ([]Binding, error) {
+// checked and left out. A file given by itself must hold a binding. empty are
+// the folders that hold none.
+func LoadBindings(paths []string) (bindings []Binding, empty []string, err error) {
 	l := loader{seen: map[string]string{}}
 	for _, path := range paths {
 		l.path(path)
 	}
 	if err := errors.Join(l.errs...); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return l.bindings, nil
+	return l.bindings, l.empty, nil
 }
 
 // loader collects the bindings and the problems of a run.
 type loader struct {
 	bindings []Binding
+	empty    []string          // folders without bindings
 	seen     map[string]string // binding ID to position
 	errs     []error
 }
@@ -50,6 +52,7 @@ func (l *loader) path(path string) {
 		l.fail(path, err)
 		return
 	}
+	before := len(l.bindings)
 	for _, e := range entries {
 		if ext := filepath.Ext(e.Name()); ext != ".yaml" && ext != ".yml" {
 			continue
@@ -61,6 +64,9 @@ func (l *loader) path(path string) {
 		} else if !info.IsDir() {
 			l.file(file)
 		}
+	}
+	if len(l.bindings) == before {
+		l.empty = append(l.empty, path)
 	}
 }
 

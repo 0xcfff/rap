@@ -93,7 +93,7 @@ func (c *corePolicy) level() *level {
 func (c *corePolicy) check(params map[string]*value) error {
 	var errs []error
 	for _, v := range c.vars {
-		if p := params[v.name]; v.check != nil && !p.isOpen() {
+		if p := params[v.name]; v.check != nil && p.canCheck() {
 			errs = append(errs, v.check(p))
 		}
 	}
@@ -272,9 +272,9 @@ func checkItems(v *value, typ document.Type, check func(*value) error) error {
 	return errors.Join(errs...)
 }
 
-// checkKnown checks type and value, unless v is open.
+// checkKnown checks type and value, unless v is open or a stand-in.
 func checkKnown(v *value, typ document.Type, check func(*value) error) error {
-	if v.isOpen() {
+	if !v.canCheck() {
 		return nil
 	}
 	if err := v.checkType(typ, nil); err != nil || check == nil {

@@ -74,8 +74,32 @@ func bindingList(bindings []*policy.ResolvedBinding) []any {
 
 // mergeValues is the content of .values.
 func mergeValues(bindings []*policy.ResolvedBinding, files []*document.Values) (map[string]any, error) {
-	var errs []error
 	merged := map[string]any{}
+	owner, err := secretNames(bindings, func(p policy.Parameter) { merged[p.Name] = clone(p.Value) })
+	errs := []error{err}
+	for _, f := range files {
+		for _, name := range slices.Sorted(maps.Keys(f.Data)) {
+			if o := owner[name]; o != nil {
+				errs = append(errs, f.Source.Errorf(name, "binding %q in %s has the same name", o.ID, o.Source.File))
+				continue
+			}
+			merged[name] = clone(f.Data[name])
+		}
+	}
+	return merged, errors.Join(errs...)
+}
+
+// CheckNames reports names that several core.render.secrets bindings share. It
+// is part of Render, and here for commands that do not render.
+func CheckNames(bindings []*policy.ResolvedBinding) error {
+	_, err := secretNames(bindings, func(policy.Parameter) {})
+	return err
+}
+
+// secretNames calls add for every secret for templates and returns the binding
+// of each name.
+func secretNames(bindings []*policy.ResolvedBinding, add func(policy.Parameter)) (map[string]*policy.ResolvedBinding, error) {
+	var errs []error
 	owner := map[string]*policy.ResolvedBinding{}
 	for _, b := range bindings {
 		if givesAccess(b) {
@@ -87,19 +111,10 @@ func mergeValues(bindings []*policy.ResolvedBinding, files []*document.Values) (
 				continue
 			}
 			owner[p.Name] = b
-			merged[p.Name] = clone(p.Value)
+			add(p)
 		}
 	}
-	for _, f := range files {
-		for _, name := range slices.Sorted(maps.Keys(f.Data)) {
-			if o := owner[name]; o != nil {
-				errs = append(errs, f.Source.Errorf(name, "binding %q in %s has the same name", o.ID, o.Source.File))
-				continue
-			}
-			merged[name] = clone(f.Data[name])
-		}
-	}
-	return merged, errors.Join(errs...)
+	return owner, errors.Join(errs...)
 }
 
 func checkComplete(bindings []*policy.ResolvedBinding) error {
@@ -115,7 +130,8 @@ func checkComplete(bindings []*policy.ResolvedBinding) error {
 // checkPlaceholders makes sure that replacing one placeholder never touches
 // another. Equal ones are refused too: a request would not tell which of the
 // two secrets it needs. The values stay out of the error, as a secret may feed
-// a placeholder.
+// a placeholder. Stand-ins are left out: they can be equal where the real
+// values are not.
 func checkPlaceholders(bindings []*policy.ResolvedBinding) error {
 	type holder struct {
 		*policy.ResolvedBinding
@@ -131,7 +147,7 @@ func checkPlaceholders(bindings []*policy.ResolvedBinding) error {
 		}
 		for _, p := range b.Parameters {
 			text, ok := p.Value.(string)
-			if p.Name != "placeholder" || !ok {
+			if p.Name != "placeholder" || !ok || p.StandIn {
 				continue
 			}
 			for _, o := range seen {
