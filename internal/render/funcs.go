@@ -24,10 +24,13 @@ func funcs(text string) template.FuncMap {
 	m["envName"] = envName
 	m["fail"] = failWith(text)
 
-	// These would print a missing value as "<no value>" or "<nil>".
+	// These would print null as "<no value>", "<nil>" or nothing.
 	toString := m["toString"].(func(any) string)
 	m["toString"] = func(v any) (string, error) {
 		return present("toString", func(a ...any) string { return toString(a[0]) })(v)
+	}
+	for _, name := range []string{"quote", "squote", "cat"} {
+		m[name] = present(name, m[name].(func(...any) string))
 	}
 	m["print"] = present("print", fmt.Sprint)
 	m["println"] = present("println", fmt.Sprintln)
@@ -40,12 +43,12 @@ func funcs(text string) template.FuncMap {
 	return m
 }
 
-// present makes f fail if an argument is missing.
+// present makes f fail if an argument is null.
 func present(name string, f func(...any) string) func(...any) (string, error) {
 	return func(args ...any) (string, error) {
 		for _, a := range args {
 			if a == nil {
-				return "", safeError("an argument of " + name + " has no value")
+				return "", missing("an argument of " + name)
 			}
 		}
 		return f(args...), nil

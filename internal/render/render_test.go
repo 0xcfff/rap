@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -115,7 +116,26 @@ var _ = Describe("Render", func() {
 		Entry("default on null", `{{ (first .bindings).metadata.nothing | default "d" }}`, `d`),
 		Entry("no value in data", `{{ "<no value>" }}`, `<no value>`),
 		Entry("false and zero", `{{ false }}{{ 0 }}{{ "" }}`, `false0`),
-		Entry("variables", `{{ $x := .values.nope }}{{ $x = 1 }}{{ $x }}`, `1`),
+		Entry("variables", `{{ $x := .values.nope | default 0 }}{{ $x = 1 }}{{ $x }}`, `1`),
+		Entry("default on missing", `{{ with first .bindings }}{{ .metadata.envName | default (envName .id) }}{{ end }}`, `TELEGRAM`),
+		Entry("default on missing, then quote", `{{ .values.nope | default "d" | quote }}`, `"d"`),
+		Entry("default on missing, other order", `{{ quote (default "d" .values.nope) }}`, `"d"`),
+		Entry("default that is not needed is missing", `{{ .values.region | default .values.nope | quote }}`, `"us"`),
+		Entry("default on index and get", `{{ index .values "nope" | default "a" }}{{ get .values "nope" | default "b" }}{{ get .values.nope "x" | default "c" }}`, `abc`),
+		Entry("coalesce on missing", `{{ coalesce .values.nope "d" | quote }}`, `"d"`),
+		Entry("or on missing", `{{ or .values.nope "d" | quote }}`, `"d"`),
+		Entry("ternary with an unused missing value", `{{ ternary "a" .values.nope true | quote }}`, `"a"`),
+		Entry("tests on missing", `{{ empty .values.nope }} {{ not .values.nope }} {{ hasKey .values "nope" }} {{ kindOf .values.nope }}`, `true true false invalid`),
+		Entry("if with functions on missing", `{{ if gt (int .values.nope) 3 }}a{{ else if eq .values.nope "a" }}b{{ else if has "a" .values.nope }}c{{ else }}d{{ end }}`, `d`),
+		Entry("range on missing", `{{ range .values.nope }}a{{ else }}b{{ end }}{{ range $k, $v := .values.nope }}a{{ else }}b{{ end }}`, `bb`),
+		Entry("with on missing", `{{ with .values.nope }}a{{ else }}b{{ end }}{{ with $x := .values.nope }}a{{ else }}b{{ end }}`, `bb`),
+		Entry("toYaml on null", `{{ (first .bindings).metadata.nothing | toYaml }}`, `null`),
+		Entry("toYaml on null, by index and get", `{{ with first .bindings }}{{ index .metadata "nothing" | toYaml }} {{ "nothing" | get .metadata | toYaml }}{{ end }}`, `null null`),
+		Entry("toYaml on null in a map", `{{ (first .bindings).metadata | toYaml }}`, "nothing: null\nteam: a"),
+		Entry("toYaml on null in range", `{{ range $k, $v := (first .bindings).metadata }}{{ $k }}={{ toYaml $v }};{{ end }}`, `nothing=null;team=a;`),
+		Entry("quote on given values", `{{ (first .bindings).secrets.token | quote }}{{ squote .values.region }}{{ cat .values.size "x" }}`, `"`+secret+`"'us'1 x`),
+		Entry("index", `{{ index .values.nested.b 0 }}{{ index .values "nested" "b" 1 }}{{ index (dict "a" (list 1 2)) "a" (add 0 1) }}{{ 0 | index .values.nested.b }}`, `xtrue2x`),
+		Entry("fields of other values", `{{ now.Year | toString | len }}{{ (urlParse "http://a.example.com/x").host }}`, `4a.example.com`),
 	)
 
 	It("can build a Postgres URL from any password", func() {
@@ -168,18 +188,46 @@ var _ = Describe("Render", func() {
 			Entry(nil, `{{ range .bindings }}{{ .placeholder }}{{ end }}`, ".placeholder"),
 			Entry(nil, `{{ range .bindings }}{{ .metadata.envName }}{{ end }}`, ".metadata.envName"),
 			Entry(nil, `{{ define "x" }}{{ .values.nope }}{{ end }}{{ template "x" . }}`, ".values.nope"),
-			Entry(nil, `{{ $x := .values.nope }}{{ $x }}`, "$x"),
+			Entry(nil, `{{ $x := .values.nope }}{{ $x }}`, ".values.nope"),
+			Entry(nil, `{{ $x := .values.nope }}{{ $x | toYaml }}`, ".values.nope"),
+			Entry(nil, `{{ $x := .values }}{{ $x.nope | quote }}`, "$x.nope has no value"),
+			Entry(nil, `{{ range .bindings }}{{ .secrets.tokn | quote }}{{ end }}`, ".secrets.tokn has no value"),
+			Entry(nil, `{{ range .bindings }}{{ quote .secrets.tokn }}{{ end }}`, ".secrets.tokn has no value"),
+			Entry(nil, `{{ range .bindings }}{{ .secrets.tokn | toYaml }}{{ end }}`, ".secrets.tokn has no value"),
+			Entry(nil, `{{ range .bindings }}{{ $.values.nope | squote }}{{ end }}`, "$.values.nope has no value"),
+			Entry(nil, `{{ (index .bindings 0).secrets.tokn | quote }}`, "secrets.tokn has no value"),
+			Entry(nil, `{{ (first .bindings).secrets.tokn | toYaml | nindent 2 }}`, "secrets.tokn has no value"),
+			Entry(nil, `{{ quote (.values.nope) }}`, ".values.nope has no value"),
+			Entry(nil, `{{ cat "a" .values.nope }}`, ".values.nope has no value"),
+			Entry(nil, `{{ list "a" .values.nope | join "," }}`, ".values.nope has no value"),
+			Entry(nil, `{{ dict "a" .values.nope | toYaml }}`, ".values.nope has no value"),
+			Entry(nil, `{{ .values.nope | toJson }}`, ".values.nope has no value"),
+			Entry(nil, `{{ .values.nope | b64enc }}`, ".values.nope has no value"),
+			Entry(nil, `{{ if true }}{{ .values.nope | quote }}{{ end }}`, ".values.nope has no value"),
+			Entry(nil, `{{ with .values.nope | quote }}{{ . }}{{ end }}`, ".values.nope has no value"),
+			Entry(nil, `{{ range list .values.nope }}{{ . | quote }}{{ end }}`, ".values.nope has no value"),
+			Entry(nil, `{{ index .values "nope" | quote }}`, `index .values "nope" has no value`),
+			Entry(nil, `{{ index .values "nope" "deeper" | quote }}`, `index .values "nope" "deeper" has no value`),
+			Entry(nil, `{{ get .values "nope" }}`, `get .values "nope" has no value`),
+			Entry(nil, `{{ "nope" | get .values | quote }}`, `get .values has no value`),
+			Entry(nil, `{{ .values.nope | default .values.other | quote }}`, "default .values.other has no value"),
+			Entry(nil, `{{ coalesce .values.nope .values.other | toYaml }}`, "coalesce .values.nope .values.other has no value"),
+			Entry(nil, `{{ or .values.nope .values.other | quote }}`, "or .values.nope .values.other has no value"),
+			Entry(nil, `{{ ternary "a" .values.nope false | toYaml }}`, "has no value"),
+			Entry(nil, `{{ first (pluck "nope" .values) | quote }}`, "quote"),
+			Entry(nil, `{{ define "x" }}{{ . | toYaml }}{{ end }}{{ template "x" .values.nope }}`, ".values.nope has no value"),
 			Entry(nil, `{{ index .values "nope" }}`, "index .values"),
 			Entry(nil, `{{ .values.nope.deeper }}`, "deeper"),
-			Entry(nil, `{{ .values.nope | upper }}`, "expected string"),
-			Entry(nil, `{{ print .values.nope }}`, "print"),
-			Entry(nil, `{{ println .values.nope }}`, "println"),
-			Entry(nil, `{{ printf "%v" .values.nope }}`, "printf"),
-			Entry(nil, `{{ toString .values.nope }}`, "toString"),
-			Entry(nil, `{{ html .values.nope }}`, "html"),
-			Entry(nil, `{{ js .values.nope }}`, "js"),
-			Entry(nil, `{{ .values.nope | urlquery }}`, "urlquery"),
+			Entry(nil, `{{ .values.nope | upper }}`, ".values.nope has no value"),
 		)
+
+		// A null is not missing, but only toYaml and toJson can print it.
+		for _, function := range []string{`print`, `println`, `printf "%v"`, `toString`, `html`, `js`, `urlquery`, `quote`, `squote`, `cat`} {
+			It("refuses to print null with "+function, func() {
+				expectFailure("{{ .values.nothing | "+function+" }}", nil,
+					[]*document.Values{values("v.yaml", map[string]any{"nothing": nil})}, strings.Fields(function)[0]+" has no value")
+			})
+		}
 
 		It("says where and what", func() {
 			_, err := render.Render("t.tmpl", "a\n  {{ .values.nope }}", nil, nil)
