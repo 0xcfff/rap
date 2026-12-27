@@ -87,8 +87,9 @@ var _ = Describe("Resolve", func() {
 			{Name: "placeholder", Value: "0000000000:rap-telegram-placeholder"},
 			{Name: "rules", Value: []any{map[string]any{
 				"host": "api.telegram.org", "in": []any{map[string]any{"path": true}},
+				"methods": []any{"*"}, "paths": []any{"/*"}, "require": true,
 			}}},
-			{Name: "token", Value: secretValue, Secret: true, Pointer: "env://TELEGRAM_BOT_TOKEN"},
+			{Name: "token", Value: secretValue, Secret: true},
 		}))
 	})
 

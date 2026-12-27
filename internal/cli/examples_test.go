@@ -71,7 +71,7 @@ credentials:
     placeholder: "0000000000:rap-telegram-placeholder"
     secret: fake-telegram-token
     parameters:
-      rules: [{ host: api.telegram.org, in: [{ path: true }] }]
+      rules: [{ host: api.telegram.org, methods: ["*"], paths: ["/*"], require: true, in: [{ path: true }] }]
   - id: openrouter
     policy: core.http.bearer
     clientVariable: OPENROUTER_API_KEY
@@ -91,8 +91,8 @@ credentials:
     secret: fake-github-token-token
     parameters:
       rules:
-        - { host: api.github.com, in: [{ header: Authorization, prefix: "Bearer " }] }
-        - { host: github.com, in: [{ basic: { username: x-access-token } }] }
+        - { host: api.github.com, methods: ["*"], paths: ["/*"], require: true, in: [{ header: Authorization, prefix: "Bearer " }] }
+        - { host: github.com, methods: ["*"], paths: ["/*"], require: true, in: [{ basic: { username: x-access-token } }] }
 `))
 	})
 })

@@ -32,7 +32,11 @@ func writeOpen(out *bytes.Buffer, open []rap.Variable) {
 			required = append(required, [2]string{v.Name, text + ", required"})
 			continue
 		}
-		optional = append(optional, [2]string{v.Name, text + ", default " + inline(v.Default)})
+		def := inline(v.Default)
+		if v.Secret {
+			def = "<secret>"
+		}
+		optional = append(optional, [2]string{v.Name, text + ", default " + def})
 	}
 	writeSection(out, "Fill in", append(required, optional...))
 }
@@ -79,37 +83,35 @@ func parameterLines(p rap.Parameter) []string {
 	return []string{strings.TrimSuffix(strings.TrimPrefix(inline(list), "["), "]")}
 }
 
-// ruleText describes a rule of core.http.token, which was checked before.
+// ruleText describes a rule of core.http.token, which was checked and has all
+// its fields. It leaves out what does not restrict anything.
 func ruleText(v any) string {
 	rule, ok := v.(map[string]any)
 	if !ok {
 		return inline(v) // an expression
 	}
 	text := inline(rule["host"])
-	for _, name := range []string{"methods", "paths"} {
-		if value, ok := rule[name]; ok {
-			text += ", " + name + " " + inline(value)
-		}
+	if methods := inline(rule["methods"]); methods != "[*]" {
+		text += ", methods " + methods
 	}
-	places, ok := rule["in"].([]any)
-	switch {
-	case ok:
+	if paths := inline(rule["paths"]); paths != "[/*]" {
+		text += ", paths " + paths
+	}
+	if places, ok := rule["in"].([]any); ok {
 		var names []string
 		for _, place := range places {
 			names = append(names, placeText(place))
 		}
 		text += ", secret in the " + strings.Join(names, " or the ")
-	case rule["in"] == nil:
-		text += `, secret in the header Authorization after "Bearer "`
-	default:
+	} else {
 		text += ", secret in " + inline(rule["in"])
 	}
-	if require, ok := rule["require"]; ok && require != true {
-		if require == false {
-			text += ", placeholder not required"
-		} else {
-			text += ", placeholder required: " + inline(require)
-		}
+	switch require := rule["require"]; require {
+	case true:
+	case false:
+		text += ", placeholder not required"
+	default:
+		text += ", placeholder required: " + inline(require)
 	}
 	return text
 }
@@ -118,7 +120,7 @@ func placeText(v any) string {
 	place, _ := v.(map[string]any)
 	if header, ok := place["header"]; ok {
 		text := "header " + inline(header)
-		if prefix, ok := place["prefix"]; ok && prefix != "" {
+		if prefix := place["prefix"]; prefix != "" {
 			text += " after " + inline(prefix)
 		}
 		return text

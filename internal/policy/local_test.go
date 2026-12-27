@@ -78,7 +78,7 @@ var _ = Describe("LocalLoader", func() {
 		Expect(values(r.Parameters)).To(Equal(object{
 			"token":       secretValue,
 			"placeholder": "0000000000:rap-telegram-placeholder",
-			"rules":       list{object{"host": "api.telegram.org", "in": list{object{"path": true}}}},
+			"rules":       list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
 		}))
 		Expect(secrets(r.Parameters)).To(Equal("token"))
 	})

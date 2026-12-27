@@ -26,11 +26,13 @@ func (o origin) errorf(format string, args ...any) error {
 	return o.source.Errorf(o.field, format, args...)
 }
 
+// nameErrorf reports a problem with the name of a field in o.
+func (o origin) nameErrorf(name, format string, args ...any) error {
+	return o.source.NameErrorf(o.field, name, format, args...)
+}
+
 func (o origin) key(name string) origin {
-	if o.field != "" {
-		name = o.field + "." + name
-	}
-	return origin{o.source, name}
+	return origin{o.source, diag.Join(o.field, name)}
 }
 
 func (o origin) index(i int) origin {
@@ -69,8 +71,9 @@ type value struct {
 	items   []*value          // array; the parts of a text
 	fields  map[string]*value // object
 	secret  bool
-	pointer string // if the value is exactly that of this pointer
-	standIn bool   // made from a StandIn, so what it is says nothing
+	pointer bool // the text is a pointer that was not read yet
+	standIn bool // made from a StandIn, so what it is says nothing
+	builtin bool // the default of a core policy, unchanged
 }
 
 // newValue converts a plain Go value. parse, if not nil, reads each string.

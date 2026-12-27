@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"strings"
 
@@ -122,6 +123,16 @@ func openNames(vs []policy.Variable) string {
 		names = append(names, v.Name)
 	}
 	return strings.Join(names, " ")
+}
+
+// rule returns a rule as it is evaluated: the given fields over the defaults.
+func rule(fields object) object {
+	r := object{
+		"methods": list{"*"}, "paths": list{"/*"}, "require": true,
+		"in": list{object{"header": "Authorization", "prefix": "Bearer "}},
+	}
+	maps.Copy(r, fields)
+	return r
 }
 
 func telegram() *document.Policy {

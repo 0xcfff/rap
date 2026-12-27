@@ -2,6 +2,8 @@ package policy
 
 import (
 	"text/template/parse"
+
+	"github.com/0xcfff/rap/internal/diag"
 )
 
 const onlyAllowed = "not a valid expression: only {{ .name }}, {{ .id }} and var are allowed"
@@ -126,7 +128,7 @@ func (e *expressions) passOn(o origin, name string) (*value, error) {
 		return nil, o.errorf("a default cannot pass on a variable, only read {{ (var \"name\").default }}")
 	}
 	if e.parent.vars[name] == nil {
-		return nil, o.errorf("var %q: %s", name, e.parent.missing(name))
+		return nil, e.unknown(o, name)
 	}
 	if _, ok := e.passed[name]; !ok {
 		e.passed[name] = o
@@ -134,13 +136,23 @@ func (e *expressions) passOn(o origin, name string) (*value, error) {
 	return &value{origin: o, kind: reference, name: name}, nil
 }
 
+// unknown reports a name in var. It shows only what looks like one.
+func (e *expressions) unknown(o origin, name string) error {
+	if !diag.IsName(name) {
+		return o.errorf("var: %s", e.parent.missing(name))
+	}
+	return o.errorf("var %q: %s", name, e.parent.missing(name))
+}
+
 func (e *expressions) parentDefault(o origin, name string) (*value, error) {
 	v := e.parent.vars[name]
 	if v == nil {
-		return nil, o.errorf("var %q: %s", name, e.parent.missing(name))
+		return nil, e.unknown(o, name)
 	}
 	if v.fallback == nil {
 		return nil, o.errorf("var %q has no default", name)
 	}
-	return v.fallback, nil
+	r := *v.fallback
+	r.secret = r.secret || v.Secret
+	return &r, nil
 }

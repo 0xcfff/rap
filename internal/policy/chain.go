@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go/token"
 	"maps"
 	"slices"
 	"strings"
@@ -136,7 +135,7 @@ func (l *level) extend(p *document.Policy) (*level, error) {
 	for _, name := range slices.Sorted(maps.Keys(p.Parameters)) {
 		at := params.key(name)
 		if l.vars[name] == nil {
-			fail(at.errorf("%s", l.missing(name)))
+			fail(params.nameErrorf(name, "%s", l.missing(name)))
 			continue
 		}
 		v, err := newValue(at, p.Parameters[name], exprs.parse)
@@ -159,9 +158,8 @@ func (l *level) extend(p *document.Policy) (*level, error) {
 			next.vars[name] = &variable{Variable: Variable{Name: name, Type: document.String}}
 		}
 	}
-	isNew := maps.Clone(next.vars)
 	for _, name := range slices.Sorted(maps.Keys(exprs.passed)) {
-		if isNew[name] != nil {
+		if next.vars[name] != nil {
 			fail(exprs.passed[name].errorf("%q is both a new variable and passed on with var; use one of them", name))
 			continue
 		}
@@ -196,13 +194,11 @@ func (l *level) extend(p *document.Policy) (*level, error) {
 			fail(v.errorf("is secret: a policy cannot contain its value"))
 		}
 		v.references(func(r *value) { next.vars[r.name].Secret = true })
-		if n := isNew[v.name]; v.kind == reference && n != nil && n.fallback != nil {
-			fail(secretDefault(n.fallback))
-		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(p.Vars)) {
-		if v := isNew[name]; p.Vars[name].Secret && v.fallback != nil {
-			fail(secretDefault(v.fallback))
+	// Only now is it known which variables are secret, passed on ones included.
+	for _, name := range slices.Sorted(maps.Keys(next.vars)) {
+		if v := next.vars[name]; v.Secret && v.fallback != nil && !v.fallback.builtin {
+			fail(v.fallback.errorf("is the default of a secret: a policy cannot contain its value"))
 		}
 	}
 	if len(errs) > 0 {
@@ -221,10 +217,6 @@ func (l *level) extend(p *document.Policy) (*level, error) {
 	return next, nil
 }
 
-func secretDefault(v *value) error {
-	return v.errorf("is the default of a secret: a policy cannot contain its value")
-}
-
 func firstError(errs ...error) error {
 	for _, err := range errs {
 		if err != nil {
@@ -241,18 +233,15 @@ func declare(at origin, name string, d document.Var, exprs *expressions) (*varia
 	if v.Type == "" {
 		v.Type = document.String
 	}
-	if name == idName {
-		return v, at.errorf("the name id is taken by the binding's ID")
-	}
-	if !token.IsIdentifier(name) && !token.IsKeyword(name) {
-		return v, at.errorf("not a valid name: use letters, digits and _, starting with a letter")
-	}
 	if !d.HasDefault {
 		return v, nil
 	}
 	fallback, err := newValue(at.key("default"), d.Default, exprs.parse)
 	if err != nil {
 		return v, err
+	}
+	if fallback.isSecret(nil) { // from the parent's default
+		v.Secret = true
 	}
 	if t := fallback.typeOf(nil); d.Type == "" && t != "" {
 		v.Type = t

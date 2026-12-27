@@ -26,7 +26,7 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 	at := origin{source: diag.Source{File: setFlag}}
 	d := &Description{Chain: chain}
 	if l.core.anyName {
-		params, _, err := anyNames(at, set, nil)
+		params, err := anyNames(at, set, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -37,7 +37,7 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 	given := map[string]*value{}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(set)) {
-		v, err := l.given(at.key(name), name, set[name])
+		v, err := l.given(at, name, set[name])
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -66,16 +66,18 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 	}
 
 	maps.DeleteFunc(params, func(_ string, v *value) bool { return v.kind == reference && v.name != idName })
+	l.core.complete(params)
 	d.Fixed = parameters(params, l.vars)
 	return d, nil
 }
 
-// given reads a value of Describe's set.
+// given reads a value of Describe's set, which is at.
 func (l *level) given(at origin, name string, raw any) (*value, error) {
 	open := l.vars[name]
 	if open == nil {
-		return nil, at.errorf("%s", l.missing(name))
+		return nil, at.nameErrorf(name, "%s", l.missing(name))
 	}
+	at = at.key(name)
 	if s, ok := raw.(string); ok {
 		converted, err := convert(s, open.Type)
 		if err != nil {
@@ -91,9 +93,9 @@ func (l *level) given(at origin, name string, raw any) (*value, error) {
 	return v, v.checkType(open.Type, nil)
 }
 
-// Evaluate resolves a binding. It checks everything, including the values, except
-// for what p gives as a StandIn. It
-// reads no pointer if it finds a problem without that.
+// Evaluate resolves a binding. It checks everything, including the values,
+// except for what p gives as a StandIn. It reads no pointer if it finds a
+// problem without that.
 func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers) (*ResolvedBinding, error) {
 	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Source.File})
 	if err != nil {
@@ -104,9 +106,9 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	}
 	at := origin{b.Source, "parameters"}
 	if l.core.anyName {
-		params, pointers, err := anyNames(at, b.Parameters, p)
+		params, err := anyNames(at, b.Parameters, p)
 		if err == nil {
-			err = readPointers(ctx, b, p, pointers, params)
+			err = readPointers(ctx, b, p, params, func(string) Variable { return Variable{Type: document.String, Secret: true} })
 		}
 		if err != nil {
 			return nil, err
@@ -116,21 +118,20 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	}
 
 	values := map[string]*value{}
-	pointers := map[string]Variable{}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
-		at, open := at.key(name), l.vars[name]
+		open := l.vars[name]
 		if open == nil {
-			errs = append(errs, at.errorf("%s", l.missing(name)))
+			errs = append(errs, at.nameErrorf(name, "%s", l.missing(name)))
 			continue
 		}
-		v, isPointer, err := bound(at, b.Parameters[name], p)
+		at := at.key(name)
+		v, err := bound(at, b.Parameters[name], p)
 		switch {
 		case err != nil:
-		case isPointer && (open.Type == document.List || open.Type == document.Object):
+		case v.pointer && (open.Type == document.List || open.Type == document.Object):
 			err = at.errorf("must be %s: a pointer cannot give one", withArticle(open.Type))
-		case isPointer:
-			pointers[name] = open.Variable
+		case v.pointer:
 		case open.Secret:
 			err = at.errorf("is secret: use a pointer such as env://NAME, not the value itself")
 		default:
@@ -157,7 +158,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	if err := readPointers(ctx, b, p, pointers, values); err != nil {
+	if err := readPointers(ctx, b, p, values, func(name string) Variable { return l.vars[name].Variable }); err != nil {
 		return nil, err
 	}
 
@@ -176,19 +177,19 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 		return nil, err
 	}
 	maps.DeleteFunc(params, func(_ string, v *value) bool { return v.hasReferences() })
+	l.core.complete(params)
 	r.Parameters = parameters(params, l.vars)
 	return r, nil
 }
 
 // anyNames reads the parameters of core.render.secrets. p can be nil: then
 // nothing is a pointer.
-func anyNames(at origin, raw map[string]any, p Pointers) (map[string]*value, map[string]Variable, error) {
+func anyNames(at origin, raw map[string]any, p Pointers) (map[string]*value, error) {
 	params := map[string]*value{}
-	pointers := map[string]Variable{}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(raw)) {
 		at := at.key(name)
-		v, isPointer, err := bound(at, raw[name], p)
+		v, err := bound(at, raw[name], p)
 		if err == nil && raw[name] == nil {
 			err = at.errorf("must have a value, not null")
 		}
@@ -196,25 +197,23 @@ func anyNames(at origin, raw map[string]any, p Pointers) (map[string]*value, map
 			errs = append(errs, err)
 			continue
 		}
-		if isPointer {
-			pointers[name] = Variable{Name: name, Type: document.String, Secret: true}
-		}
 		v.secret = true
 		params[name] = v
 	}
-	return params, pointers, errors.Join(errs...)
+	return params, errors.Join(errs...)
 }
 
 // bound reads a value of a binding. Strings in it are never expressions.
-func bound(at origin, raw any, p Pointers) (v *value, isPointer bool, err error) {
-	v, err = newValue(at, raw, nil)
+func bound(at origin, raw any, p Pointers) (*value, error) {
+	v, err := newValue(at, raw, nil)
 	if err != nil || p == nil {
-		return v, false, err
+		return v, err
 	}
 	if s, ok := raw.(string); ok {
-		return v, p.IsPointer(s), nil
+		v.pointer = p.IsPointer(s)
+		return v, nil
 	}
-	return v, false, nestedPointer(v, p)
+	return v, nestedPointer(v, p)
 }
 
 func nestedPointer(v *value, p Pointers) error {
@@ -229,17 +228,22 @@ func nestedPointer(v *value, p Pointers) error {
 	return nil
 }
 
-// readPointers replaces the pointers in values with what they point to.
-func readPointers(ctx context.Context, b document.Binding, p Pointers, pointers map[string]Variable, values map[string]*value) error {
+// readPointers replaces the pointers in values with what they point to. variable
+// gives the type and secrecy that a name asks for.
+func readPointers(ctx context.Context, b document.Binding, p Pointers, values map[string]*value, variable func(name string) Variable) error {
 	var errs []error
-	for _, name := range slices.Sorted(maps.Keys(pointers)) {
-		pointer, open := values[name], pointers[name]
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		pointer := values[name]
+		if !pointer.pointer {
+			continue
+		}
+		open := variable(name)
 		text := pointer.scalar.(string)
 		raw, err := p.Value(ctx, Pointer{
 			Text: text, File: b.Source.File, Binding: b.ID, Name: name, Type: open.Type, Secret: open.Secret,
 		})
 		if s, ok := raw.(StandIn); ok && err == nil {
-			values[name] = &value{origin: pointer.origin, scalar: s.Value, secret: open.Secret, pointer: text, standIn: true}
+			values[name] = &value{origin: pointer.origin, scalar: s.Value, secret: open.Secret, standIn: true}
 			continue
 		}
 		if err == nil {
@@ -251,7 +255,7 @@ func readPointers(ctx context.Context, b document.Binding, p Pointers, pointers 
 			errs = append(errs, pointer.wrap(err))
 			continue
 		}
-		v := &value{origin: pointer.origin, scalar: raw, secret: open.Secret, pointer: text}
+		v := &value{origin: pointer.origin, scalar: raw, secret: open.Secret}
 		if err := v.checkType(open.Type, nil); err != nil {
 			errs = append(errs, err)
 			continue
@@ -290,7 +294,7 @@ func parameters(values map[string]*value, vars map[string]*variable) []Parameter
 	var r []Parameter
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		v := values[name]
-		r = append(r, Parameter{Name: name, Value: v.plain(), Secret: v.isSecret(vars), Pointer: v.pointer, StandIn: v.standIn})
+		r = append(r, Parameter{Name: name, Value: v.plain(), Secret: v.isSecret(vars), StandIn: v.standIn})
 	}
 	return r
 }

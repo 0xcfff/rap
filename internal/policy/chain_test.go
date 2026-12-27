@@ -63,13 +63,9 @@ var _ = Describe("policy chains", func() {
 		Expect(values(r.Parameters)).To(Equal(object{
 			"token":       secretValue,
 			"placeholder": "0000000000:rap-telegram-placeholder",
-			"rules":       list{object{"host": "api.telegram.org", "in": list{object{"path": true}}}},
+			"rules":       list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
 		}), "values")
 		Expect(secrets(r.Parameters)).To(Equal("token"), "secrets")
-		for _, p := range r.Parameters {
-			want := map[string]string{"token": "env://TELEGRAM_BOT_TOKEN"}[p.Name]
-			Expect(p.Pointer).To(Equal(want), p.Name)
-		}
 
 		d, err := describe(l, nil)
 		Expect(err).NotTo(HaveOccurred())
@@ -77,7 +73,7 @@ var _ = Describe("policy chains", func() {
 		Expect(d.Open).To(Equal([]policy.Variable{{Name: "token", Type: document.String, Secret: true, Required: true}}), "open")
 		Expect(values(d.Fixed)).To(Equal(object{
 			"placeholder": "0000000000:rap-{{ .id }}-placeholder",
-			"rules":       list{object{"host": "api.telegram.org", "in": list{object{"path": true}}}},
+			"rules":       list{rule(object{"host": "api.telegram.org", "in": list{object{"path": true}}})},
 		}), "fixed")
 	})
 
@@ -144,12 +140,18 @@ var _ = Describe("policy chains", func() {
 		Entry("null default", bearer(vars("x", defaultVar(nil)), nil), "vars.x.default", "null"),
 		Entry("variable in a default", bearer(vars("x", defaultVar("{{ .y }}")), nil), "vars.x.default", "default"),
 		Entry("var in a default", bearer(vars("x", defaultVar(`{{ var "header" }}`)), nil), "vars.x.default", "default"),
-		Entry("variable called id", bearer(vars("id", document.Var{}), nil), "vars.id", "id"),
 		Entry("literal secret", bearer(nil, object{"token": "s3cret"}), "parameters.token", "secret"),
 		Entry("literal secret with id", bearer(nil, object{"token": "s3cret-{{ .id }}"}), "parameters.token", "secret"),
 		Entry("pointer in a policy", bearer(nil, object{"token": "env://s3cret"}), "parameters.token", "secret"),
 		Entry("default of a secret", bearer(vars("x", document.Var{Secret: true, Default: "s3cret", HasDefault: true}), nil), "vars.x.default", "secret"),
 		Entry("default of what becomes the secret", bearer(vars("x", defaultVar("s3cret")), object{"token": "{{ .x }}"}), "vars.x.default", "secret"),
+		Entry("default in a text that feeds a secret", bearer(vars("x", defaultVar("s3cret")), object{"token": "sk-{{ .x }}"}), "vars.x.default", "secret"),
+		Entry("number in a text that feeds a secret", bearer(vars("x", defaultVar(739)), object{"token": "sk-{{ .x }}"}), "vars.x.default", "secret"),
+		Entry("changed default of what feeds a secret", bearer(vars("x", defaultVar(`{{ (var "prefix").default }}s3cret`)), object{"token": "{{ .x }}"}), "vars.x.default", "secret"),
+		Entry("unknown odd name", bearer(nil, object{"s3cret value": "x"}), "parameters", "has a field with a wrong name"),
+		Entry("unknown name that a secret could be part of", bearer(nil, object{"s3cret.value": "x"}), "parameters", "has a field with a wrong name"),
+		Entry("var of an odd name", bearer(nil, object{"header": `{{ var "s3cret value" }}`}), "parameters.header", "unknown variable"),
+		Entry("default of an odd name", bearer(nil, object{"header": `{{ (var "s3cret value").default }}`}), "parameters.header", "unknown variable"),
 		Entry("expression in a key", bearer(nil, object{"hosts": list{object{"{{ .x }}": 1}}}), "parameters.hosts[0]", "key"),
 		Entry("core check", bearer(nil, object{"methods": list{"*", "GET"}}), "parameters.methods", "*"),
 		Entry("core check of a default", bearer(vars("m", defaultVar(list{"*", "GET"})), object{"methods": "{{ .m }}"}), "vars.m.default", "*"),
@@ -236,7 +238,7 @@ var _ = Describe("policy chains", func() {
 		q.Vars = map[string]document.Var{"m": {Type: document.List}, "r": {Type: document.Boolean}}
 		q.Parameters["rules"] = list{object{"host": "a.example.com", "methods": "{{ .m }}", "require": "{{ .r }}"}}
 		r = mustEvaluate(fakeLoader{"p.yaml": q}, binding("./p.yaml", object{"token": "env://T", "m": list{"GET"}, "r": false}))
-		Expect(values(r.Parameters)["rules"]).To(Equal(list{object{"host": "a.example.com", "methods": list{"GET"}, "require": false}}), "rules")
+		Expect(values(r.Parameters)["rules"]).To(Equal(list{rule(object{"host": "a.example.com", "methods": list{"GET"}, "require": false})}), "rules")
 	})
 
 	It("do not read expressions in the values of a binding", func() {
@@ -254,7 +256,7 @@ var _ = Describe("policy chains", func() {
 		// The user name and the key both feed the token, so both are secret, also
 		// through a level that says nothing about it.
 		l := fakeLoader{
-			"middle.yaml": bearer(map[string]document.Var{"user": {Default: "bot", HasDefault: true}, "key": {Secret: false}},
+			"middle.yaml": bearer(map[string]document.Var{"user": {}, "key": {Secret: false}},
 				object{"token": "{{ .user }}:{{ .key }}"}),
 			"p.yaml": {Extends: "./middle.yaml", Parameters: object{"key": "{{ .a }}-{{ .b }}", "user": `{{ var "user" }}`}},
 		}
@@ -263,12 +265,11 @@ var _ = Describe("policy chains", func() {
 		Expect(openNames(d.Open)).To(Equal("a b user"), "open")
 		Expect(d.Open).To(HaveEach(HaveField("Secret", true)))
 		Expect(secrets(d.Fixed)).To(Equal("token"))
-		r := mustEvaluate(l, binding("./p.yaml", object{"a": "env://A", "b": "env://B"}))
-		Expect(values(r.Parameters)["token"]).To(Equal("bot:"+secretValue+"-"+secretValue), "token")
+		r := mustEvaluate(l, binding("./p.yaml", object{"a": "env://A", "b": "env://B", "user": "env://U"}))
+		Expect(values(r.Parameters)["token"]).To(Equal(secretValue+":"+secretValue+"-"+secretValue), "token")
 		Expect(secrets(r.Parameters)).To(Equal("token"), "secrets")
-		Expect(r.Parameters).To(HaveEach(HaveField("Pointer", "")), "made of several values")
 
-		_, err = evaluate(l, binding("./p.yaml", object{"a": "s3cret", "b": "env://B"}))
+		_, err = evaluate(l, binding("./p.yaml", object{"a": "s3cret", "b": "env://B", "user": "env://U"}))
 		expectError(err, "b.yaml", "parameters.a", "secret")
 	})
 
@@ -297,12 +298,63 @@ var _ = Describe("policy chains", func() {
 		expectError(err, "middle.yaml", "parameters.hosts[0]", "host")
 	})
 
-	It("keep a default secret that also feeds a secret", func() {
-		l := fakeLoader{"p.yaml": bearer(vars("user", defaultVar("bot")),
-			object{"token": "{{ .user }}:{{ .key }}", "header": "X-{{ .user }}"})}
-		r := mustEvaluate(l, binding("./p.yaml", object{"key": "env://K"}))
-		Expect(values(r.Parameters)).To(HaveKeyWithValue("header", "X-bot"))
-		Expect(secrets(r.Parameters)).To(Equal("header token"))
+	It("refuse a default that a later level makes secret", func() {
+		l := fakeLoader{
+			"middle.yaml": bearer(vars("user", defaultVar("s3cret")),
+				object{"token": `{{ var "token" }}`, "header": "X-{{ .user }}"}),
+			"p.yaml": {Extends: "./middle.yaml", Parameters: object{"token": `a{{ var "user" }}`, "user": `{{ var "user" }}`}},
+		}
+		_, err := describe(l, nil)
+		expectError(err, "middle.yaml", "vars.user.default", "secret")
+
+		l["p.yaml"].Parameters = object{"token": `{{ var "token" }}`, "user": `{{ var "user" }}`}
+		_, err = describe(l, nil)
+		Expect(err).NotTo(HaveOccurred(), "it feeds no secret")
+	})
+
+	Context("with a default of a core policy that feeds a secret", func() {
+		middle := func() *document.Policy {
+			return bearer(nil, object{"token": `{{ var "header" }}:{{ .key }}`, "header": `{{ var "header" }}`, "prefix": `{{ var "prefix" }}`})
+		}
+
+		It("accept it and keep it secret", func() {
+			l := fakeLoader{"p.yaml": middle()}
+			r := mustEvaluate(l, binding("./p.yaml", object{"key": "env://K"}))
+			Expect(values(r.Parameters)).To(HaveKeyWithValue("header", "Authorization"))
+			Expect(secrets(r.Parameters)).To(Equal("header token"))
+			d, err := describe(l, nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(openNames(d.Open)).To(Equal("header key prefix"))
+			Expect(d.Open[:2]).To(HaveEach(HaveField("Secret", true)))
+			Expect(d.Open[2].Secret).To(BeFalse())
+			Expect(fmt.Sprintf("%v %+v %#v", d.Open, d.Open, d.Open)).NotTo(ContainSubstring("Authorization"))
+		})
+
+		It("keep the secrecy of a variable that takes the default", func() {
+			l := fakeLoader{"middle.yaml": middle(), "p.yaml": {
+				Extends:    "./middle.yaml",
+				Vars:       vars("h", defaultVar(`{{ (var "header").default }}`)),
+				Parameters: object{"key": `{{ var "key" }}`, "header": "{{ .h }}"},
+			}}
+			d, err := describe(l, nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(openNames(d.Open)).To(Equal("h key"))
+			Expect(d.Open).To(HaveEach(HaveField("Secret", true)))
+
+			l["p.yaml"].Vars = vars("h", defaultVar(`{{ (var "header").default }}-s3cret`))
+			_, err = describe(l, nil)
+			expectError(err, "p.yaml", "vars.h.default", "secret")
+		})
+
+		It("keep the secrecy of a parameter that takes the default", func() {
+			l := fakeLoader{"middle.yaml": middle(), "p.yaml": {
+				Extends:    "./middle.yaml",
+				Parameters: object{"key": `{{ var "key" }}`, "header": `{{ var "header" }}`, "prefix": `{{ (var "header").default }} `},
+			}}
+			r := mustEvaluate(l, binding("./p.yaml", object{"key": "env://K"}))
+			Expect(values(r.Parameters)).To(HaveKeyWithValue("prefix", "Authorization "))
+			Expect(secrets(r.Parameters)).To(Equal("header prefix token"))
+		})
 	})
 
 	It("report cycles", func() {

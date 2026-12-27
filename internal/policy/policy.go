@@ -66,6 +66,7 @@ type Pointer struct {
 }
 
 // Variable is an open variable: something a binding or a later policy fills.
+// Printing one with package fmt never shows the default of a secret.
 type Variable struct {
 	Name     string
 	Type     document.Type
@@ -74,14 +75,27 @@ type Variable struct {
 	Default  any // if not Required
 }
 
+// Format implements fmt.Formatter for every verb.
+func (v Variable) Format(f fmt.State, _ rune) {
+	fmt.Fprintf(f, "%s (%s", v.Name, v.Type)
+	switch {
+	case v.Secret:
+		io.WriteString(f, ", secret")
+	case !v.Required:
+		fmt.Fprintf(f, ", default %v", v.Default)
+	}
+	if v.Required {
+		io.WriteString(f, ", required")
+	}
+	io.WriteString(f, ")")
+}
+
 // Parameter is a parameter of the core policy with its value. Printing one
 // with package fmt never shows a secret.
 type Parameter struct {
 	Name   string
 	Value  any
 	Secret bool
-	// Pointer is set if the value is exactly that of one pointer.
-	Pointer string
 	// StandIn is set if the value is, or contains as text, a StandIn.
 	StandIn bool
 }

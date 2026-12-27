@@ -4,9 +4,12 @@ import (
 	"errors"
 	"maps"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
@@ -26,32 +29,39 @@ type coreVariable struct {
 	def    any // nil if required; {{ .id }} can be used
 	// check looks at a value of the right type that is known.
 	check func(*value) error
+	// complete adds the defaults inside a value that was checked.
+	complete func(*value) *value
 }
+
+const (
+	defaultHeader = "Authorization"
+	defaultPrefix = "Bearer "
+)
 
 var (
 	methodsVar     = coreVariable{name: "methods", typ: document.List, def: []any{"*"}, check: checkMethods}
 	pathsVar       = coreVariable{name: "paths", typ: document.List, def: []any{"/*"}, check: checkPaths}
 	requireVar     = coreVariable{name: "require", typ: document.Boolean, def: true}
 	hostsVar       = coreVariable{name: "hosts", typ: document.List, check: checkHosts}
-	placeholderVar = coreVariable{name: "placeholder", typ: document.String, def: "rap-{{ .id }}-placeholder", check: checkPlaceholder}
+	placeholderVar = coreVariable{name: "placeholder", typ: document.String, def: "rap-{{ .id }}-placeholder", check: checkLabel}
 )
 
 var corePolicies = []*corePolicy{
 	{name: "core.http.bearer", vars: []coreVariable{
 		{name: "token", typ: document.String, secret: true},
 		hostsVar,
-		{name: "header", typ: document.String, def: "Authorization", check: checkHeader},
-		{name: "prefix", typ: document.String, def: "Bearer ", check: checkOneLine},
+		{name: "header", typ: document.String, def: defaultHeader, check: checkHeader},
+		{name: "prefix", typ: document.String, def: defaultPrefix, check: checkOneLine},
 		methodsVar, pathsVar, requireVar, placeholderVar,
 	}},
 	{name: "core.http.basic", vars: []coreVariable{
-		{name: "username", typ: document.String},
+		{name: "username", typ: document.String, check: checkUsername},
 		{name: "password", typ: document.String, secret: true},
 		hostsVar, methodsVar, pathsVar, requireVar, placeholderVar,
 	}},
 	{name: "core.http.token", vars: []coreVariable{
 		{name: "token", typ: document.String, secret: true},
-		{name: "rules", typ: document.List, check: checkRules},
+		{name: "rules", typ: document.List, check: checkRules, complete: completeRules},
 		placeholderVar,
 	}},
 	{name: RenderSecrets, anyName: true},
@@ -81,6 +91,7 @@ func (c *corePolicy) level() *level {
 			if err != nil {
 				panic(err) // a mistake in corePolicies
 			}
+			def.builtin = true
 			open.fallback = def
 		}
 		l.vars[v.name] = open
@@ -100,6 +111,60 @@ func (c *corePolicy) check(params map[string]*value) error {
 	return errors.Join(errs...)
 }
 
+// complete fills the defaults inside the parameters, so that nobody else has to
+// know them.
+func (c *corePolicy) complete(params map[string]*value) {
+	for _, v := range c.vars {
+		if p := params[v.name]; v.complete != nil && p != nil {
+			params[v.name] = v.complete(p)
+		}
+	}
+}
+
+// completeRules fills the fields that a rule leaves out. What is still open
+// stays as it is.
+func completeRules(v *value) *value {
+	return completeItems(v, func(rule *value) *value {
+		rule = withFields(rule, map[string]any{
+			methodsVar.name: methodsVar.def,
+			pathsVar.name:   pathsVar.def,
+			requireVar.name: requireVar.def,
+			"in":            []any{map[string]any{"header": defaultHeader, "prefix": defaultPrefix}},
+		})
+		rule.fields["in"] = completeItems(rule.fields["in"], func(place *value) *value {
+			if place.fields["header"] == nil {
+				return place
+			}
+			return withFields(place, map[string]any{"prefix": ""})
+		})
+		return rule
+	})
+}
+
+// completeItems returns v with f applied to every object in the list v.
+func completeItems(v *value, f func(*value) *value) *value {
+	r := *v
+	r.items = slices.Clone(v.items)
+	for i, item := range r.items {
+		if v.kind == array && item.kind == object {
+			r.items[i] = f(item)
+		}
+	}
+	return &r
+}
+
+// withFields returns the object v with defaults for the fields it lacks.
+func withFields(v *value, defaults map[string]any) *value {
+	r := *v
+	r.fields = maps.Clone(v.fields)
+	for name, def := range defaults {
+		if r.fields[name] == nil {
+			r.fields[name], _ = newValue(v.key(name), def, nil) // fails only when it parses
+		}
+	}
+	return &r
+}
+
 // The checks name the field and never the value: it can come from a secret.
 
 func checkMethods(v *value) error {
@@ -107,7 +172,7 @@ func checkMethods(v *value) error {
 }
 
 func checkMethod(v *value) error {
-	if s := v.scalar.(string); s != "*" && !isToken(s) {
+	if s := v.scalar.(string); s != "*" && (!isToken(s) || strings.Contains(s, "*")) {
 		return v.errorf("not a valid HTTP method")
 	}
 	return nil
@@ -128,20 +193,83 @@ func checkPath(v *value) error {
 	if !strings.HasPrefix(s, "/") {
 		return v.errorf("a path must start with /")
 	}
-	if strings.Contains(strings.TrimSuffix(s, "/*"), "*") {
-		return v.errorf("* can only be the last part of a path, as in /x/*")
+	if problem := pathProblem(s); problem != "" {
+		return v.errorf("%s", problem)
 	}
 	return nil
+}
+
+// pathProblem says what is wrong with a path. It refuses everything that a server or proxy could read as another path than the one
+// written here.
+func pathProblem(s string) string {
+	fixed := strings.TrimSuffix(s, "/*")
+	switch {
+	case !utf8.ValidString(s):
+		return "a path must be valid UTF-8"
+	case strings.Contains(fixed, "*"):
+		return "* can only be the last part of a path, as in /x/*"
+	case strings.ContainsAny(s, "?#"):
+		return "a path must not contain ? or #"
+	case strings.Contains(s, `\`):
+		return "a path must not contain a backslash"
+	case strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }):
+		return "a path must not contain whitespace or control characters"
+	case strings.Contains(s, "//"):
+		return "a path must not contain an empty part (//)"
+	}
+	for part := range strings.SplitSeq(fixed, "/") {
+		if problem := partProblem(part); problem != "" {
+			return problem
+		}
+	}
+	return ""
+}
+
+// partProblem checks what is between two slashes, also decoded, and decoded
+// again: a proxy and the server behind it may both decode.
+func partProblem(part string) string {
+	for text := part; ; {
+		// Some servers cut parameters off before they look for dots: "..;a=b".
+		name, _, _ := strings.Cut(text, ";")
+		switch {
+		case name == "." || name == "..":
+			return "a path must not contain the parts . and .., not even encoded"
+		case strings.ContainsAny(text, `/\`):
+			return "a path must not contain an encoded slash or backslash"
+		case strings.Contains(text, "*"):
+			return "a path must not contain an encoded *"
+		case strings.ContainsFunc(text, unicode.IsControl):
+			return "a path must not contain an encoded control character"
+		case !utf8.ValidString(text):
+			return "a path must be valid UTF-8, also decoded"
+		}
+		decoded, err := url.PathUnescape(text)
+		switch {
+		case err != nil && text == part:
+			return "a path must not contain an invalid percent-encoding: % needs two hexadecimal digits"
+		case err != nil || decoded == text:
+			return ""
+		}
+		text = decoded
+	}
 }
 
 func checkHosts(v *value) error { return checkEach(v, checkHost) }
 
 func checkHost(v *value) error {
 	s := v.scalar.(string)
-	if _, err := netip.ParseAddr(s); err == nil {
-		return nil
+	ip, err := netip.ParseAddr(s)
+	if err != nil {
+		var withPort netip.AddrPort
+		if withPort, err = netip.ParseAddrPort(s); err == nil && withPort.Port() == 0 {
+			return v.errorf("not a valid host: port 0 cannot be used")
+		}
+		ip = withPort.Addr()
 	}
-	if _, err := netip.ParseAddrPort(s); err == nil {
+	if err == nil {
+		if ip.Zone() != "" { // any text, and it means something only on one machine
+			return v.errorf("not a valid host: an IPv6 address must not have a zone")
+		}
 		return nil
 	}
 	name, port, hasPort := strings.Cut(s, ":")
@@ -166,10 +294,19 @@ func checkHeader(v *value) error {
 }
 
 func checkOneLine(v *value) error {
-	if strings.ContainsAny(v.scalar.(string), "\r\n\x00") {
-		return v.errorf("must be a single line of text")
+	s := v.scalar.(string)
+	if !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return v.errorf("must be a single line of printable text")
 	}
 	return nil
+}
+
+// checkUsername checks a user name for basic authentication.
+func checkUsername(v *value) error {
+	if strings.Contains(v.scalar.(string), ":") {
+		return v.errorf("must not contain a colon: the password starts there")
+	}
+	return checkOneLine(v)
 }
 
 func checkNotEmpty(v *value) error {
@@ -179,7 +316,8 @@ func checkNotEmpty(v *value) error {
 	return nil
 }
 
-func checkPlaceholder(v *value) error { return firstError(checkNotEmpty(v), checkOneLine(v)) }
+// checkLabel checks a text that must not be empty.
+func checkLabel(v *value) error { return firstError(checkNotEmpty(v), checkOneLine(v)) }
 
 func checkRules(v *value) error {
 	return checkItems(v, document.Object, func(rule *value) error {
@@ -200,7 +338,7 @@ func checkPlace(v *value) error {
 	err := checkFields(v, []field{
 		{name: "header", typ: document.String, check: checkHeader},
 		{name: "prefix", typ: document.String, check: checkOneLine},
-		{name: "query", typ: document.String, check: checkNotEmpty},
+		{name: "query", typ: document.String, check: checkLabel},
 		{name: "path", typ: document.Boolean, check: func(p *value) error {
 			if p.scalar != true {
 				return p.errorf("must be true; leave it out otherwise")
@@ -208,7 +346,7 @@ func checkPlace(v *value) error {
 			return nil
 		}},
 		{name: "basic", typ: document.Object, check: func(b *value) error {
-			return checkFields(b, []field{{name: "username", typ: document.String, required: true}})
+			return checkFields(b, []field{{name: "username", typ: document.String, required: true, check: checkUsername}})
 		}},
 	})
 	if err != nil {
@@ -241,7 +379,7 @@ func checkFields(v *value, fields []field) error {
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(v.fields)) {
 		if !slices.ContainsFunc(fields, func(f field) bool { return f.name == name }) {
-			errs = append(errs, v.key(name).errorf("unknown field"))
+			errs = append(errs, v.nameErrorf(name, "unknown field"))
 		}
 	}
 	for _, f := range fields {
