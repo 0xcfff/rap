@@ -1,0 +1,11 @@
+# What a proxy needs to replace each placeholder with its secret.
+credentials:
+{{- range .bindings }}
+  - id: {{ .id }}
+    policy: {{ .policy }}
+    clientVariable: {{ .metadata.envName | default (envName .id) }}
+    placeholder: {{ .placeholder | quote }}
+    secret: {{ .secrets.token | quote }}
+    parameters:
+      {{- omit .parameters "placeholder" | toYaml | nindent 6 }}
+{{- end }}

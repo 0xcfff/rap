@@ -1,0 +1,6 @@
+apiVersion: rap/v1
+kind: Config
+resolvers:
+  example:
+    command: ./resolve-example.sh
+    timeout: 5s
