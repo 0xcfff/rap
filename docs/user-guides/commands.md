@@ -145,4 +145,3 @@ format rap/v1
 | `$XDG_CACHE_HOME/rap`, `~/.cache/rap` | The cache on Linux; other systems use their own user cache folder |
 | `SOPS_AGE_KEY`, `SOPS_AGE_KEY_FILE`, `SOPS_AGE_KEY_CMD`, `~/.config/sops/age/keys.txt` | The private key for `unseal` without `--private-key`; [SOPS](https://getsops.io/docs/usage/identities/age/) describes them |
 | `GIT_ALLOW_PROTOCOL` | Transports for downloads. Default: `https:ssh` |
-| `/etc/sops/audit.yaml` | Read by the SOPS library at every start of `rap`. If it exists and names a database for audit logs, `rap` connects to it, and stops or hangs if it cannot. The message can contain the connection string. |

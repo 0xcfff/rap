@@ -1,0 +1,84 @@
+# SOPS compatibility
+
+`rap` writes the SOPS format itself, in [internal/sopsfile/format.go](../../internal/sopsfile/format.go). This page says how [internal/sopscompat/](../../internal/sopscompat/) proves with the real `sops` program that the result is right, what the limits are, and what to do when a case fails.
+
+## The guarantee
+
+- `sops` decrypts every kind of file that `rap` writes, to the values that `rap unseal` gives.
+- Exactly the intended fields are encrypted, and no secret can be read in the file.
+- What SOPS cannot represent, `rap` refuses to write.
+- `rap` opens what `sops` writes, and refuses every changed file that `sops` refuses.
+
+The judges are `sops` and the YAML library, never the encryption code of `rap`.
+
+## Run it
+
+```sh
+go test ./internal/sopscompat
+```
+
+| Variable | Effect |
+| --- | --- |
+| `RAP_REQUIRE_SOPS=1` | A missing `sops` is a failure. Without it the specs are skipped. |
+| `RAP_SOPS=/path/to/sops` | Tests with another program than the `sops` in `PATH`, for example a new version. |
+| `RAP_SOPS_RANDOM=2000` | Number of random files; 20 times as many random changes are tried. The default is 100. |
+
+A failure prints the seed of the random files. `-args -ginkgo.seed={seed}` repeats them. In CI the suite is the job "SOPS compatibility", which releases need too.
+
+## What it covers
+
+| File | Cases |
+| --- | --- |
+| `files_test.go` | Profiles made with `Engine.Seal`: every core policy, resolved policies, partial profiles, chains of two and three, carried policies, metadata, `encoding: yaml`, no, one and several secrets, one and several recipients with ordinary and hybrid keys. |
+| `format_test.go` | No, one and many encrypted elements on every level; names like `secretValue`; about 90 kinds of text as a secret, a value and a name; every character of Unicode's first plane; every YAML type and spelling; block styles, comments, order. |
+| `refused_test.go` | What cannot be sealed. |
+| `reverse_test.go` | Files by `sops`, also after `sops rotate`; changed files, by hand and at random. The table names each difference between `rap` and `sops`. |
+| `random_test.go` | Random documents. |
+| `output_test.go` | The known limit of `sops decrypt` below. |
+| `completeness_test.go` | Fails if the profile document gets a field, `rap` a core policy, or the code a second place that encrypts, without a case here. |
+
+A new kind of file or field needs a case in `kindsOfFiles` in `files_test.go`; a new kind of value needs one in `format_test.go`.
+
+## Known limits
+
+### sops decrypt writes some texts as wrong YAML
+
+The file is right, and `rap unseal` and `sops decrypt --output-type json` give the exact text. The YAML library that `sops` writes its result with fails for a text that contains a line break and starts with white space. The same happens to files that only `sops` touched.
+
+| The text starts with | `sops decrypt` | `sops --indent 2 decrypt` |
+| --- | --- | --- |
+| a tab | `null` instead of the text, without an error | the same |
+| a space or a line break | invalid YAML, or a text without its first spaces, without an error | right |
+
+Not affected are texts that the library puts in quotes: without a line break, of line breaks only, with a space before a line break or at the end, or with a carriage return, a control character or an emoji.
+
+Tell users to add `--output-type json`. The cause is in the library, so only `encoding: yaml` for these texts could avoid it: the secret would then be YAML in quotes on one line, which `sops` writes correctly but users have to decode.
+
+### Smaller ones
+
+- `sops decrypt` writes `1.0` as `1`.
+- `sops` cannot write `.inf` and `.nan` as JSON.
+- `sops` cannot open its own file if a readable value is `-0.0`, a name is `<<`, or a readable text is one of those above. It opens the files that `rap` writes with them.
+- `rap` seals no field called `secretValue` outside the secrets of a binding, such as in metadata: SOPS goes by the name and would encrypt it.
+- `rap` is stricter than `sops`: it refuses YAML aliases, unknown fields, other key types and other SOPS settings.
+- SOPS protects neither names, types, empty values nor the borders between values. Both programs accept such changes, as far as the profile stays valid.
+
+## When a case fails
+
+Report it to the user: the case, what `sops` said, the version, the reason, and the possible fixes. Never weaken, change or skip a case to make it pass. A case changes only when the user decides so.
+
+| Sign | Usual cause | Fix |
+| --- | --- | --- |
+| Many cases fail with a new `sops`, none with the old one | SOPS changed the format | Read its release notes and compare `aes/cipher.go`, `sops.go` and `stores/yaml/store.go` with `format.go`. Follow the change, or stay with the old version and tell users which versions work. |
+| "MAC mismatch" for one kind of value | `readable` in `format.go` hashes it differently from `ToBytes` in SOPS, or the YAML library wrote it differently from how it was read | Correct `readable`, or `keepText` for texts. |
+| "Could not decrypt value" | The path in `walkNode`, the nonce or the tag | Compare with `walkBranch` and `Encrypt` in SOPS. |
+| "other fields are encrypted than intended" | A field was renamed, or has the name `secretValue` | Correct the document; `EncryptedRegex` and `walkNode` must agree. |
+| "sops decrypt and rap unseal give different values" | `Unseal` leaves something out or changes it | Correct `Unseal` in package `rap`. |
+| "sops writes other YAML…", or `output_test.go` fails | `sops` has another YAML library | If its output is right now, correct `survives` and this page with the user's consent. |
+| `completeness_test.go` fails | The profile document changed | Add a case, then the entry in the test. |
+
+## Update the sops version
+
+1. Try the new program: `RAP_SOPS=/path/to/sops go test ./internal/sopscompat`.
+2. Change the version in `go.mod`, `version` in `internal/sopsfile/sopsfile.go`, `install-tool.sh` with both checksums, and the install command in [AGENTS.md](../../AGENTS.md). A spec compares the first two.
+3. Run the suite with `RAP_SOPS_RANDOM=2000`, then all tests.

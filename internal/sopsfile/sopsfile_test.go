@@ -145,8 +145,8 @@ var _ = Describe("a document", func() {
 		Entry("a name twice", "a: { s3cret: 1, s3cret: 2 }\n", "the same name twice"),
 		Entry("a second document", "a: s3cret\n---\nb: 1\n", "more than one YAML document"),
 		Entry("a field sops", "a: s3cret\nsops: {}\n", "a field sops already"),
-		Entry("a secret in the metadata of a profile", start+"  - id: a\nmetadata: { a: [{ secretValue: s3cret }] }\n", "outside the secrets of a binding"),
-		Entry("a secret beside the secrets of a binding", start+"  - secretValue: s3cret\n", "outside the secrets of a binding"),
+		Entry("a secret in the metadata of a profile", start+"  - id: a\nmetadata: { a: [{ secretValue: s3cret }] }\n", "metadata.a[0].secretValue of the profile: a field called secretValue outside the secrets of a binding"),
+		Entry("a secret beside the secrets of a binding", start+"  - secretValue: s3cret\n", "bindings[0].secretValue of the profile: a field called secretValue outside the secrets of a binding"),
 	)
 
 	It("keeps folded texts, which package yaml would change", func() {

@@ -113,3 +113,15 @@ The second party must have the policy; two versions are compared by the hosts th
 ## [2026-12-27] change | user-guides/bindings.md, commands.md, library.md, engineering/architecture/packages.md
 
 A warning for a secret in `core.render.secrets` that looks like a pointer without a resolver.
+
+## [2026-12-27] add | engineering/sops-compatibility.md
+
+What the suite with the real `sops` program guarantees, its limits, and what to do when it fails. `ci-and-releases.md` names its job.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+Only the age package of SOPS is left; the audit package is no longer part of `rap`.
+
+## [2026-12-27] change | user-guides/commands.md, library.md, profiles.md
+
+`rap` no longer reads `/etc/sops/audit.yaml`; `sops decrypt` needs `--output-type json` for some texts.

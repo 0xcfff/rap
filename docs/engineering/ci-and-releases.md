@@ -6,13 +6,15 @@ What GitHub Actions checks, how the tool and the `std` policies are released, an
 
 | Workflow | Starts on | Does |
 | --- | --- | --- |
-| `ci.yml` | pull requests, pushes to `main`, and as a part of `release.yml` | Three jobs at the same time: `lint` (gofmt, vet, `go mod tidy -diff`, golangci-lint), `test`, and `build` for all released systems. |
+| `ci.yml` | pull requests, pushes to `main`, and as a part of `release.yml` | Four jobs at the same time: `lint` (gofmt, vet, `go mod tidy -diff`, golangci-lint), `test`, `sops-compatibility`, and `build` for all released systems. |
 | `release.yml` | tags `v…` | Checks the tag, runs `ci.yml` and builds, then publishes a GitHub release. |
 | `policies.yml` | tags `policies/…` | Checks the tag and tests the `std` policies. Publishes nothing: the tag is the release. |
 
 ## Tests in CI
 
 No spec may be skipped in CI. `test` provides PostgreSQL as a service and an installed `sops`; `test.sh` reads the report of every package and fails for a skipped or pending spec. A new spec that needs another program therefore needs it installed in `ci.yml` too.
+
+`sops-compatibility` proves with the real `sops` that it opens what `rap` writes: [sops-compatibility.md](sops-compatibility.md). It has more random files than `test`, and a failure explains itself in the summary of the run.
 
 ## Release the tool
 

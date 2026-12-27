@@ -4,7 +4,7 @@ Where a piece of code belongs, which package may import which, and where a part 
 
 ## Dependencies
 
-An arrow means "imports". `internal/diag` is left out: `rap` and every package in `internal/` except `internal/git` and `internal/sopsfile` import it, and it imports none of them. `internal/gittest` is only for specs.
+An arrow means "imports". `internal/diag` is left out: `rap` and every package in `internal/` except `internal/git` and `internal/sopsfile` import it, and it imports none of them. `internal/gittest` and `internal/sopscompat` are only for specs.
 
 ```mermaid
 flowchart TD
@@ -41,7 +41,7 @@ flowchart TD
 | `internal/git` | How `git` is run, what is a valid version, what is in the cache. | Which file is asked for. |
 | `internal/resolve` | How a pointer is read. | When it is read: package `rap`. |
 | `internal/render` | What a template can see and call. | Reading files: package `rap`. |
-| `internal/sopsfile` | The SOPS form of a profile: what is encrypted, for which kinds of keys. | Encryption and checksum: the SOPS library. What a profile means: package `rap`. |
+| `internal/sopsfile` | The SOPS form of a profile: what is encrypted, for which kinds of keys. | Age keys: the SOPS library. What a profile means: package `rap`. |
 | `internal/diag` | The form of errors about users' files. | — |
 
 ## Seams
@@ -75,10 +75,9 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 ## Profiles
 
 - `Unseal`, `CheckProfiles` and `ResolveProfile` are functions, not methods of `Engine`: without one they cannot reach a resolver, a setting or a policy outside the profile. `policy.Filled` carries values that were read before, and nothing looks for pointers in them.
-- Only the SOPS packages for the tree, the cipher and age are used. Those for YAML files and key services contain the clients of all cloud providers and would let a received file choose a server to connect to. `internal/sopsfile` reads and writes the field `sops` itself; specs compare it with the `sops` program.
+- Of SOPS only the package for age keys is used. The others contain the clients of all cloud providers, and those for key services would let a received file choose a server to connect to. `internal/sopsfile` has its own cipher, checksum and field `sops`; `internal/sopscompat` compares it with the `sops` program: [sops-compatibility.md](../sops-compatibility.md).
 - The SOPS checksum leaves out field names, types and everything empty. Two checks close part of that: a complete binding must have every parameter of its core policy, and a secret is always one encrypted text. A secret that is not text is written as YAML inside a text, marked with `encoding: yaml`.
 - The SOPS checksum also leaves out the recipients. A changed first profile could make the second party seal for somebody else, which only signatures can prevent. `Seal` always uses those of the first profile. It fails if the caller gave others, and prints them if the caller gave none.
-- Package `sops` imports its package `audit`, which reads `/etc/sops/audit.yaml` when the program starts, for every command. If the file names PostgreSQL databases, `rap` connects to them and ends when that fails. The cipher needs package `sops`, so this cannot be avoided without a copy of SOPS.
 - `Seal` is lenient with bindings that repeat what a first profile has: they are left out before anything is read. `Unseal` and `CheckProfiles` are strict, as a file from `Seal` never repeats anything.
 - A partial binding names its policy by the address in `policies`. That is repository, path and commit for Git; a local policy is called by its file name.
 - `Seal` compares the policies in a first profile with those that the second party's bindings name, and never loads an address that only the profile names: that would let the profile choose a server to connect to. If two versions differ, `policy.Evaluator.Outline` evaluates both with the same values, and `checkPolicy` in `compare.go` compares the targets. What is secret, behind a pointer or open stays an expression there, so nothing is read before the comparison and its messages can be shown. The targets are compared once without and once with defaults: a default that is not final yet counts as open.

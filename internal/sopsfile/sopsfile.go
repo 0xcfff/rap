@@ -155,18 +155,19 @@ func load(data []byte) (doc, root *yaml.Node, err error) {
 	if err := d.Decode(&yaml.Node{}); !errors.Is(err, io.EOF) {
 		return nil, nil, errors.New("holds more than one YAML document")
 	}
-	if misplaced(doc.Content[0]) {
-		return nil, nil, fmt.Errorf("has a field called %s outside the secrets of a binding, for example in metadata; SOPS would encrypt it too, so give it another name", document.SecretField)
+	if at := misplaced(doc.Content[0]); at != "" {
+		return nil, nil, fmt.Errorf("%s of the profile: a field called %s outside the secrets of a binding is not possible, as SOPS would encrypt it too; give it another name", at, document.SecretField)
 	}
 	return doc, doc.Content[0], nil
 }
 
-// misplaced tells whether a profile has a document.SecretField elsewhere than in
-// bindings[].secrets[]. SOPS goes by the name alone and encrypts it, but nobody
-// would read it as a secret. Other documents have it anywhere, in specs.
-func misplaced(root *yaml.Node) bool {
+// misplaced returns the place of a document.SecretField that is not in
+// bindings[].secrets[] of a profile, or nothing. SOPS goes by the name alone and
+// encrypts it, but nobody would read it as a secret. Other documents have it
+// anywhere, in specs.
+func misplaced(root *yaml.Node) string {
 	if kind := child(root, "kind"); kind == nil || kind.Value != "ResourceAccessProfile" {
-		return false
+		return ""
 	}
 	secrets := map[*yaml.Node]bool{}
 	for _, b := range items(child(root, "bindings")) {
@@ -174,14 +175,27 @@ func misplaced(root *yaml.Node) bool {
 			secrets[s] = true
 		}
 	}
-	var search func(n *yaml.Node) bool
-	search = func(n *yaml.Node) bool {
-		if n.Kind == yaml.MappingNode && !secrets[n] && child(n, document.SecretField) != nil {
-			return true
+	var search func(n *yaml.Node, at string) string
+	search = func(n *yaml.Node, at string) string {
+		for i, item := range n.Content {
+			place := fmt.Sprintf("%s[%d]", at, i)
+			if n.Kind == yaml.MappingNode {
+				if i%2 == 0 {
+					continue // a name
+				}
+				name := n.Content[i-1].Value
+				place = strings.TrimPrefix(at+"."+name, ".")
+				if name == document.SecretField && !secrets[n] {
+					return place
+				}
+			}
+			if found := search(item, place); found != "" {
+				return found
+			}
 		}
-		return slices.ContainsFunc(n.Content, search)
+		return ""
 	}
-	return search(root)
+	return search(root, "")
 }
 
 // child returns the value of a field, or nil.

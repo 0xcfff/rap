@@ -83,6 +83,36 @@ jobs:
           RAP_REQUIRE_SOPS: "1"
         run: .github/scripts/test.sh
 
+  # Proves with the real sops program that it opens every file that rap writes.
+  # Releases need it, as release.yml runs this whole workflow.
+  sops-compatibility:
+    name: SOPS compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install sops
+        run: |
+          .github/scripts/install-tool.sh sops "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
+      - name: Test with the real sops
+        shell: bash # with pipefail
+        env:
+          GINKGO_NO_COLOR: "1"
+          RAP_REQUIRE_SOPS: "1"
+          RAP_SOPS_RANDOM: "500"
+        run: .github/scripts/test.sh ./internal/sopscompat 2>&1 | tee "$RUNNER_TEMP/sops-compatibility.txt"
+      - name: Explain the failure
+        if: failure()
+        run: .github/scripts/explain-sops-failure.sh "$RUNNER_TEMP/sops-compatibility.txt" >>"$GITHUB_STEP_SUMMARY"
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
