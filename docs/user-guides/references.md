@@ -90,6 +90,8 @@ Symbolic links in the repository are not followed, and Git LFS is not supported.
 git config --global url.ssh://git@github.com/.insteadOf https://github.com/
 ```
 
+A download that takes longer than 5 minutes is stopped with an error, and nothing of it stays in the cache. The [library](library.md) can set another limit.
+
 Only the transports `https` and `ssh` are allowed, unless you set `GIT_ALLOW_PROTOCOL`.
 
 The cache is the folder `rap` in your user cache folder, on Linux `$XDG_CACHE_HOME/rap` or `~/.cache/rap`. You can delete it at any time.

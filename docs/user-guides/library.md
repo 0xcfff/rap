@@ -44,6 +44,7 @@ result, err := engine.Render(ctx, "examples/database.env.tmpl", bindings, nil)
 
 - Make a new `Engine` for each run. It reads every pointer once and keeps the value.
 - `New` looks for the [settings](references.md#settings) of the repository and of the user if `Options.ConfigFile` is empty, as the command does. Name a file to read only that.
+- `Options.DownloadTimeout` limits each download of a version. Default: 5 minutes.
 - Warnings are dropped unless you set `Options.Warn`.
 - Errors in files are of type `*rap.Error` with file, line, field and reason. Several are joined: `errors.As` gives the first.
 - Printing a `Parameter` hides a secret. Its field `Value`, and what `Render` and `Unseal` return, do not.

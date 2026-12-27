@@ -204,6 +204,39 @@ var _ = Describe("Store", func() {
 		Expect(open().Commit(ctx, infra, "v1.0.0")).To(Equal(first))
 	})
 
+	It("ends a download that takes too long, with all that git has started", func() {
+		// In place of a server: git starts it and waits for an answer.
+		dir := GinkgoT().TempDir()
+		script := "#!/bin/sh\n(echo > \"$1-started\"; sleep 4; echo > \"$1-survived\"; sleep 60) &\nwait\n"
+		Expect(os.WriteFile(filepath.Join(dir, "hang.sh"), []byte(script), 0o755)).To(Succeed())
+		const timeout = 2 * time.Second
+		start := time.Now()
+		var wg sync.WaitGroup
+		versions := map[string]string{"tag": "v1.0.0", "commit": first} // one waits in ls-remote, the other in fetch
+		for name, version := range versions {
+			wg.Go(func() {
+				defer GinkgoRecover()
+				_, err := (&git.Store{Dir: cache, Timeout: timeout, Env: []string{
+					"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=1", "GIT_ALLOW_PROTOCOL=ext",
+					"GIT_CONFIG_KEY_0=url.ext::" + filepath.Join(dir, "hang.sh") + " " + filepath.Join(dir, name) + " .insteadOf", "GIT_CONFIG_VALUE_0=https://",
+				}}).Commit(ctx, infra, version)
+				Expect(err).To(MatchError("the download of github.com/acme/infra@" + version + " was stopped, as it took longer than 2s"))
+			})
+		}
+		wg.Wait()
+		Expect(time.Since(start)).To(BeNumerically("<", 10*time.Second))
+		Expect(commits()).To(BeEmpty())
+		Expect(entries("repositories/*/tags/*")).To(BeEmpty())
+		Expect(entries("tmp/*")).To(BeEmpty())
+		for name := range versions {
+			Expect(filepath.Join(dir, name+"-started")).To(BeAnExistingFile())
+		}
+		Consistently(func() []string {
+			survived, _ := filepath.Glob(filepath.Join(dir, "*-survived"))
+			return survived
+		}).WithTimeout(4*time.Second).WithPolling(50*time.Millisecond).Should(BeEmpty(), "a child has survived")
+	})
+
 	It("ignores and later removes what a killed run has left", func() {
 		left := filepath.Join(cache, "tmp", "download-1")
 		Expect(os.MkdirAll(filepath.Join(left, "objects"), 0o700)).To(Succeed())

@@ -32,6 +32,9 @@ type Store struct {
 	Dir string
 	// Offline forbids downloads.
 	Offline bool
+	// Timeout ends a download that takes longer, with everything git has
+	// started. Default: 5 minutes.
+	Timeout time.Duration
 	// Env has more environment variables for git, as NAME=value.
 	Env []string
 	// Warn is called when a tag has moved. It can be nil.
@@ -137,7 +140,7 @@ func (s *Store) find(ctx context.Context, repository, version string) (string, e
 	case s.Offline:
 		return "", fmt.Errorf("%s@%s is not in the cache, and nothing is downloaded with --offline; rap fetch downloads it", repository, version)
 	}
-	commit, err := s.download(ctx, repository, version)
+	commit, err := s.downloadInTime(ctx, repository, version)
 	if err != nil {
 		return "", err
 	}
@@ -145,6 +148,22 @@ func (s *Store) find(ctx context.Context, repository, version string) (string, e
 		s.Warn(fmt.Sprintf("the tag %s of %s has moved from commit %s to %s", version, repository, cached, commit))
 	}
 	return commit, nil
+}
+
+const defaultTimeout = 5 * time.Minute
+
+func (s *Store) downloadInTime(ctx context.Context, repository, version string) (string, error) {
+	timeout := s.Timeout
+	if timeout <= 0 {
+		timeout = defaultTimeout
+	}
+	limited, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	commit, err := s.download(limited, repository, version)
+	if err != nil && limited.Err() != nil && ctx.Err() == nil {
+		return "", fmt.Errorf("the download of %s@%s was stopped, as it took longer than %v", repository, version, timeout)
+	}
+	return commit, err
 }
 
 // download gets a version and puts it into the cache.

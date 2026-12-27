@@ -62,6 +62,7 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - Nothing is checked out. `internal/git` reads files from the object database, so hooks, filters, LFS, submodules and symbolic links of a repository do nothing. Keep it so: a new way to read files must not write a work tree.
 - A cache entry is one commit in a bare repository of its own. It is made in `tmp/`, moved into place when complete, and never changed. This is why parallel runs need no lock.
 - The commit of a tag is stored beside it and asked for again only by `Fetch`.
+- A download has a time limit. `git` runs in a session of its own, so its children end with it; on Windows only `git` itself is ended.
 - `git` runs without a terminal and with a list of allowed transports. Its error output is shown without URLs, as a redirect in the user's setup can hold credentials.
 
 ## Values that are not read

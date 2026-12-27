@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -48,9 +49,18 @@ var _ = Describe("the std policies of this repository", func() {
 		Expect(err).NotTo(HaveOccurred())
 		_, err = resolve(e, rap.ReadSecrets, "b.yaml")
 		Expect(err).NotTo(HaveOccurred())
-		_, err = e.Fetch(context.Background(), nil, []string{"b.yaml"}, nil)
+	})
+
+	It("are not waited for longer than the options say", func() {
+		write(map[string]string{"hang.sh": "#!/bin/sh\nsleep 60\n"})
+		script, err := filepath.Abs("hang.sh")
 		Expect(err).NotTo(HaveOccurred())
-		_, err = e.Fetch(context.Background(), []string{"std.telegram.bot@v0.2.0"}, nil, nil)
-		Expect(err).To(MatchError(ContainSubstring("std.telegram.bot@v0.2.0: github.com/0xcfff/rap@policies/v0.2.0 is not in the cache")))
+		e, err := rap.New(rap.Options{CacheDir: "cache", DownloadTimeout: 300 * time.Millisecond, GitEnv: []string{
+			"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=1", "GIT_ALLOW_PROTOCOL=ext",
+			"GIT_CONFIG_KEY_0=url.ext::" + script + " .insteadOf", "GIT_CONFIG_VALUE_0=https://",
+		}})
+		Expect(err).NotTo(HaveOccurred())
+		_, err = e.Describe(context.Background(), "std.telegram.bot@v0.1.0", nil)
+		expectProblem(err, "std.telegram.bot@v0.1.0", "", "the download of github.com/0xcfff/rap@policies/v0.1.0 was stopped, as it took longer than 300ms")
 	})
 })

@@ -26,6 +26,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
@@ -86,6 +87,9 @@ type Options struct {
 	CacheDir string
 	// Offline forbids downloads: only what is in the cache can be used.
 	Offline bool
+	// DownloadTimeout ends the download of a version of a repository that takes
+	// longer. Default: 5 minutes.
+	DownloadTimeout time.Duration
 	// GitEnv has environment variables for git, as NAME=value, on top of those
 	// of the process.
 	GitEnv []string
@@ -170,7 +174,7 @@ func New(o Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &git.Store{Dir: dir, Offline: o.Offline, Env: o.GitEnv, Warn: warn}
+	store := &git.Store{Dir: dir, Offline: o.Offline, Timeout: o.DownloadTimeout, Env: o.GitEnv, Warn: warn}
 	loader, err := source.NewLoader(store, settings.places, settings.configs...)
 	if err != nil {
 		return nil, err

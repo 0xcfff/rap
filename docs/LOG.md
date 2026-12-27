@@ -77,3 +77,7 @@ A folder or list without bindings gives a warning, no error.
 ## [2026-12-27] change | user-guides/, engineering/architecture/packages.md
 
 Settings of the repository in `.rap/config.yaml` and of the user in `rap/config.yaml`, in place of `rap.yaml`.
+
+## [2026-12-27] change | user-guides/references.md, library.md, engineering/architecture/packages.md
+
+Downloads have a time limit.
