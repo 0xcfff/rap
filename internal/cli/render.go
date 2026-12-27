@@ -41,7 +41,7 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 			return err
 		}
 	}
-	engine, err := in.engine(inv, "render")
+	engine, err := in.engine()
 	if err != nil {
 		return err
 	}

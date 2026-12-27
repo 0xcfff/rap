@@ -201,22 +201,6 @@ parameters:
 			"key": "fake-extra-key",
 		}))
 	})
-
-	It("warns about a folder without bindings and names it", func() {
-		write(map[string]string{
-			"empty/notes.txt":    "",
-			"list/b.yaml":        "apiVersion: rap/v1\nkind: PolicyBindings\nbindings: []\n",
-			"full/b.yaml":        bindingHead + "id: extra\npolicy: core.render.secrets\n",
-			"empty/below/b.yaml": bindingHead + "id: below\npolicy: core.render.secrets\n",
-		})
-		var warnings []string
-		e, err := rap.New(rap.Options{Warn: func(message string) { warnings = append(warnings, message) }})
-		Expect(err).NotTo(HaveOccurred())
-		got, err := resolve(e, rap.SkipSecrets, "empty", "full", "list")
-		Expect(err).NotTo(HaveOccurred())
-		Expect(got).To(HaveLen(1))
-		Expect(warnings).To(HaveExactElements(HavePrefix("empty: "), HavePrefix("list: ")))
-	})
 })
 
 var _ = Describe("external resolvers", func() {

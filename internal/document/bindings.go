@@ -13,23 +13,22 @@ import (
 // LoadBindings reads the bindings in the given files and folders, in order.
 // Folders are not searched recursively; their *.yaml and *.yml files are read
 // by name. IDs are unique over all paths. Other rap documents in a folder are
-// checked and left out. A file given by itself must hold a binding. empty are
-// the folders that hold none.
-func LoadBindings(paths []string) (bindings []Binding, empty []string, err error) {
+// checked and left out. A file given by itself must hold a binding, and so must
+// every folder: a wrong path would otherwise give an empty result.
+func LoadBindings(paths []string) ([]Binding, error) {
 	l := loader{seen: map[string]string{}}
 	for _, path := range paths {
 		l.path(path)
 	}
 	if err := errors.Join(l.errs...); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return l.bindings, l.empty, nil
+	return l.bindings, nil
 }
 
 // loader collects the bindings and the problems of a run.
 type loader struct {
 	bindings []Binding
-	empty    []string          // folders without bindings
 	seen     map[string]string // binding ID to position
 	errs     []error
 }
@@ -51,7 +50,7 @@ func (l *loader) path(path string) {
 		l.fail(path, err)
 		return
 	}
-	before := len(l.bindings)
+	bindings, problems := len(l.bindings), len(l.errs)
 	for _, e := range entries {
 		if ext := filepath.Ext(e.Name()); ext != ".yaml" && ext != ".yml" {
 			continue
@@ -64,8 +63,9 @@ func (l *loader) path(path string) {
 			l.file(file)
 		}
 	}
-	if len(l.bindings) == before {
-		l.empty = append(l.empty, path)
+	// With other problems, the bindings may be in a file that cannot be read.
+	if len(l.bindings) == bindings && len(l.errs) == problems {
+		l.errs = append(l.errs, &diag.Error{File: path, Reason: "holds no bindings; folders in it are not read"})
 	}
 }
 

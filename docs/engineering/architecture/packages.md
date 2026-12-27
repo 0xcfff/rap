@@ -41,7 +41,6 @@ flowchart TD
 | `policy.Loader` | Finds policies that are not built in. `LocalLoader` is the implementation for local paths. |
 | `policy.Pointers` | Gives the evaluator the values behind pointers. Package `rap` implements it on top of `resolve.Registry`; the implementation decides whether anything is read. For a value that is not read it returns a `policy.StandIn`. |
 | `rap.Options.LookupEnv` | Replaces the process environment for `env://` pointers. |
-| `rap.Options.Warn` | Receives what is not an error but may be a mistake. The command prints it to stderr. |
 | `cli.Invocation` | Arguments, streams and terminal detection of one run, so tests run the command in-process. |
 
 Specs that cover behaviour across packages use one of two seams: the public package `rap`, or the command run in-process through `cli.Run`. The specs inside a package cover its details.

@@ -78,13 +78,20 @@ var _ = Describe("validate", func() {
 		Expect(stderr).To(And(ContainSubstring("p.yaml:3: extends: "), ContainSubstring("b.yaml:5: parameters.token: ")))
 	})
 
-	It("warns about a folder without bindings", func() {
-		write(map[string]string{"agent1/notes.txt": ""})
-		code, stdout, stderr := run("validate", "--bindings", "agent1/")
-		Expect(code).To(Equal(0))
-		Expect(stdout).To(Equal("valid: 0 bindings\n"))
-		Expect(stderr).To(HavePrefix("rap validate: warning: agent1/: "))
-	})
+	DescribeTable("fails for a folder without bindings and names it", func(paths ...string) {
+		write(map[string]string{"agent1/notes.txt": "", "base/b.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\n"})
+		args := []string{"validate"}
+		for _, path := range paths {
+			args = append(args, "--bindings", path)
+		}
+		code, stdout, stderr := run(args...)
+		Expect(code).To(Equal(1))
+		Expect(stdout).To(BeEmpty())
+		Expect(stderr).To(Equal("rap validate: agent1/: holds no bindings; folders in it are not read\n"))
+	},
+		Entry("alone", "agent1/"),
+		Entry("next to one with bindings", "base/", "agent1/"),
+	)
 
 	It("accepts a binding of three levels", func() {
 		write(with(threeLevels, "b.yaml", bindingHead+"id: crm\npolicy: ./leaf.yaml\nparameters: { apiKey: env://K, team: 7 }\n"))

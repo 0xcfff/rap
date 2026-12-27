@@ -21,3 +21,7 @@ All parts of the command exist now; added stand-ins for values that are not read
 ## [2026-12-27] change | engineering/architecture/packages.md
 
 Corrected which packages import `internal/diag`.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+Removed the seam for warnings: a folder without bindings is an error now, and nothing else used it.

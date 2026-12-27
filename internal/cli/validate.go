@@ -21,7 +21,7 @@ func validate(ctx context.Context, inv *Invocation, args []string) error {
 	if len(policies) == 0 && len(in.bindings) == 0 && in.profile == "" {
 		return usagef("nothing to check: give --bindings or policy references")
 	}
-	engine, err := in.engine(inv, "validate")
+	engine, err := in.engine()
 	if err != nil {
 		return err
 	}
