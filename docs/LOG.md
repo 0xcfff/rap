@@ -13,3 +13,7 @@ Pages and templates for writing standards and decision records, adapted from the
 ## [2026-12-27] add | engineering/architecture/packages.md
 
 Packages, their dependencies and seams, so that new code lands in the right place.
+
+## [2026-12-27] change | engineering/architecture/packages.md
+
+All parts of the command exist now; added stand-ins for values that are not read, warnings, and the two seams for specs across packages.

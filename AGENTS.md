@@ -15,9 +15,8 @@
 | `internal/render/` | Fills templates. |
 | `internal/diag/` | The error type for problems in users' files. |
 | `policies/` | The `std` policies, released separately from the tool. |
+| `examples/` | Policies, bindings and a template for users to try. Specs in `internal/cli` run every command of its README. |
 | `testdata/` | Example policies and bindings for tests. |
-
-The table says where code belongs, not that it is finished: a missing part returns an error that matches `diag.ErrNotImplemented`.
 
 Dependencies between the packages and the seams: [packages.md](docs/engineering/architecture/packages.md).
 
