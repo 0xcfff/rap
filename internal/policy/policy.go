@@ -25,8 +25,9 @@ type Address struct {
 }
 
 // Loader finds the policies that are not built in. The evaluator handles core
-// policies itself and never asks for them. Implementations: LocalLoader and,
-// for every form of reference, source.Loader.
+// policies itself and never asks for them. Implementations: LocalLoader,
+// source.Loader for every form of reference, and CarriedLoader for the policies
+// in a profile.
 type Loader interface {
 	// Load reads the policy that ref names. from is the file that contains
 	// ref: local references are relative to it, and a remote file may not use

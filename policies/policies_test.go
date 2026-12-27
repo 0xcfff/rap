@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"filippo.io/age"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -37,7 +38,7 @@ var _ = Describe("the std policies", func() {
 	for _, name := range policyFiles() {
 		short := "std." + strings.ReplaceAll(name, "-", ".")
 
-		It("resolve with a made-up token: "+short, func() {
+		It("resolve with a made-up token, also through a profile: "+short, func() {
 			Expect(name).To(MatchRegexp(`^[a-z0-9]+(-[a-z0-9]+)*$`), "a policy file is lowercase words with hyphens and .yaml")
 			text, err := os.ReadFile(name + ".yaml")
 			Expect(err).NotTo(HaveOccurred())
@@ -80,6 +81,22 @@ var _ = Describe("the std policies", func() {
 					Expect(p.Value).To(Equal("made-up-token"))
 				}
 			}
+
+			By("sending it in a profile")
+			id, err := age.GenerateX25519Identity()
+			Expect(err).NotTo(HaveOccurred())
+			keyFile := filepath.Join(GinkgoT().TempDir(), "key.txt")
+			Expect(os.WriteFile(keyFile, []byte(id.String()+"\n"), 0o600)).To(Succeed())
+			sealed, err := engine.Seal(context.Background(), []string{file}, rap.SealOptions{Recipients: []string{id.Recipient().String()}})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(sealed)).NotTo(ContainSubstring("made-up-token"))
+			opened, err := rap.Unseal(context.Background(), []rap.ProfileFile{{Name: "sealed", Data: sealed}}, rap.UnsealOptions{PrivateKeyFile: keyFile})
+			Expect(err).NotTo(HaveOccurred())
+			received, err := rap.ResolveProfile(context.Background(), rap.ProfileFile{Name: "opened", Data: opened}, rap.ReadSecrets)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(received).To(HaveLen(1))
+			Expect(received[0].ResolvedFrom).To(Equal(ref))
+			Expect(received[0].Parameters).To(Equal(resolved[0].Parameters))
 		})
 	}
 })
