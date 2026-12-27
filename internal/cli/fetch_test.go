@@ -1,0 +1,133 @@
+package cli_test
+
+import (
+	"os"
+	"path/filepath"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"github.com/0xcfff/rap/internal/gittest"
+)
+
+var _ = Describe("policies and templates from Git", func() {
+	const infra = "github.com/acme/infra"
+	var (
+		server         *gittest.Server
+		remote         *gittest.Repository
+		commit, stdRap string
+	)
+	BeforeEach(func() {
+		server = gittest.NewServer()
+		server.Setenv()
+		rap := server.Repository("github.com/0xcfff/rap")
+		stdRap = rap.CommitTree(filepath.Join("..", ".."))
+		rap.Git("tag", "policies/v1.0.0")
+		remote = server.Repository(infra)
+		commit = remote.Commit(map[string]string{
+			"access/crm.yaml": policyHead + "extends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [crm.example.com]\n",
+			"bad.yaml":        policyHead + "extends: acme.crm@v1.2.0\n",
+			"agent.tmpl":      envTemplate,
+			"broken.tmpl":     "\n{{ env \"HOME\" }}",
+		})
+		remote.Git("tag", "v1.2.0")
+		write(map[string]string{
+			"rap.yaml": configHead + "sources:\n  acme: " + infra + "//access\nresolvers:\n  kpx: { command: ./never.sh }\n",
+			"never.sh": "#!/bin/sh\ntouch called\n",
+			"b.yaml": bindingsHead +
+				"  - { id: telegram, policy: std.telegram.bot@v1.0.0, parameters: { token: kpx://telegram } }\n" +
+				"  - { id: crm, policy: acme.crm@v1.2.0, parameters: { token: kpx://crm } }\n",
+			"extends.yaml": policyHead + "extends: " + infra + "//bad.yaml@v1.2.0\n",
+			"branch.yaml":  policyHead + "extends: " + infra + "//access/crm.yaml@main\n",
+		})
+	})
+	fail := func(want string, args ...string) {
+		GinkgoHelper()
+		code, stdout, stderr := run(args...)
+		Expect(stderr).To(ContainSubstring(want))
+		Expect(stdout).To(BeEmpty())
+		Expect(code).To(Equal(1))
+	}
+
+	It("shows a std policy as in the spec", func() {
+		Expect(succeed("show", "std.telegram.bot@v1.0.0")).To(Equal(`std.telegram.bot@v1.0.0  ->  core.http.token
+
+Fill in:
+  token   string, secret, required
+
+Fixed:
+  placeholder  0000000000:rap-{{ .id }}-placeholder
+  rules        api.telegram.org, secret in the URL path
+`))
+	})
+
+	It("fetches everything, after which all commands work offline", func() {
+		address := infra + "//agent.tmpl@v1.2.0"
+		Expect(succeed("fetch", "--bindings", "b.yaml", "--template", address, "std.github.pat@v1.0.0", infra+"//access/crm.yaml@"+commit)).To(Equal(
+			"github.com/0xcfff/rap@policies/v1.0.0  " + stdRap + "\n" +
+				infra + "@" + commit + "  " + commit + "\n" +
+				infra + "@v1.2.0  " + commit + "\n"))
+
+		Expect(os.RemoveAll(server.Root)).To(Succeed())
+		Expect(succeed("validate", "--offline", "--bindings", "b.yaml", "std.github.pat@v1.0.0")).To(Equal("valid: 2 bindings, 1 policy\n"))
+		Expect(succeed("show", "--offline", "--bindings", "b.yaml")).To(ContainSubstring("crm: acme.crm@v1.2.0  ->  core.http.bearer"))
+		Expect(succeed("render", "--offline", "--bindings", "b.yaml", "--template", address, "--fake-secrets")).To(Equal(
+			"TELEGRAM=0000000000:rap-telegram-placeholder\nCRM=rap-crm-placeholder\n"))
+		Expect("called").NotTo(BeAnExistingFile(), "a resolver was called")
+	})
+
+	It("names what is missing with --offline", func() {
+		fail("b.yaml:5: bindings[1].policy: "+infra+"@v1.2.0 is not in the cache", "validate", "--offline", "--bindings", "b.yaml")
+		fail(infra+"//agent.tmpl@v1.2.0: "+infra+"@v1.2.0 is not in the cache", "render", "--offline", "--fake-secrets",
+			"--bindings", writeBinding(), "--template", infra+"//agent.tmpl@v1.2.0")
+	})
+
+	It("downloads without fetch and uses the cached tag until the next fetch", func() {
+		Expect(succeed("show", "acme.crm@v1.2.0")).To(ContainSubstring("crm.example.com"))
+		remote.Commit(map[string]string{"access/crm.yaml": policyHead + "extends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [new.example.com]\n"})
+		remote.Git("tag", "--force", "v1.2.0")
+		Expect(succeed("show", "acme.crm@v1.2.0")).To(ContainSubstring("crm.example.com"))
+		code, _, stderr := run("fetch", "acme.crm@v1.2.0")
+		Expect(code).To(Equal(0))
+		Expect(stderr).To(ContainSubstring("warning: the tag v1.2.0 of " + infra + " has moved"))
+		Expect(succeed("show", "acme.crm@v1.2.0")).To(ContainSubstring("new.example.com"))
+	})
+
+	It("rejects a remote extends with a private prefix, and a branch", func() {
+		fail(infra+"//bad.yaml@"+commit+":3: extends: a policy in a repository cannot use the prefix acme", "validate", "./extends.yaml")
+		fail("branch.yaml:3: extends: main is a branch", "validate", "./branch.yaml")
+		fail("branch.yaml:3: extends: main is a branch", "fetch", "./branch.yaml")
+	})
+
+	It("reports problems in a remote template at its address", func() {
+		fail(infra+"//broken.tmpl@"+commit, "render", "--fake-secrets", "--bindings", "b.yaml", "--template", infra+"//broken.tmpl@v1.2.0")
+		fail("needs a version", "render", "--fake-secrets", "--bindings", "b.yaml", "--template", infra+"//agent.tmpl")
+	})
+
+	DescribeTable("never prints credentials of an address on the command line", func(args ...string) {
+		fail("<address>: ", args...)
+	},
+		Entry("show", "show", "https://user:s3cret@github.com/acme/infra//a.yaml@v1"),
+		Entry("validate", "validate", "user:s3cret@github.com/acme/infra//a.yaml@v1"),
+		Entry("fetch", "fetch", "user:s3cret@github.com/acme/infra//a.yaml@v1"),
+		Entry("a template", "fetch", "--template", "https://user:s3cret@github.com/acme/infra//a.tmpl@v1"),
+	)
+
+	It("has nothing to fetch when everything is local", func() {
+		Expect(succeed("fetch", "core.http.bearer", "--template", "./x.tmpl")).To(Equal("nothing to fetch: everything is local\n"))
+	})
+
+	It("refuses fetch with --offline or without arguments", func() {
+		for _, args := range [][]string{{"fetch"}, {"fetch", "--offline", "std.telegram.bot@v1.0.0"}} {
+			code, _, _ := run(args...)
+			Expect(code).To(Equal(2))
+		}
+	})
+})
+
+// writeBinding writes a file with a binding that needs no download.
+func writeBinding() string {
+	GinkgoHelper()
+	Expect(os.WriteFile("local.yaml", []byte(bindingHead+"id: extra\npolicy: core.render.secrets\n"), 0o644)).To(Succeed())
+	return "local.yaml"
+}

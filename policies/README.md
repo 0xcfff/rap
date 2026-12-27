@@ -1,3 +1,12 @@
 # Standard policies
 
-The `std` policies, one file each: `std.telegram.bot` is `telegram-bot.yaml`. They are released with tags `policies/vX.Y.Z`, separate from the tool. None exist yet.
+The `std` policies, one file each. They are released with tags `policies/vX.Y.Z`, separate from the tool; a reference has only `vX.Y.Z`: `std.telegram.bot@v1.0.0`.
+
+| Policy | File | Gives access to |
+| --- | --- | --- |
+| `std.telegram.bot` | `telegram-bot.yaml` | The Telegram bot API, with a bot token |
+| `std.openrouter` | `openrouter.yaml` | The OpenRouter API, with an API key |
+| `std.github.pat` | `github-pat.yaml` | The GitHub API and Git over HTTPS, with a personal access token |
+
+- The file name is the short name without `std.`, with hyphens for dots. A system with several kinds of credentials has one policy for each, with the kind in its name.
+- `go test ./policies` checks every file here. It needs `git`, but no network.
