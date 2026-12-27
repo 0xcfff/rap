@@ -41,12 +41,9 @@ var _ = Describe("policies and templates from Git", func() {
 			"branch.yaml":  policyHead + "extends: " + infra + "//access/crm.yaml@main\n",
 		})
 	})
-	fail := func(want string, args ...string) {
+	failWith := func(want string, args ...string) {
 		GinkgoHelper()
-		code, stdout, stderr := run(args...)
-		Expect(stderr).To(ContainSubstring(want))
-		Expect(stdout).To(BeEmpty())
-		Expect(code).To(Equal(1))
+		Expect(fail(1, args...)).To(ContainSubstring(want))
 	}
 
 	It("shows a std policy as in the spec", func() {
@@ -76,8 +73,8 @@ Fixed:
 	})
 
 	It("names what is missing with --offline", func() {
-		fail("b.yaml:5: bindings[1].policy: "+infra+"@v1.2.0 is not in the cache", "validate", "--offline", "--bindings", "b.yaml")
-		fail(infra+"//agent.tmpl@v1.2.0: "+infra+"@v1.2.0 is not in the cache", "render", "--offline", "--fake-secrets",
+		failWith("b.yaml:5: bindings[1].policy: "+infra+"@v1.2.0 is not in the cache", "validate", "--offline", "--bindings", "b.yaml")
+		failWith(infra+"//agent.tmpl@v1.2.0: "+infra+"@v1.2.0 is not in the cache", "render", "--offline", "--fake-secrets",
 			"--bindings", writeBinding(), "--template", infra+"//agent.tmpl@v1.2.0")
 	})
 
@@ -93,18 +90,18 @@ Fixed:
 	})
 
 	It("rejects a remote extends with a private prefix, and a branch", func() {
-		fail(infra+"//bad.yaml@"+commit+":3: extends: a policy in a repository cannot use the prefix acme", "validate", "./extends.yaml")
-		fail("branch.yaml:3: extends: main is a branch", "validate", "./branch.yaml")
-		fail("branch.yaml:3: extends: main is a branch", "fetch", "./branch.yaml")
+		failWith(infra+"//bad.yaml@"+commit+":3: extends: a policy in a repository cannot use the prefix acme", "validate", "./extends.yaml")
+		failWith("branch.yaml:3: extends: main is a branch", "validate", "./branch.yaml")
+		failWith("branch.yaml:3: extends: main is a branch", "fetch", "./branch.yaml")
 	})
 
 	It("reports problems in a remote template at its address", func() {
-		fail(infra+"//broken.tmpl@"+commit, "render", "--fake-secrets", "--bindings", "b.yaml", "--template", infra+"//broken.tmpl@v1.2.0")
-		fail("needs a version", "render", "--fake-secrets", "--bindings", "b.yaml", "--template", infra+"//agent.tmpl")
+		failWith(infra+"//broken.tmpl@"+commit, "render", "--fake-secrets", "--bindings", "b.yaml", "--template", infra+"//broken.tmpl@v1.2.0")
+		failWith("needs a version", "render", "--fake-secrets", "--bindings", "b.yaml", "--template", infra+"//agent.tmpl")
 	})
 
 	DescribeTable("never prints credentials of an address on the command line", func(args ...string) {
-		fail("<address>: ", args...)
+		failWith("<address>: ", args...)
 	},
 		Entry("show", "show", "https://user:s3cret@github.com/acme/infra//a.yaml@v1"),
 		Entry("validate", "validate", "user:s3cret@github.com/acme/infra//a.yaml@v1"),
@@ -113,7 +110,7 @@ Fixed:
 	)
 
 	DescribeTable("never prints a reference that has none of the known forms", func(args ...string) {
-		fail("<reference>: not a known reference", args...)
+		failWith("<reference>: not a known reference", args...)
 	},
 		Entry("show with credentials", "show", "user:s3cret@github.com/acme/infra"),
 		Entry("show with a token as user", "show", "s3cret@github.com/acme/infra"),
@@ -131,8 +128,8 @@ Fixed:
 			"core.nothing":     "unknown core policy",
 			"./no.yaml":        "does not exist",
 		} {
-			fail(ref+": ", "show", ref)
-			fail(reason, "show", ref)
+			failWith(ref+": ", "show", ref)
+			failWith(reason, "show", ref)
 		}
 	})
 
@@ -140,11 +137,25 @@ Fixed:
 		Expect(succeed("fetch", "core.http.bearer", "--template", "./x.tmpl")).To(Equal("nothing to fetch: everything is local\n"))
 	})
 
-	It("refuses fetch with --offline or without arguments", func() {
-		for _, args := range [][]string{{"fetch"}, {"fetch", "--offline", "std.telegram.bot@v1.0.0"}} {
-			code, _, _ := run(args...)
-			Expect(code).To(Equal(2))
-		}
+	It("refuses fetch without arguments", func() {
+		Expect(fail(2, "fetch")).To(ContainSubstring("nothing to fetch"))
+	})
+
+	It("checks with fetch --offline that everything is in the cache, and names what is missing", func() {
+		address := infra + "//agent.tmpl@v1.2.0"
+		args := []string{"fetch", "--offline", "--bindings", "b.yaml", "--template", address}
+		stderr := fail(1, args...)
+		Expect(stderr).To(And(
+			ContainSubstring("b.yaml:4: bindings[0].policy: github.com/0xcfff/rap@policies/v1.0.0 is not in the cache"),
+			ContainSubstring("b.yaml:5: bindings[1].policy: "+infra+"@v1.2.0 is not in the cache"),
+			ContainSubstring(address+": "+infra+"@v1.2.0 is not in the cache")))
+
+		want := succeed("fetch", "--bindings", "b.yaml", "--template", address)
+		remote.Commit(map[string]string{"agent.tmpl": "new"})
+		remote.Git("tag", "--force", "v1.2.0")
+		Expect(succeed(args...)).To(Equal(want), "it looks for no moved tag")
+		Expect(os.RemoveAll(server.Root)).To(Succeed())
+		Expect(succeed(args...)).To(Equal(want))
 	})
 })
 

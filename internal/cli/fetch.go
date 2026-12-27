@@ -18,8 +18,6 @@ func fetch(ctx context.Context, inv *Invocation, args []string) error {
 	switch {
 	case err != nil:
 		return err
-	case in.offline:
-		return usagef("--offline makes no sense here: fetch downloads")
 	case len(policies)+len(in.bindings)+len(templates) == 0:
 		return usagef("nothing to fetch: give --bindings, --template or policy references")
 	}

@@ -90,7 +90,7 @@ It prints each version with its commit, shortened to `...` here. `rap fetch --bi
 
 ## Offline
 
-`--offline` forbids downloads. Run `rap fetch` before, then everything works from the cache. What is missing is named:
+`--offline` forbids downloads. Run `rap fetch` before, then everything works from the cache. `rap fetch --offline` with the same arguments checks that it is complete. What is missing is named:
 
 ```console
 $ rap show --offline github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0

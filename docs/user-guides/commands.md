@@ -30,7 +30,7 @@ Results go to standard output or `--output`; errors and warnings go to standard 
 | --- | --- |
 | `--bindings PATH` | A file or folder with [bindings](bindings.md#several-bindings). Can be repeated. |
 | `--config FILE` | The [settings file](references.md#settings-rapyaml). Default: `rap.yaml` in the current folder, if it exists. |
-| `--offline` | Use only the [cache](references.md#downloads-and-the-cache) and download nothing. An error for `fetch`. |
+| `--offline` | Use only the [cache](references.md#downloads-and-the-cache) and download nothing. |
 
 `--profile -` reads a profile from standard input.
 
@@ -115,7 +115,7 @@ Refuses to print to a terminal.
 
 `rap fetch [POLICY...] [--bindings PATH] [--template ADDRESS]`
 
-Downloads what is named, with everything it extends, and checks whether tags have moved. At least one of the three is required. `--template` can be repeated. [More](references.md#downloads-and-the-cache)
+Downloads what is named, with everything it extends, and checks whether tags have moved. At least one of the three is required. `--template` can be repeated. With `--offline` it downloads nothing: it checks that everything is in the cache and fails for what is missing. [More](references.md#downloads-and-the-cache)
 
 ## version
 
