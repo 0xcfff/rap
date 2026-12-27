@@ -40,6 +40,8 @@ Fixed:
   username  crm-agent
 ```
 
+For a binding with `resolve: partial`, "Fill in" lists every variable that is still open, also one that has a default.
+
 ## Several bindings
 
 Use the kind `PolicyBindings` for a list in one file, as [bindings.yaml](../../examples/bindings.yaml) does, or several YAML documents in one file, or several files. `--bindings` takes a file or a folder and can be repeated.

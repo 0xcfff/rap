@@ -89,15 +89,15 @@ Fixed:
 api: core.http.bearer
 
 Fill in:
-  token   string, secret, required
+  token    string, secret, required
+  methods  list, default [*]
+  paths    list, default [/*]
+  prefix   string, default "Bearer "
+  require  boolean, default true
 
 Fixed:
-  header   <env://H>
-  hosts    a.example.com, b.example.com
-  methods  *
-  paths    /*
-  prefix   "Bearer "
-  require  true
+  header  <env://H>
+  hosts   a.example.com, b.example.com
 
 extra: core.render.secrets
 
@@ -195,9 +195,18 @@ parameters:
 		It("is shown for a partial binding, without the values of a secret one", func() {
 			const head = bindingHead + "id: api\npolicy: ./report.yaml\nresolve: partial\n"
 			write(map[string]string{"report.yaml": report, "none.yaml": head, "part.yaml": head + "parameters: { account: env://S3CRET, region: env://R }\n"})
-			Expect(fixed("--bindings", "none.yaml")).To(Equal(`  header   Authorization
-  hosts    eu.example.com
-  methods  GET
+			Expect(succeed("show", "--bindings", "none.yaml")).To(Equal(`api: ./report.yaml  ->  core.http.bearer
+
+Fill in:
+  account   string, secret, required
+  key       string, secret, required
+  projects  list, required
+  methods   list, default [GET]
+  region    string, default eu
+
+Fixed:
+  header   Authorization
+  hosts    {{ .region }}.example.com
   paths    {{ .projects }}
   prefix   "api: "
   require  true
@@ -205,6 +214,20 @@ parameters:
 `))
 			Expect(fixed("--bindings", "part.yaml")).To(And(
 				ContainSubstring("  hosts    <env://R>.example.com\n"), HaveSuffix("  token    <secret>\n"), Not(ContainSubstring("S3CRET"))))
+		})
+
+		It("is shown for a partial binding with its ID in a default, and without the default of a secret", func() {
+			write(map[string]string{
+				"p.yaml": policyHead + `extends: core.http.bearer
+vars: { user: { default: 'agent-{{ .id }}' } }
+parameters: { token: '{{ var "header" }}{{ .key }}', header: '{{ var "header" }}', hosts: [a.example.com], prefix: '{{ .user }} ' }
+`,
+				"b.yaml": bindingHead + "id: api\npolicy: ./p.yaml\nresolve: partial\nparameters: { key: env://KEY }\n",
+			})
+			out := succeed("show", "--bindings", "b.yaml")
+			Expect(out).To(And(
+				ContainSubstring("  header  string, secret, default <secret>\n  user    string, default agent-api\n"),
+				ContainSubstring("  prefix   \"{{ .user }} \"\n"), Not(ContainSubstring("Authorization"))))
 		})
 
 		It("is hidden if a default is part of a secret one", func() {

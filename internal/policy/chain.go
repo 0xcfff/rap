@@ -28,6 +28,16 @@ func (v *variable) public() Variable {
 	return r
 }
 
+// withID returns v with the binding's ID in its default.
+func (v *variable) withID(id *value) *variable {
+	if v.fallback == nil {
+		return v
+	}
+	r := *v
+	r.fallback = v.fallback.substitute(func(string) *value { return id })
+	return &r
+}
+
 // level is the state after some policies of a chain, seen from the next one.
 type level struct {
 	core *corePolicy

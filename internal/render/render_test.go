@@ -280,7 +280,7 @@ var _ = Describe("Render", func() {
 
 	It("refuses a partial binding", func() {
 		b := access("crm", nil)
-		b.Open = []policy.Variable{{Name: "username"}}
+		b.Open = []policy.Variable{{Name: "username", Required: true}}
 		expectFailure("", []*policy.ResolvedBinding{b}, nil, "crm.yaml", "username", "partial")
 	})
 })

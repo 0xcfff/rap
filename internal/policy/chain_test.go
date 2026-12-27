@@ -472,7 +472,11 @@ var _ = Describe("policy chains", func() {
 		b := binding("./p.yaml", object{"team": 7})
 		b.Partial = true
 		r := mustEvaluate(l, b)
-		Expect(r.Open).To(Equal([]policy.Variable{{Name: "apiKey", Type: document.String, Secret: true, Required: true}}), "open")
+		Expect(r.Open).To(Equal([]policy.Variable{
+			{Name: "apiKey", Type: document.String, Secret: true, Required: true},
+			{Name: "methods", Type: document.List, Default: list{"GET"}},
+		}), "open")
+		Expect(values(r.Fixed)).To(And(HaveKeyWithValue("token", "{{ .apiKey }}"), HaveKeyWithValue("hosts", list{"team-7.example.com"}), Not(HaveKey("methods"))))
 		v := values(r.Parameters)
 		Expect(v).NotTo(HaveKey("token"))
 		Expect(v["hosts"]).To(Equal(list{"team-7.example.com"}), "hosts")

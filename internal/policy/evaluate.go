@@ -116,18 +116,21 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 		return r, nil
 	}
 
+	id := &value{origin: origin{b.Source, "id"}, scalar: b.ID}
 	at := origin{b.Source, "parameters"}
 	errs := []error{err}
 	for _, name := range slices.Sorted(maps.Keys(l.vars)) {
 		if _, ok := b.Parameters[name]; ok {
 			continue
 		}
-		switch v := l.vars[name]; {
+		v := l.vars[name]
+		if b.Partial {
+			r.Open = append(r.Open, v.withID(id).public())
+		}
+		switch {
 		case v.fallback != nil:
 			values[name] = v.fallback
-		case b.Partial:
-			r.Open = append(r.Open, v.public())
-		default:
+		case !b.Partial:
 			errs = append(errs, at.key(name).errorf("required, but has no value"))
 		}
 	}
@@ -138,11 +141,23 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 		return nil, err
 	}
 
-	params, err := l.finish(values, &value{origin: origin{b.Source, "id"}, scalar: b.ID})
+	params, err := l.finish(values, id)
 	if err != nil {
 		return nil, err
 	}
-	r.Parameters, r.Pending = l.split(params)
+	r.Parameters = l.known(params)
+	if len(r.Open) == 0 {
+		return r, nil
+	}
+	// Without the defaults, which somebody can still replace.
+	for _, v := range r.Open {
+		delete(values, v.Name)
+	}
+	if params, err = l.finish(values, id); err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(params, isItself)
+	r.Fixed = parameters(params, l.vars)
 	return r, nil
 }
 
@@ -257,17 +272,10 @@ func convert(s string, t document.Type) (any, error) {
 // same name, so that showing it would say nothing.
 func isItself(name string, v *value) bool { return v.kind == reference && v.name == name }
 
-// split lists the parameters that have a value and those that are still open.
-func (l *level) split(params map[string]*value) (known, pending []Parameter) {
-	open := map[string]*value{}
-	for name, v := range params {
-		if v.hasReferences() {
-			open[name] = v
-			delete(params, name)
-		}
-	}
-	maps.DeleteFunc(open, isItself)
-	return parameters(params, l.vars), parameters(open, l.vars)
+// known lists the parameters that depend on no open variable.
+func (l *level) known(params map[string]*value) []Parameter {
+	maps.DeleteFunc(params, func(_ string, v *value) bool { return v.hasReferences() })
+	return parameters(params, l.vars)
 }
 
 // parameters lists values by name.

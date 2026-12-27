@@ -86,7 +86,9 @@ func writeBinding(out *bytes.Buffer, b *rap.ResolvedBinding) {
 	out.WriteString(b.ID + ": ")
 	writeChain(out, slices.Compact([]string{b.ResolvedFrom, b.Policy}))
 	writeOpen(out, b.Open)
-	fixed := slices.Concat(b.Parameters, b.Pending)
-	slices.SortFunc(fixed, func(a, b rap.Parameter) int { return strings.Compare(a.Name, b.Name) })
+	fixed := b.Parameters
+	if len(b.Open) > 0 {
+		fixed = b.Fixed
+	}
 	writeFixed(out, fixed)
 }

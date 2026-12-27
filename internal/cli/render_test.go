@@ -344,6 +344,14 @@ var _ = Describe("render", func() {
 		Entry("getHostByName", `{{ getHostByName "localhost" }}`, `"getHostByName"`),
 	)
 
+	It("takes a partial binding in which only values with a default are missing", func() {
+		write(map[string]string{
+			"b.yaml": bindingHead + "id: api\npolicy: core.http.bearer\nresolve: partial\nparameters: { token: env://T, hosts: [a.example.com] }\n",
+			"t.tmpl": "{{ range .bindings }}{{ .parameters.header }}{{ end }}",
+		})
+		Expect(succeed("render", "--bindings", "b.yaml", "--template", "t.tmpl", "--fake-secrets")).To(Equal("Authorization"))
+	})
+
 	It("refuses a partial binding", func() {
 		write(map[string]string{"b.yaml": bindingHead + "id: api\npolicy: core.http.bearer\nresolve: partial\n", "t.tmpl": "x"})
 		code, _, stderr := run("render", "--bindings", "b.yaml", "--template", "t.tmpl", "--fake-secrets")

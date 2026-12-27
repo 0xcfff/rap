@@ -62,8 +62,8 @@ type (
 	// ID; ResolvedFrom, the reference in the binding; Policy, the name of the
 	// core policy; Parameters, a list of Parameter with every value, defaults
 	// included; Metadata; and Source, the file it comes from. For a partial
-	// binding Open lists the variables without a value, and Pending the
-	// parameters that depend on them.
+	// binding Open lists the variables without a value in it, also those with a
+	// default, and Fixed the parameters as far as they do not depend on those.
 	ResolvedBinding = policy.ResolvedBinding
 )
 

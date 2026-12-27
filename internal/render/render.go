@@ -115,7 +115,9 @@ func checkComplete(bindings []*policy.ResolvedBinding) error {
 	var errs []error
 	for _, b := range bindings {
 		for _, v := range b.Open {
-			errs = append(errs, b.Source.Errorf("parameters."+v.Name, "has no value; a partial binding cannot be rendered"))
+			if v.Required {
+				errs = append(errs, b.Source.Errorf("parameters."+v.Name, "has no value; a partial binding cannot be rendered"))
+			}
 		}
 	}
 	return errors.Join(errs...)

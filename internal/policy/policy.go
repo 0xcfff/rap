@@ -137,11 +137,13 @@ type ResolvedBinding struct {
 	// Parameters has every parameter of the core policy that has a value,
 	// defaults included, sorted by name.
 	Parameters []Parameter
-	// Open are the variables without a value and without a default. It is
-	// empty unless the binding is partial.
+	// Open are the variables that the binding leaves open, also those with a
+	// default. It is empty unless the binding is partial.
 	Open []Variable
-	// Pending are the parameters that depend on Open, as in Description.Fixed.
-	Pending  []Parameter
+	// Fixed is set if Open is not empty. It is what Description.Fixed is for a
+	// policy: the parameters without the defaults of Open, which somebody can
+	// still replace. What depends on Open is an expression.
+	Fixed    []Parameter
 	Metadata map[string]any
 }
 

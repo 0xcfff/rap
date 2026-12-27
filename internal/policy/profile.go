@@ -178,7 +178,7 @@ func (e *Evaluator) EvaluateFilled(ctx context.Context, b document.Binding, fill
 	if err != nil {
 		return nil, err
 	}
-	result.Parameters, result.Pending = l.split(params)
+	result.Parameters = l.known(params)
 	return result, nil
 }
 
