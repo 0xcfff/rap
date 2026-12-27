@@ -680,21 +680,18 @@ var _ = Describe("Partial profiles", func() {
 		expectProblem(err, b.Name, "completes", "missing")
 	})
 
-	DescribeTable("refuse a second value and everything else that is not open", func(binding, field, reason string) {
+	DescribeTable("refuse what a policy closes, another policy and a missing value", func(binding, field, reason string) {
 		setUp(map[string]string{"b.yaml": bindingHead + binding})
 		_, err := gitEngine(repo, envB).Seal(context.Background(), []string{"b.yaml"}, completing(a))
 		expectProblem(err, "b.yaml", field, reason)
 	},
-		Entry("filled by the first party", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { user: other, key: env://KEY, team: x }\n", "parameters.user", "already filled in a.yaml.profile"),
 		Entry("sealed by a policy", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { hosts: [evil.example.com], key: env://KEY, team: x }\n", "parameters.hosts", "cannot be changed"),
-		Entry("another policy", "id: crm\npolicy: core.http.basic\nparameters: {}\n", "policy", "must be that of the binding in a.yaml.profile"),
-		Entry("another binding", "id: other\npolicy: acme.crm@v1.0.0\n", "id", "no such binding"),
-		Entry("metadata", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { key: env://KEY, team: x }\nmetadata: { envName: X }\n", "metadata.envName", "given already"),
+		Entry("another policy", "id: crm\npolicy: core.http.basic\nparameters: { password: env://KEY }\n", "policy", "must be that of the binding in a.yaml.profile"),
 		Entry("a missing variable", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { team: x }\n", "parameters.key", "required"),
 	)
 
 	It("name the policy of the first profile without what a terminal would act on", func() {
-		setUp(map[string]string{"b.yaml": bindingHead + "id: crm\npolicy: core.http.basic\n"})
+		setUp(map[string]string{"b.yaml": bindingHead + "id: crm\npolicy: core.http.basic\nparameters: { password: env://KEY }\n"})
 		_, err := gitEngine(repo, envB).Seal(context.Background(), []string{"b.yaml"}, completing(edit(a, "resolvedFrom: acme.crm@v1.0.0", `resolvedFrom: "x\e[2J"`)))
 		expectProblem(err, "b.yaml", "policy", `"x\x1b[2J"`)
 		Expect(err.Error()).NotTo(ContainSubstring("\x1b"))
@@ -912,12 +909,105 @@ bindings:
 		write(map[string]string{
 			"a.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\nresolve: partial\nparameters: { one: s3cret-1 }\n",
 			"b.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\nparameters: { two: [s3cret-2] }\n",
-			"c.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\nparameters: { one: s3cret-2 }\n",
+			"c.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\nparameters: { one: s3cret-2, three: s3cret-3 }\n",
 		})
 		a := seal(engine(nil), to(key("key.txt")), "a.yaml")
 		Expect(parameters(a, seal(engine(nil), completing(a), "b.yaml"))).To(Equal(map[string]any{"one": "s3cret-1", "two": []any{"s3cret-2"}}))
-		_, err := engine(nil).Seal(context.Background(), []string{"c.yaml"}, completing(a))
-		expectProblem(err, "c.yaml", "parameters.one", "already filled")
+		Expect(parameters(a, seal(engine(nil), completing(a), "c.yaml"))).To(Equal(map[string]any{"one": "s3cret-1", "three": "s3cret-3"}))
+	})
+
+	Describe("take only what is still open", func() {
+		var warnings []string
+		// party returns an engine that fails the spec when it reads another variable.
+		party := func(env map[string]string) *rap.Engine {
+			GinkgoHelper()
+			warnings = nil
+			e, err := rap.New(rap.Options{
+				Warn: func(m string) { warnings = append(warnings, m) },
+				LookupEnv: func(name string) (string, bool) {
+					v, ok := env[name]
+					Expect(ok).To(BeTrue(), "%s was read", name)
+					return v, true
+				},
+			})
+			Expect(err).NotTo(HaveOccurred())
+			e.UseLoader(repo)
+			return e
+		}
+		checked := func(files ...rap.ProfileFile) rap.SealOptions {
+			o := completing(files...)
+			o.Recipients = []string{public}
+			return o
+		}
+		const head = bindingHead + "id: crm\npolicy: acme.crm@v1.0.0\n"
+
+		It("so that several parties can use one folder", func() {
+			setUp(map[string]string{
+				"a.yaml": bindingsHead +
+					"  - { id: crm, policy: acme.crm@v1.0.0, resolve: partial, parameters: { user: bot } }\n" +
+					"  - { id: done, policy: core.http.bearer, parameters: { token: env://A, hosts: [a.example.com] } }\n",
+				"all/crm.yaml":  head + "resolve: partial\nparameters: { user: env://USER, team: env://TEAM, key: env://KEY }\nmetadata: { envName: CRM }\n",
+				"all/done.yaml": bindingHead + "id: done\npolicy: gone.policy@v1.0.0\nparameters: { token: env://A }\n",
+				"b/crm.yaml":    head + "resolve: partial\nparameters: { user: env://USER, team: env://TEAM }\n",
+			})
+			b := seal(party(map[string]string{"TEAM": "sales"}), checked(a), "b")
+			Expect(warnings).To(BeEmpty())
+			c := seal(party(map[string]string{"KEY": "s3cret-of-c"}), checked(a, b), "all")
+			Expect(warnings).To(BeEmpty())
+
+			p, err := document.ReadProfile("c", c.Data)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(p.Bindings).To(HaveLen(1))
+			Expect(p.Bindings[0].Parameters).To(BeEmpty())
+			Expect(p.Bindings[0].Metadata).To(Equal(map[string]any{"envName": "CRM"}))
+			Expect(p.Bindings[0].Secrets).To(Equal([]document.Secret{{Name: "key"}}))
+
+			open, err := unseal(a, b, c)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(open)).To(And(ContainSubstring("username: bot"), ContainSubstring("- /crm/sales/eu"), ContainSubstring("s3cret-of-c")))
+
+			_, err = party(nil).Seal(context.Background(), []string{"all"}, checked(a, b, c))
+			Expect(err).To(MatchError("nothing is left to add to a.yaml.profile: what the bindings give is there already, or not in it"))
+		})
+
+		It("with a warning for a plain value that differs, which it does not show", func() {
+			setUp(map[string]string{"b.yaml": head + "parameters: { user: s3cret-other, team: sales, key: env://KEY }\nmetadata: { envName: s3cret-name, more: x }\n"})
+			b := seal(party(envB), checked(a), "b.yaml")
+			Expect(warnings).To(Equal([]string{
+				"b.yaml:5: parameters.user: differs from the value in a.yaml.profile, which is final: yours is not used",
+				"b.yaml:6: metadata.envName: differs from the value in an earlier profile, which is final: yours is not used",
+			}))
+			Expect(parameters(a, b)).To(HaveKeyWithValue("username", "bot"))
+			Expect(string(b.Data)).To(And(ContainSubstring("more: x"), Not(ContainSubstring("envName"))))
+		})
+
+		It("without a warning for the same value, also of another type than text", func() {
+			setUp(map[string]string{
+				"a.yaml": bindingHead + "id: x\npolicy: core.http.basic\nresolve: partial\nparameters: { hosts: [a.example.com, 'b.example.com:80'], require: false }\n",
+				"b.yaml": bindingHead + "id: x\npolicy: core.http.basic\nparameters: { hosts: [a.example.com, 'b.example.com:80'], require: false, username: u, password: env://KEY }\n",
+			})
+			seal(party(envB), checked(a), "b.yaml")
+			Expect(warnings).To(BeEmpty())
+		})
+
+		It("and leave out a binding that the first profile does not have, with a warning", func() {
+			setUp(map[string]string{"more.yaml": bindingHead + "id: other\npolicy: gone.policy@v1.0.0\nparameters: { token: env://OTHER }\n"})
+			b := seal(party(envB), checked(a), "b.yaml", "more.yaml")
+			Expect(string(b.Data)).NotTo(ContainSubstring("other"))
+			const left = "more.yaml:3: id: there is no such binding in a.yaml.profile: it is left out"
+			Expect(warnings).To(Equal([]string{left}))
+			_, err := party(nil).Seal(context.Background(), []string{"more.yaml"}, checked(a))
+			Expect(err).To(MatchError(ContainSubstring("nothing is left to add to a.yaml.profile")))
+			Expect(warnings).To(Equal([]string{left}))
+		})
+
+		It("but miss a value that nobody has given, before a secret is read", func() {
+			setUp(map[string]string{"b.yaml": head + "parameters: { user: env://USER, key: env://KEY }\n", "c.yaml": head + "parameters: { user: env://USER }\n"})
+			_, err := party(nil).Seal(context.Background(), []string{"b.yaml"}, checked(a))
+			expectProblem(err, "b.yaml", "parameters.team", "required")
+			_, err = party(nil).Seal(context.Background(), []string{"c.yaml"}, checked(a))
+			Expect(err).To(MatchError(And(ContainSubstring("parameters.team"), ContainSubstring("parameters.key"))))
+		})
 	})
 
 	DescribeTable("get a second file with only what its bindings give, and no policies", func(first, second string, want document.ProfileBinding) {

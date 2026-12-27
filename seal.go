@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -39,7 +40,8 @@ type SealOptions struct {
 
 // Seal reads the bindings in files and folders with their secrets and returns a
 // sealed profile. With Completes the bindings fill open variables of the
-// partial bindings with the same ID; no private key is needed for that.
+// partial bindings with the same ID; no private key is needed for that. What is
+// not open there is left out and not read; nothing to add is an error.
 // Options.Warn gets what Warnings returns for all bindings of the profile, those
 // of Completes included.
 func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byte, error) {
@@ -348,55 +350,86 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 	for _, b := range bindings {
 		i := slices.IndexFunc(merged, func(m mergedBinding) bool { return m.binding.ID == b.ID })
 		if i < 0 {
-			errs = append(errs, b.Source.Errorf("id", "there is no such binding in %s", first))
+			s.engine.warn(b.Source.Errorf("id", "there is no such binding in %s: it is left out", first).Error())
 			continue
 		}
 		m := merged[i]
 		if !m.partial {
-			errs = append(errs, b.Source.Errorf("id", "the binding is complete in %s; only one with resolved: false can be added to", first))
 			continue
 		}
-		if err := s.checkPolicy(ctx, c, m, b); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		for _, name := range slices.Sorted(maps.Keys(b.Metadata)) {
-			if _, ok := m.binding.Metadata[name]; ok {
-				errs = append(errs, b.Source.Errorf(diag.Join("metadata", name), "is given already in the profile"))
+		b = s.stillOpen(m, b)
+		adds := len(b.Parameters)+len(b.Metadata) > 0
+		if adds {
+			if err := s.checkPolicy(ctx, c, m, b); err != nil {
+				errs = append(errs, err)
+				continue
 			}
 		}
 		b.Policy = m.binding.Policy
-		filled, err := evaluator.Fill(ctx, b, s.pointers())
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
 		require := policy.RequireNoDefault
 		if b.Partial {
 			require = policy.RequireNothing
 		}
-		r, err := evaluator.EvaluateFilled(ctx, b, slices.Concat(m.filled, filled), require)
+		// First without the secrets, so that none is read if something is wrong.
+		fill := func(from policy.Pointers) (filled []policy.Filled, r *ResolvedBinding, err error) {
+			if filled, err = evaluator.Fill(ctx, b, from); err == nil {
+				r, err = evaluator.EvaluateFilled(ctx, b, slices.Concat(m.filled, filled), require)
+			}
+			return filled, r, err
+		}
+		if _, checked[i], err = fill(s.engine.pointers(SkipSecrets)); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !adds {
+			continue
+		}
+		filled, r, err := fill(s.pointers())
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		resolved[i] = r
 		s.addSecrets(filled)
-		unread, err := evaluator.Fill(ctx, b, s.engine.pointers(SkipSecrets))
-		if err == nil {
-			checked[i], err = evaluator.EvaluateFilled(ctx, b, slices.Concat(m.filled, unread), require)
-		}
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
 		out := document.ProfileBinding{
 			Source: b.Source, ID: b.ID, ResolvedFrom: m.resolvedFrom, Policy: b.Policy, Partial: true, Metadata: b.Metadata,
 		}
 		setFilled(&out, filled)
 		s.out.Bindings = append(s.out.Bindings, out)
 	}
+	if len(errs) == 0 && len(s.out.Bindings) == 0 {
+		return fmt.Errorf("nothing is left to add to %s: what the bindings give is there already, or not in it", first)
+	}
 	return s.finish(errs, resolved, checked)
+}
+
+// stillOpen returns b without what m has already. What is left out is not read
+// and not checked, so that several parties can use the same bindings. A plain
+// value that differs gives a warning.
+func (s *sealing) stillOpen(m mergedBinding, b document.Binding) document.Binding {
+	b.Parameters, b.Metadata = maps.Clone(b.Parameters), maps.Clone(b.Metadata)
+	leaveOut := func(from map[string]any, path, name string, final any, file string, canCompare bool) {
+		mine, ok := from[name]
+		if !ok {
+			return
+		}
+		delete(from, name)
+		if canCompare && !reflect.DeepEqual(mine, final) {
+			s.engine.warn(b.Source.Errorf(diag.Join(path, name), "differs from the value in %s, which is final: yours is not used", file).Error())
+		}
+	}
+	for _, f := range m.filled {
+		leaveOut(b.Parameters, "parameters", f.Name, f.Value, f.Source.File, !f.Secret && !s.isPointer(b.Parameters[f.Name]))
+	}
+	for _, name := range slices.Sorted(maps.Keys(m.binding.Metadata)) {
+		leaveOut(b.Metadata, "metadata", name, m.binding.Metadata[name], "an earlier profile", true)
+	}
+	return b
+}
+
+func (s *sealing) isPointer(value any) bool {
+	text, ok := value.(string)
+	return ok && s.pointers().IsPointer(text)
 }
 
 // UnsealOptions are the settings of Unseal.

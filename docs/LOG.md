@@ -97,3 +97,7 @@ Only the first file of a chain holds policies.
 ## [2026-12-27] change | user-guides/profiles.md, commands.md, engineering/architecture/packages.md
 
 `seal --profile` takes the recipients from the first file; `-r` and `-R` only check them.
+
+## [2026-12-27] change | user-guides/profiles.md, commands.md, engineering/architecture/packages.md
+
+`seal --profile` leaves out what the profile has already, so that several parties can use the same bindings.

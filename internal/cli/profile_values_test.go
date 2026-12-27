@@ -115,8 +115,8 @@ parameters:
 			Expect(through("t.tmpl", "a.profile", "b.profile")).To(Equal(want))
 
 			Expect(os.WriteFile("again.yaml", []byte(bindingHead+"id: api\npolicy: core.http.bearer\nparameters: { token: env://EMPTY, prefix: x }\n"), 0o600)).To(Succeed())
-			Expect(fail(1, "seal", "--profile", "a.profile", "-r", recipient, "--bindings", "again.yaml")).
-				To(ContainSubstring("again.yaml:5: parameters.prefix: prefix was already filled in a.profile"))
+			Expect(warned("seal", "--profile", "a.profile", "-r", recipient, "--bindings", "again.yaml", "--output", "again.profile")).
+				To(HavePrefix("rap seal: warning: again.yaml:5: parameters.prefix: differs from the value in a.profile, which is final: yours is not used\n"))
 		})
 	})
 
