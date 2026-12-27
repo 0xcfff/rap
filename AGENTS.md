@@ -36,6 +36,11 @@ Run all checks before every commit.
 
 Tests use Ginkgo v2 with Gomega. Each package has one `suite_test.go`; write specs with `Describe`, `It` and `DescribeTable`, not new `Test...` functions.
 
+The specs that connect to a PostgreSQL server are skipped unless one of these variables is set:
+
+- `RAP_TEST_POSTGRES`: connection string of an administrator of a running server, version 16 or later, that asks for passwords with `scram-sha-256`.
+- `RAP_TEST_POSTGRES_BINARIES`: a folder outside the repository. The specs download the binaries of a server into it if they are missing (about 75 MB) and start the server.
+
 ## Specs
 
 - The product, its specs and the plan live in the `agentic-streams` repository, under `agentic-streams:product/`. Resource access policies are the feature `h3zx` there. Do not copy specs here.
