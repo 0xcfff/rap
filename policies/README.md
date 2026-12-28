@@ -1,6 +1,6 @@
 # Standard policies
 
-The `std` policies, one file each. They are released with tags `policies/vX.Y.Z`, separate from the tool; a reference has only `vX.Y.Z`: `std.telegram.bot@v1.0.0`. No version has been published yet. Parameters: [policy-reference.md](../docs/user-guides/policy-reference.md#standard-policies).
+The `std` policies, one file each. They are released with tags `policies/vX.Y.Z`, separate from the tool; a reference has only `vX.Y.Z`: `std.telegram.bot@v0.0.1`. No version has been published yet. Parameters: [policy-reference.md](../docs/user-guides/policy-reference.md#standard-policies).
 
 | Policy | File | Gives access to |
 | --- | --- | --- |

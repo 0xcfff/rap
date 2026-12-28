@@ -156,10 +156,11 @@ rap unseal: first.profile.yaml:28: bindings[1].parameters.password: required, bu
 ### Rules
 
 - A value that was given is final. `seal` leaves out what the bindings give for it again and does not read the pointer. It warns if a plain value differs from the one in the profile, or cannot be compared because that one is a secret. It fails if the secrets would go to other hosts with your value, or if yours is a stricter `sslmode`: the message names both. A pointer is not read and so not compared. `unseal` refuses a file that gives a value twice.
-- So several parties can use one folder of bindings, and each adds what is still open. Bindings that are complete in the profile are left out too, and those that it does not have give a warning. If nothing is left to add, `seal` fails.
+- So several parties can use one folder of bindings, and each adds what is still open. Bindings that are complete in the profile are left out too, with a warning if yours would send the secrets to other hosts, as far as that is known without reading a pointer. Bindings that the profile does not have give a warning. If nothing is left to add, `seal` fails.
 - The second party can fill **every** variable that is still open, also one that has a default. Defaults are applied only when everything is unsealed. If the first party cares about such a value, it must give it in its binding or fix it in the policy.
 - Whoever adds a secret must know where it goes. `seal` fails if a variable that is a part of a host or port for that secret has no value yet, also if it has a default, because the next party could fill it. Give the value in your binding, or let the party that knows the host go first. `--force` writes the file with a warning; it then also accepts a [secret in a readable field](#what-the-encryption-does-not-protect). An `sslmode` without a value gives only a warning.
 - `seal` fails in the same way if an earlier file has such a value, or the `sslmode`, as a secret: you cannot see where your secret would go. The message says so if your own value for it is not used. `--force` accepts this too. You can still hide a host that goes with your own secret, if the policy declares its variable as secret.
+- If an earlier file has a part of a path, the name of a query parameter or the `database` as a secret, `seal` only warns and names these fields, such as `rules[0].paths[0]`.
 - In a partial binding, a value can be among the `secrets` only if the policy declares its variable as secret. `rap` refuses a file that hides anything else.
 - The second party must have the policy that its binding names, with everything that it extends. `seal` [compares it](#two-versions-of-a-policy) with the carried copy.
 - With the binding of the second party every variable must have a value or a default, unless it says `resolve: partial` too. A third file then completes the second. Whoever makes it needs all files before it: `--profile first --profile second`.
@@ -241,7 +242,7 @@ $ rap unseal --profile renamed.profile.yaml --private-key agent.key | grep nobod
 ```
 
 - **Everything that is not a secret.** Hosts, paths, user names, metadata, IDs and titles, references, the text of carried policies and the names of secrets are readable. So is the length of each secret, and whether it is empty; `seal` warns of empty ones.
-- **Secrets in the wrong place.** `seal` fails if a secret of 8 or more characters is also in a readable field, and names both places. White space around the secret does not count, and a number is found in every usual way to write it. It does not look for shorter ones. If the text is meant to be there, `--force` writes the profile with a warning:
+- **Secrets in the wrong place.** `seal` fails if a secret of 8 or more characters is also in a readable field, and names both places. White space around the secret does not count, and a number is found in every usual way to write it: `12345678e9` is also `12345678000000000`, and `0xDEADBEEF12` is `956397711122`. It does not look for shorter ones, nor for the names in a map that is a secret, as [`rap.Secret`](library.md#secrets) can have it. If the text is meant to be there, `--force` writes the profile with a warning:
 
 ```console
 $ rap seal --bindings database.yaml -R agent.pub --meta note=made-up-password --output note.profile.yaml

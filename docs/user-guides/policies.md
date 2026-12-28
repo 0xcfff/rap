@@ -105,8 +105,10 @@ A policy that writes `{{ .region }}.orders.example.com` leaves the region open, 
 
 | Part of | The value cannot have |
 | --- | --- |
-| a host, also of a database | anything but letters, digits, `-`, `_` and `.`; no `..` |
-| a path in `paths` or `in` | `/`, `\`, `*`, `?`, `#`, `<` or `>`, not even encoded; it cannot make the parts `.` and `..` |
+| a host, also of a database | anything but letters, digits, `-`, `_` and `.`; no `..`; no dot if the policy writes none after it, as in `db{{ .shard }}` or `10.0.0.{{ .server }}`: it could change the domain |
+| a path in `paths` or `in` | `/`, `\`, `*`, `?`, `#`, `<` or `>`, not even encoded, or a character that some servers turn into `.`, `/` or `\`, such as a fullwidth one; it cannot make the parts `.` and `..` |
+
+It cannot be empty either: `/v1/tenants{{ .tenant }}/*` would then allow all tenants. If you mean that, give the variable the default `""` in the same policy. The default counts only as long as nobody gives a value.
 
 This holds for a value from a binding, a default, another policy and a profile. To leave more open, make the variable the whole value: `hosts: ['{{ .host }}']` takes any host, and `paths: '{{ .paths }}'` any list of paths. For two parts of a path use two variables: `/{{ .group }}/{{ .project }}/*`.
 
@@ -198,6 +200,6 @@ Rules
 | `is sealed by {file} and cannot be changed`, `is fixed by ...` | An earlier policy has decided. Change that policy, or use another. |
 | `unknown variable; the open ones are ...` | A wrong name under `parameters`. |
 | `not a valid expression` | Something other than the four expressions above. |
-| `{name} fills only a part of this host`, `... of this path` | The value of the variable has a character that would lead [out of its part](#a-value-in-a-part-of-a-host-or-path). |
+| `{name} fills only a part of this host`, `... of this path`, `{name} is at the end of this host` | The value of the variable is empty, or has a character that would lead [out of its part](#a-value-in-a-part-of-a-host-or-path). |
 | `is also the ID of {file}, which this policy extends` | Two policies of the chain have the same `id`, often after copying a file. |
 | `cycle: ...` | A policy extends itself through others. |

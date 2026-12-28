@@ -104,7 +104,7 @@ sources:
   std: { version: v0.0.1 }
 ```
 
-The settings of a repository win here too, so they can choose another version of `std` than your own. The reference that is found shows which one it is.
+The settings of a repository win here too, so they can choose another version of `std` than your own, also an older one. A warning then names both versions and both files.
 
 ## Search by ID
 
@@ -118,7 +118,7 @@ The settings of a repository win here too, so they can choose another version of
 - Only the folder itself is searched, not those in it. No version is guessed, and a branch is an error.
 - What is missing in the cache is downloaded. If a lookup path has the ID, only what is in the cache already is searched too.
 - An ID in several places is an error that names them all: otherwise a repository could replace a policy by using its ID. The same file, or the same path in the same commit, is one place.
-- If the settings of a repository define a source that your own have too, both are searched. If they only name another tag of the same folder and the ID is there, that one counts. With a commit ID in place of the tag, both count.
+- If the settings of a repository define a source that your own have too, both are searched. If they only name another tag of the same folder and the ID is there, that one counts, and a warning names both versions and both files. With a commit ID in place of the tag, both count.
 - If the ID is found, one warning names all sources that were not searched: those without a default version, and those that cannot be reached or are not in the cache. Another one names each file whose ID cannot be read. If the ID is not found, the error names them.
 - The IDs of all `std` policies start with `std.`, so for another ID there is no warning about `std`.
 - A broken policy in a lookup path is an error, and so is a file that is not valid YAML. Bindings and other files there are not checked. In a source a broken file is an error only if it has the ID.

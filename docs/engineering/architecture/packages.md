@@ -74,7 +74,7 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - The search never hides a possible second policy with the ID. `source.Loader.Find` reports what it has not seen in `Result.Unsearched`, `Unversioned` and `Unseen`, and `FindPolicy` makes a warning or a part of the error of it. A new reason to skip something belongs there too.
 - `document.PolicyIDs` reads only the IDs in files of other people, so a mistake elsewhere in a file matters only if it is the one looked for.
 - The address of `std` is only in `internal/source`. Settings and options can give it a default version, and `document.Std` marks the one prefix without an address. `expand` never looks at default versions: a reference without a version stays an error.
-- `Find` also searches a source that another settings file has replaced. Otherwise the settings of a repository could make a policy of the user disappear and offer one with the same ID. The doc comment has the exceptions.
+- `Find` also searches a source that another settings file has replaced. Otherwise the settings of a repository could make a policy of the user disappear and offer one with the same ID. The doc comment has the exceptions; `Result.Replaced` reports the one for another version.
 - `std` is left out of the warnings for an ID that does not start with `std.`. `go test ./policies` makes sure that the ID of each of its policies does, and its default version is a tag, which nobody else can make. Keep both.
 - `git.NoVersionError` tells "the repository does not have this tag" from "nobody knows". Only the first lets a search skip a source without a word.
 - The cache is trusted. `cacheDir` is therefore refused in every settings file except the user's own.
@@ -87,7 +87,11 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 
 ## Values in a part of a host or path
 
-`fill.go` in `internal/policy` limits what a variable can put into a part of a host or path. `value.substitute` notes the name and the text of each such value, and `corePolicy.check` looks at them wherever a binding is evaluated, so also for a profile. A new parameter with a host or path needs its line in `checkFills`. The error names the variable and never the value.
+`fill.go` in `internal/policy` limits what a variable can put into a part of a host or path. `value.substitute` notes the name, the text and the place of each such value, and whether it is a default of the policy that has the text, and `corePolicy.check` looks at them wherever a binding is evaluated, so also for a profile. A new parameter with a host or path needs its line in `checkFills`. The error names the variable and never the value.
+
+## Numbers
+
+`number.go` in `internal/document` decides what a number is, for YAML files and for text from pointers and `--set`: decimal and without a change. `diag.Source.Written` keeps how a file writes a number, so that `checkReadable` in `seal.go` finds a secret in it. A new place where numbers come in has to use both.
 
 ## Values that are not read
 
@@ -114,7 +118,7 @@ The text `<token>` in a path is the only placeholder in a value. `place.go` in `
 - `Seal` is lenient with bindings that repeat what a first profile has: they are left out before anything is read. `Unseal` and `CheckProfiles` are strict, as a file from `Seal` never repeats anything.
 - A partial binding names its policy by the address in `policies`. That is repository, path and commit for Git; a local policy is called by its file name.
 - `Seal` compares the policies in a first profile with those that the second party's bindings name, and never loads an address that only the profile names: that would let the profile choose a server to connect to. If two versions differ, `policy.Evaluator.Outline` evaluates both with the same values, and `checkPolicy` in `compare.go` compares the targets. What is secret, behind a pointer or open stays an expression there, so nothing is read before the comparison and its messages can be shown. The targets are compared once without and once with defaults: a default that is not final yet counts as open.
-- `Outline.HostVars` says which variables are a part of a host or port, and `SSLModeVars` the same for `sslmode`. Three functions use them for what comes from values and not from a policy: `openHosts` in `seal.go` for one that has no value yet or is a secret of an earlier profile, `targetConflicts` in `compare.go` for one that both parties give, and `warnOfTarget` there for one that only an earlier profile gives.
+- `Outline.HostVars` says which variables are a part of a host or port, and `SSLModeVars` the same for `sslmode`. Four functions use them for what comes from values and not from a policy: `openHosts` in `seal.go` for one that has no value yet or is a secret of an earlier profile, `stillOpen` in `complete.go` to leave to `openHosts` what that reports, `targetConflicts` in `compare.go` for one that both parties give, and `warnOfTarget` there for one that only an earlier profile gives. `UseVars` has the variables in paths, query names and the database, for which `openHosts` only warns.
 - A first profile is not trusted. Everything in it that decides where a later secret goes is readable, or `Seal` asks `OnRisk`. `EvaluateFilled` therefore refuses a secret for a variable that is none, except in a complete binding: there a readable parameter of the core policy becomes secret if a secret went into it. A new core policy with another way to choose the server has to be added to `Outline`.
 
 ## Errors

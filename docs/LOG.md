@@ -205,3 +205,15 @@ A number that would change is refused; `seal` finds a secret number in every way
 ## [2026-12-28] change | user-guides/{library,library-overview}.md, engineering/architecture/packages.md
 
 `UnsealOptions.PrivateKey` and `FetchOptions`; errors of the library name its options, the command replaces them by its flags.
+
+## [2026-12-28] change | user-guides/references.md
+
+The message about a version that is not in the cache names no flag of the command, as the library gives it too.
+
+## [2026-12-28] change | user-guides/{library,library-overview,policy-reference,references}.md
+
+0.0.1 is the first version of the `std` policies.
+
+## [2026-12-28] change | user-guides/{policies,policy-reference,bindings,profiles,references,library,commands}.md, engineering/sops-compatibility.md, engineering/architecture/packages.md
+
+The findings of the last code review: numbers only in decimal form, empty values and dots in a part of a host or path, names of databases, more warnings for the second party and for another default version, secret numbers in other notations.

@@ -129,6 +129,8 @@ second, err := engine.Seal(ctx, []rap.Binding{{
 - `rap.Secret(v)` gives a secret itself in place of a pointer. It is never taken for a pointer, whatever it looks like.
 - It is printed as `<secret>` by package `fmt`, by `log/slog`, in JSON and YAML, and in errors.
 - It is accepted only for a variable that is secret in the policy, and only as the whole value. For any other variable and in `Metadata` it is an error, as everyone could read it there.
+- `rap.Secret` of a map encrypts the names in it too. But `Seal` does not look for them in the readable part, as it does for the values: do not use a secret as a name.
+- Numbers must be finite, except in `Metadata`.
 - A plain string for a secret variable is an error, as in a file. Only [`core.render.secrets`](policy-reference.md#corerendersecrets) takes one.
 
 ### Folders and errors
@@ -143,7 +145,7 @@ A policy cannot be made in code: write it to a file, or use one from Git.
 `Seal` fails if a secret could reach somebody who must not have it. Set `OnRisk` to decide about each case yourself. It gets one of these:
 
 - `*rap.ReadableSecretError`: a secret is also in a readable field of the profile.
-- `*rap.OpenHostError`: a binding adds a secret while [the host for it is still open](profiles.md#rules), or a secret of an earlier profile, with the fields `Binding`, `Variable`, `Hosts` and `HiddenIn`.
+- `*rap.OpenHostError`: a binding adds a secret while [the host for it is still open](profiles.md#rules), or a secret of an earlier profile, as the `sslmode` of a database can be too. It has the fields `Binding`, `Variable`, `Hosts` and `HiddenIn`.
 
 This accepts a readable secret in the parameters of the first binding, such as a user name that is the same as the password, and nowhere else:
 

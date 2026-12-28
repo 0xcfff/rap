@@ -73,6 +73,7 @@ Decided: this limit stays and is documented; the [user guide](../user-guides/pro
 - `sops` cannot open its own file if a readable value is `-0.0`, a name is `<<`, or a readable text is one of those above: with a tab first anywhere, with a space or a line break first as an item of a list or in a map that is one. It opens the files that `rap` writes with them.
 - `rap` cannot open a file that `sops` wrote if a readable text in it, such as a title or an entry of `metadata`, is `<<`: `sops` writes it as `!!merge <<`, a merge key, and opens that itself. In a file by `rap` it is fine.
 - `rap` seals no field called `secretValue` outside the secrets of a binding, such as in metadata: SOPS goes by the name and would encrypt it.
+- `rap` refuses numbers that are not plain decimal ones. In `metadata` it still reads `0x1F`, `.inf` and `.nan`, because cases of the suite have them there.
 - `rap` is stricter than `sops`: it refuses YAML aliases, unknown fields, other key types and other SOPS settings.
 - SOPS protects neither names, types, empty values nor the borders between values. Both programs accept such changes, as far as the profile stays valid.
 

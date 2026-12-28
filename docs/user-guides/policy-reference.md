@@ -140,6 +140,7 @@ Rules
 ```
 
 - `host` is whatever PostgreSQL supports: a name, an IP address, the folder of a socket such as `/var/run/postgresql`, or a list such as `db1,db2`. `rap` does not check it, except for a variable that fills [only a part of it](policies.md#a-value-in-a-part-of-a-host-or-path).
+- `database` is a name. One with `=` or `://` is an error: some programs read it as a connection string, which can name another server.
 - `port` is one number for all hosts. To give a host its own, write it in `host`: `db1:5433,db2` or `[2001:db8::1]:5433`.
 - `sslmode` is one of `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. Only the last checks both the certificate and the host name.
 - The program that connects gets the password itself. [database.env.tmpl](../../examples/database.env.tmpl) renders a [connection string](templates.md#postgresql-connection-strings) for every kind of host.
