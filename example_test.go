@@ -100,7 +100,7 @@ func ExampleError() {
 
 // Accept a secret in the parameters of the first binding, here a user name that
 // is the same as the password, and in no other place that everyone can read.
-func ExampleSealOptions_onReadableSecret() {
+func ExampleSealOptions_onRisk() {
 	engine, err := rap.New(rap.Options{LookupEnv: func(string) (string, bool) { return "crm-agent", true }})
 	if err != nil {
 		log.Fatal(err)
@@ -115,9 +115,10 @@ func ExampleSealOptions_onReadableSecret() {
 	}
 	options := rap.SealOptions{
 		Recipients: []string{key.Recipient().String()},
-		OnReadableSecret: func(e *rap.ReadableSecretError) bool {
-			fmt.Println(e)
-			return e.Field == "bindings[0].parameters"
+		OnRisk: func(risk error) bool {
+			fmt.Println(risk)
+			var readable *rap.ReadableSecretError
+			return errors.As(risk, &readable) && readable.Field == "bindings[0].parameters"
 		},
 	}
 	_, err = engine.Seal(context.Background(), files, options)

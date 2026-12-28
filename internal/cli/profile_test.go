@@ -292,6 +292,19 @@ var _ = Describe("profiles", func() {
 
 	// Party A knows the system, B has the token, C adds its own values and D
 	// uses the result. Each has its own folder, and only files move.
+	It("are not written with a secret for a host that is open, unless --force is given", func() {
+		write(map[string]string{"a.yaml": bindingHead + "id: api\npolicy: core.http.bearer\nresolve: partial\nparameters: { token: env://KEY }\n"})
+		GinkgoT().Setenv("KEY", "s3cret-of-a")
+		args := []string{"seal", "--bindings", "a.yaml", "-r", makeKey("key.txt"), "--output", "a.profile"}
+		const text = `a.yaml:6: parameters.hosts: is still open, so whoever adds the next file can choose where the secrets of binding "api" go: now to {{ .hosts }}; give it a value` + "\n"
+		Expect(fail(1, args...)).To(Equal("rap seal: " + text))
+		Expect("a.profile").NotTo(BeAnExistingFile())
+		code, _, stderr := run(append(args, "--force")...)
+		Expect(code).To(Equal(0))
+		Expect(stderr).To(Equal("rap seal: warning: " + text))
+		Expect("a.profile").To(BeAnExistingFile())
+	})
+
 	It("go from party to party", func() {
 		const crm = policyHead + `id: crm
 extends: core.http.bearer
@@ -306,7 +319,7 @@ parameters:
 			"a/crm.yaml":   crm,
 			"a/crm-b.yaml": head + "resolve: partial\nmetadata: { envName: CRM_KEY }\n",
 			"a/chat.yaml":  bindingHead + "id: chat\npolicy: core.http.bearer\nparameters: { token: env://CHAT, hosts: [chat.example.com] }\n",
-			"b/mine.yaml":  head + "resolve: partial\nparameters: { token: file://token }\n",
+			"b/mine.yaml":  head + "resolve: partial\nparameters: { token: file://token, region: us }\n",
 			"b/crm.yaml":   crm,
 			"b/token":      "s3cret-of-b\n",
 			"c/crm.yaml":   "# the same\n" + crm,

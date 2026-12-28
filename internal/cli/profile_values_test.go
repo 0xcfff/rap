@@ -59,7 +59,7 @@ parameters:
 			"whole.yaml":  head + "parameters: { database: " + database + ", username: " + username + ", password: env://DB_PASSWORD }\n",
 			"a.yaml":      head + "resolve: partial\nparameters: { database: " + database + " }\n",
 			"b.yaml":      head + "parameters: { username: " + username + ", password: env://DB_PASSWORD }\n",
-			"core-a.yaml": bindingHead + "id: db\npolicy: core.db.postgres\nresolve: partial\nparameters: { host: db.example.com, password: env://DB_PASSWORD }\n",
+			"core-a.yaml": bindingHead + "id: db\npolicy: core.db.postgres\nresolve: partial\nparameters: { host: db.example.com, port: 5432, password: env://DB_PASSWORD }\n",
 			"core-b.yaml": bindingHead + "id: db\npolicy: core.db.postgres\nparameters: { database: " + database + ", username: " + username + " }\n",
 		})
 		want := succeed("render", "--bindings", "whole.yaml", "--template", databaseTemplate)

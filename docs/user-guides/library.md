@@ -94,21 +94,27 @@ second, err := engine.Seal(ctx, []rap.Binding{{
 
 A policy cannot be made in code: write it to a file, or use one from Git.
 
-## Decide about a secret that everyone could read
+## Decide about risks
 
-`Seal` fails if a secret is also in a readable field of the profile. Set `OnReadableSecret` to decide about each case yourself. This accepts it in the parameters of the first binding, such as a user name that is the same as the password, and nowhere else:
+`Seal` fails if a secret could reach somebody who must not have it. Set `OnRisk` to decide about each case yourself. It gets one of these:
+
+- `*rap.ReadableSecretError`: a secret is also in a readable field of the profile.
+- `*rap.OpenHostError`: a binding adds a secret while [the host for it is still open](profiles.md#three-parties), with the fields `Binding`, `Variable` and `Hosts`.
+
+This accepts a readable secret in the parameters of the first binding, such as a user name that is the same as the password, and nowhere else:
 
 ```go
 options := rap.SealOptions{
 	Recipients: []string{key.Recipient().String()},
-	OnReadableSecret: func(e *rap.ReadableSecretError) bool {
-		fmt.Println(e)
-		return e.Field == "bindings[0].parameters"
+	OnRisk: func(risk error) bool {
+		fmt.Println(risk)
+		var readable *rap.ReadableSecretError
+		return errors.As(risk, &readable) && readable.Field == "bindings[0].parameters"
 	},
 }
 ```
 
-If it returns false for one, `Seal` fails with a `*rap.ReadableSecretError` for each refused case. `errors.As` finds it.
+If it returns false for one, `Seal` fails with the error of each refused case. `errors.As` finds it.
 
 ## What to use
 

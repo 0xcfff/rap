@@ -90,7 +90,7 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 		return nil
 	})
 	fs.Var(&output, "output", "`file` for the profile (default: stdout)")
-	fs.BoolVar(&force, "force", false, "write the profile also if a secret is in a field that everyone can read, with a warning; changes nothing else")
+	fs.BoolVar(&force, "force", false, "write the profile also if a secret is in a field that everyone can read, or if a host that it goes to is still open, with a warning; changes nothing else")
 	rest, err := parseFlags(inv, fs, args)
 	if err != nil {
 		return err
@@ -131,8 +131,8 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 	}
 	options := rap.SealOptions{Recipients: recipients, Metadata: meta, Completes: completes}
 	if force {
-		options.OnReadableSecret = func(e *rap.ReadableSecretError) bool {
-			warn(inv, "seal", e.Error())
+		options.OnRisk = func(risk error) bool {
+			warn(inv, "seal", risk.Error())
 			return true
 		}
 	}

@@ -36,10 +36,12 @@ type SealOptions struct {
 	// Completes are the profile to add to and those that it completes itself,
 	// in any order.
 	Completes []ProfileFile
-	// OnReadableSecret is called for each place where a secret is also in a field
-	// that everyone can read, and says whether to go on. If it returns false once,
-	// or is nil, Seal fails with these errors and returns no profile.
-	OnReadableSecret func(*ReadableSecretError) (goOn bool)
+	// OnRisk is called for each place where a secret could reach somebody who
+	// must not have it, and says whether to go on. If it returns false once, or is
+	// nil, Seal fails with these errors and returns no profile. Each is a
+	// *ReadableSecretError or an *OpenHostError; return false for a type that you
+	// do not know, as others can be added.
+	OnRisk func(risk error) (goOn bool)
 }
 
 // ReadableSecretError says that a secret is also in a readable field of the
@@ -53,6 +55,21 @@ type ReadableSecretError struct {
 func (e *ReadableSecretError) Error() string { return e.Problem.Error() }
 
 func (e *ReadableSecretError) Unwrap() error { return e.Problem }
+
+// OpenHostError says that a binding adds a secret while a variable that is a part
+// of a host or port for it has no value yet, also if it has a default. Whoever
+// adds the next file can then choose where the secret goes. Problem is also what
+// errors.As gives for an *Error.
+type OpenHostError struct {
+	Problem  *Error
+	Binding  string   // its ID
+	Variable string   // such as "region"
+	Hosts    []string // as far as they are known, such as "{{ .region }}.example.com"
+}
+
+func (e *OpenHostError) Error() string { return e.Problem.Error() }
+
+func (e *OpenHostError) Unwrap() error { return e.Problem }
 
 // Seal reads the secrets of the bindings and returns a sealed profile. With Completes the bindings fill open variables of the
 // partial bindings with the same ID; no private key is needed for that. What is
@@ -93,7 +110,7 @@ func (e *Engine) Seal(ctx context.Context, bindings []Binding, o SealOptions) ([
 		return nil, errors.New("no recipient to seal for")
 	}
 
-	s := sealing{engine: e, out: &document.Profile{Source: diag.Source{File: metaFlag}, Metadata: map[string]any{}}}
+	s := sealing{engine: e, goOn: o.OnRisk, out: &document.Profile{Source: diag.Source{File: metaFlag}, Metadata: map[string]any{}}}
 	for k, v := range o.Metadata {
 		s.out.Metadata[k] = v
 	}
@@ -106,7 +123,7 @@ func (e *Engine) Seal(ctx context.Context, bindings []Binding, o SealOptions) ([
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkReadable(o.OnReadableSecret); err != nil {
+	if err := s.checkReadable(); err != nil {
 		return nil, err
 	}
 	plain, err := s.out.Encode()
@@ -147,10 +164,14 @@ const metaFlag = "--meta"
 // sealing collects the content of a new profile.
 type sealing struct {
 	engine *Engine
+	goOn   func(risk error) bool // can be nil
 	out    *document.Profile
 	// secrets are all secret values that went into it.
 	secrets []policy.Filled
 }
+
+// accepts asks the caller about a risk.
+func (s *sealing) accepts(risk error) bool { return s.goOn != nil && s.goOn(risk) }
 
 func (s *sealing) pointers() policy.Pointers { return s.engine.pointers(ReadSecrets) }
 
@@ -164,6 +185,15 @@ func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) err
 	)
 	for _, b := range bindings {
 		s.engine.warnOfSchemes(b)
+		// First without the secrets, so that none is read if something is wrong.
+		unread, err := s.engine.evaluator.Evaluate(ctx, b, s.engine.pointers(SkipSecrets))
+		if err == nil && b.Partial {
+			err = s.checkOpenHosts(ctx, b)
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		r, err := s.engine.evaluator.Evaluate(ctx, b, s.pointers())
 		if err != nil {
 			errs = append(errs, err)
@@ -176,11 +206,6 @@ func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) err
 			continue
 		}
 		s.addSecrets(filled)
-		unread, err := s.engine.evaluator.Evaluate(ctx, b, s.engine.pointers(SkipSecrets))
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
 		checked = append(checked, unread)
 		out := document.ProfileBinding{
 			Source: b.Source, ID: b.ID, ResolvedFrom: b.Policy, Policy: r.Policy, Partial: b.Partial, Metadata: b.Metadata,
@@ -210,6 +235,43 @@ func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) err
 	}
 	s.out.Policies = carry.policies
 	return s.finish(errs, resolved, checked)
+}
+
+// checkOpenHosts is openHosts for a binding of a first profile.
+func (s *sealing) checkOpenHosts(ctx context.Context, b document.Binding) error {
+	filled, err := s.engine.evaluator.Fill(ctx, b, s.engine.pointers(SkipSecrets))
+	if err != nil || !hasSecret(filled) {
+		return err
+	}
+	result, err := s.engine.evaluator.Outline(ctx, b, filled)
+	if err != nil {
+		return err
+	}
+	return s.openHosts(b, filled, result)
+}
+
+// openHosts makes sure that every host for the secrets that b adds is final,
+// unless the caller accepts it. filled are the values of all profiles so far, and
+// result is what they give. A variable with a default is open too: a later
+// profile can still fill it.
+func (s *sealing) openHosts(b document.Binding, filled []policy.Filled, result *policy.Outline) error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(result.HostVars)) {
+		if slices.ContainsFunc(filled, func(f policy.Filled) bool { return f.Name == name }) {
+			continue
+		}
+		risk := &OpenHostError{Binding: b.ID, Variable: name, Hosts: result.Given.Hosts}
+		errors.As(b.Source.Errorf(diag.Join("parameters", name),
+			"is still open, so whoever adds the next file can choose where the secrets of binding %q go: now to %s; give it a value", b.ID, hostList(result.Given.Hosts)), &risk.Problem)
+		if !s.accepts(risk) {
+			errs = append(errs, risk)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func hasSecret(filled []policy.Filled) bool {
+	return slices.ContainsFunc(filled, func(f policy.Filled) bool { return f.Secret })
 }
 
 // finish checks all bindings of the profile together. checked are the same as
@@ -263,9 +325,9 @@ func setValue(b *document.ProfileBinding, name string, value any, secret bool) {
 const minSearched = 8
 
 // checkReadable makes sure that no secret is in the part of the profile that
-// everyone can read, such as metadata, unless goOn accepts it. It warns of
+// everyone can read, such as metadata, unless the caller accepts it. It warns of
 // secrets that are empty.
-func (s *sealing) checkReadable(goOn func(*ReadableSecretError) bool) error {
+func (s *sealing) checkReadable() error {
 	var errs []error
 	type place struct{ file, field, readable string }
 	seen := map[place]bool{}
@@ -289,7 +351,7 @@ func (s *sealing) checkReadable(goOn func(*ReadableSecretError) bool) error {
 				seen[at] = true
 				err := &ReadableSecretError{Field: field}
 				errors.As(secret.Source.Errorf(secret.Field, "the secret is also in %s of the profile, where everyone can read it", field), &err.Problem)
-				if goOn == nil || !goOn(err) {
+				if !s.accepts(err) {
 					errs = append(errs, err)
 				}
 			})
@@ -429,8 +491,12 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 		if !adds {
 			continue
 		}
-		if slices.ContainsFunc(unread, func(f policy.Filled) bool { return f.Secret }) {
-			result, err := evaluator.Outline(ctx, b, slices.Concat(m.filled, unread))
+		if hasSecret(unread) {
+			all := slices.Concat(m.filled, unread)
+			result, err := evaluator.Outline(ctx, b, all)
+			if err == nil {
+				err = s.openHosts(b, all, result)
+			}
 			if err == nil {
 				err = s.warnOfHosts(ctx, m, own, given, result)
 			}

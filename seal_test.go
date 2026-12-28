@@ -396,7 +396,7 @@ parameters:
 			Entry("without the white space around it", "parameters: { token: env://WITH_SPACE, hosts: [a.example.com] }\nmetadata: { note: s3cret-text }\n", "bindings[0].metadata", nil),
 			Entry("in the metadata of a binding", "parameters: { token: env://TOKEN, hosts: [a.example.com] }\nmetadata: { note: s3cret-value }\n", "bindings[0].metadata", nil),
 			Entry("in a parameter", "parameters: { token: env://TOKEN, hosts: [a.example.com], prefix: env://TOKEN }\n", "bindings[0].parameters", nil),
-			Entry("in a partial binding", "resolve: partial\nparameters: { token: env://TOKEN, prefix: env://TOKEN }\n", "bindings[0].parameters", nil),
+			Entry("in a partial binding", "resolve: partial\nparameters: { token: env://TOKEN, hosts: [a.example.com], prefix: env://TOKEN }\n", "bindings[0].parameters", nil),
 		)
 
 		Describe("with a caller that decides about each repeated secret", func() {
@@ -410,7 +410,12 @@ parameters:
 				o := to(key("key.txt"))
 				o.Metadata = map[string]string{"note": "s3cret-other"}
 				if goOn != nil {
-					o.OnReadableSecret = func(e *rap.ReadableSecretError) bool { found = append(found, e); return goOn(e) }
+					o.OnRisk = func(risk error) bool {
+						var e *rap.ReadableSecretError
+						Expect(errors.As(risk, &e)).To(BeTrue())
+						found = append(found, e)
+						return goOn(e)
+					}
 				}
 				return sealFiles(engine(map[string]string{"TOKEN": secretValue, "OTHER": "s3cret-other"}), o, "b.yaml")
 			}
@@ -808,7 +813,11 @@ bindings:
 	// A and B have different versions of a policy. The first party gives the
 	// parameters a, the second b; all of B's secrets are s3cret-of-b.
 	Describe("compare the policy of the second party with the copy", func() {
-		var warnings []string
+		var (
+			warnings []string
+			onRisk   func(error) bool
+		)
+		BeforeEach(func() { onRisk = nil })
 		complete := func(theirs, mine fakeGit, a, b string) (first, second rap.ProfileFile, err error) {
 			GinkgoHelper()
 			write(map[string]string{
@@ -830,6 +839,7 @@ bindings:
 			e.UseLoader(mine)
 			o := completing(first)
 			o.Recipients = []string{public}
+			o.OnRisk = onRisk
 			data, err := sealFiles(e, o, "b.yaml")
 			if err != nil {
 				Expect(reads).To(BeZero(), "a secret was read before the policy was compared")
@@ -885,7 +895,8 @@ bindings:
 			Entry("a stricter check of the server", db+"  host: Db.example.com\n", db+"  host: db.example.com\n  sslmode: require\n", "", "password: env://KEY", "db.example.com:5432"),
 		)
 
-		It("and accept a host that is open in both versions with the same expression", func() {
+		It("and accept a host that is open in both versions with the same expression, if the caller does", func() {
+			onRisk = func(risk error) bool { return errors.As(risk, new(*rap.OpenHostError)) }
 			_, _, err := complete(one(bearer+"  hosts: ['{{ .region }}.example.com']\n  header: X-Key\n"), one(bearer+"  hosts: ['{{ .region }}.example.com']\n"), "", token)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(warnings).To(ConsistOf(ContainSubstring("both send the secrets to {{ .region }}.example.com")))
@@ -1021,6 +1032,77 @@ bindings:
 			Expect(complete(hosts, "hosts: [a.example.com, b.example.com], header: X-A", hosts, "hosts: [B.example.com, 'a.example.com:443'], header: X-B, token: env://KEY")).To(Succeed())
 			const unused = ": differs from the value in a.yaml.profile, which is final: yours is not used"
 			Expect(warnings).To(Equal([]string{"b.yaml:6: parameters.header" + unused, "b.yaml:6: parameters.hosts" + unused}))
+		})
+	})
+
+	Describe("with a host that is open while a secret is added", func() {
+		const (
+			head   = bindingHead + "id: x\npolicy: ./p.yaml\nresolve: partial\n"
+			http   = policyHead + "id: p\nextends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: ['{{ .region }}.example.com'], header: '{{ .header }}' }\n"
+			byDef  = "vars: { region: { default: eu } }\n" + "extends"
+			db     = policyHead + "id: p\nextends: core.db.postgres\nparameters: { host: '{{ .host }}', port: '{{ var \"port\" }}', database: d, username: u, password: '{{ var \"password\" }}' }\n"
+			reason = "is still open, so whoever adds the next file can choose where the secrets of binding \"x\" go: now to "
+		)
+		var (
+			reads int
+			risks []error
+		)
+		try := func(goOn bool, policy, first, second string) error {
+			GinkgoHelper()
+			reads, risks = 0, nil
+			e, err := rap.New(rap.Options{LookupEnv: func(string) (string, bool) { reads++; return secretValue, true }})
+			Expect(err).NotTo(HaveOccurred())
+			write(map[string]string{"p.yaml": policy, "a.yaml": head + "parameters: { " + first + " }\n", "b.yaml": head + "parameters: { " + second + " }\n"})
+			o := to(key("key.txt"))
+			file := "a.yaml"
+			if second != "" {
+				o = completing(seal(e, o, "a.yaml"))
+				file = "b.yaml"
+			}
+			o.OnRisk = func(risk error) bool { risks = append(risks, risk); return goOn }
+			_, err = sealFiles(e, o, file)
+			return err
+		}
+
+		DescribeTable("is refused before a secret is read, unless the caller accepts it", func(policy, first, second, variable, hosts string) {
+			err := try(false, policy, first, second)
+			file := "a.yaml"
+			if second != "" {
+				file = "b.yaml"
+			}
+			expectProblem(err, file, "parameters."+variable, reason+hosts+"; give it a value")
+			var open *rap.OpenHostError
+			Expect(errors.As(err, &open)).To(BeTrue())
+			Expect([]string{open.Binding, open.Variable, strings.Join(open.Hosts, ", ")}).To(Equal([]string{"x", variable, hosts}))
+			Expect(reads).To(BeZero())
+
+			Expect(try(true, policy, first, second)).To(Succeed())
+			Expect(risks).NotTo(BeEmpty())
+			Expect(reads).NotTo(BeZero())
+		},
+			Entry("by the first party", http, "token: env://T", "", "region", "{{ .region }}.example.com"),
+			Entry("by the second party", http, "header: X-A", "token: env://T", "region", "{{ .region }}.example.com"),
+			Entry("with a default", strings.Replace(http, "extends", byDef, 1), "token: env://T", "", "region", "{{ .region }}.example.com"),
+			Entry("with a default, by the second party", strings.Replace(http, "extends", byDef, 1), "header: X-A", "token: env://T", "region", "{{ .region }}.example.com"),
+			Entry("the host of a database", db, "port: 5432, password: env://T", "", "host", "{{ .host }}:5432"),
+			Entry("the port of a database", db, "host: db.example.com, password: env://T", "", "port", "db.example.com:{{ .port }}"),
+		)
+
+		DescribeTable("is no question", func(first, second string) {
+			Expect(try(false, http, first, second)).To(Succeed())
+			Expect(risks).To(BeEmpty())
+		},
+			Entry("if the first party adds no secret", "header: X-A", ""),
+			Entry("if the first party gives the host", "token: env://T, region: eu", ""),
+			Entry("if the second party adds no secret", "header: X-A", "region: eu"),
+			Entry("if the second party gives the host too", "header: X-A", "token: env://T, region: eu"),
+			Entry("if the first party gave the host", "region: eu", "token: env://T"),
+		)
+
+		It("is refused without a caller that decides", func() {
+			write(map[string]string{"p.yaml": http, "a.yaml": head + "parameters: { token: env://T }\n"})
+			_, err := sealFiles(engine(map[string]string{"T": secretValue}), to(key("key.txt")), "a.yaml")
+			expectProblem(err, "a.yaml", "parameters.region", reason)
 		})
 	})
 
