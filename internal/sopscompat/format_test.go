@@ -239,6 +239,31 @@ var _ = Describe("The format: a text", func() {
 		})
 	}
 
+	// sops changes such names when it writes its own file, see page. They are not
+	// in texts, which would give other random files for every seed.
+	for _, text := range []string{"\n#", "\n\n#", "\n\n# a", "\n #", "\n\n#\nb", "  #\n"} {
+		quoted := strconv.QuoteToASCII(text)
+		for _, level := range levels {
+			It("like a comment after line breaks: "+quoted+" "+level.name, func() {
+				for _, content := range []string{
+					`? ` + quoted + ` : x`, // the first name in a map is written in another way
+					`? ` + quoted + ` : {secretValue: made-up}, secretValue: made-up`,
+					`secretValue: ` + quoted + `, ? ` + quoted + ` : [` + quoted + `, x]`,
+					`x: ` + quoted + `, secretValue: made-up, y: [` + quoted + `, [` + quoted + `]]`,
+				} {
+					seals(block(strings.ReplaceAll(level.text, "@", content)))
+				}
+			})
+		}
+	}
+
+	It("with a line separator at the very end of the file", func() {
+		for _, end := range []string{`\u2028`, `\u2029`, `\u0085`, `\n\u2028`} {
+			seals(`secretValue: "made\nup` + end + "\"\n")
+			seals(`x: "made\nup` + end + "\"\n")
+		}
+	})
+
 	It("of 1 MiB", func() {
 		seals(`{a: x, secretValue: "` + strings.Repeat("made-up ", 1<<17) + `", b: "` + strings.Repeat("readable ", 1<<16) + `"}`)
 	})

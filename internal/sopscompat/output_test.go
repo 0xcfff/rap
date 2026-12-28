@@ -99,6 +99,23 @@ var _ = Describe("What sops does wrong with its own files", func() {
 		Entry("several lines with a space first", "a: [\" a\\nb\"]\n"),
 	)
 
+	DescribeTable("it opens, but with another name", func(name string) {
+		id := ordinary()
+		plain := []byte(block("{a: [{? " + strconv.QuoteToASCII(name) + " : x, secretValue: made-up}]}"))
+		own, err := id.sopsEncrypt(plain)
+		Expect(err).NotTo(HaveOccurred())
+		data, err := id.sopsJSON(own)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(differences(readYAML(plain), readJSON(data))).NotTo(BeEmpty(), "sops keeps the name now: correct "+page)
+		seals(string(plain)) // the one by rap keeps it
+	},
+		Entry("line breaks, then a #", "\n\n#"),
+		Entry("a line break, then a # and a text", "\n# made-up"),
+		Entry("a line break, a space, then a #", "\n #"),
+		Entry("spaces first, a # and a line break", "  #\n"),
+		Entry("spaces first and a line break", "  made-up\n"),
+	)
+
 	It("writes no infinity as JSON", func() {
 		id := ordinary()
 		for _, v := range []string{".inf", "-.inf", ".nan"} {
