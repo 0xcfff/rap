@@ -47,7 +47,11 @@ func engine(env map[string]string) *rap.Engine {
 }
 
 func resolve(e *rap.Engine, s rap.Secrets, paths ...string) ([]*rap.ResolvedBinding, error) {
-	return e.Resolve(context.Background(), paths, s)
+	bindings, err := e.LoadBindings(paths)
+	if err != nil {
+		return nil, err
+	}
+	return e.Resolve(context.Background(), bindings, s)
 }
 
 func values(b *rap.ResolvedBinding) map[string]any {
@@ -291,7 +295,7 @@ var _ = Describe("The ID and title of a policy", func() {
 			"b.yaml": bindingHead + "id: mine\npolicy: ./leaf.yaml\nparameters: { token: env://T }\n",
 			"a.yaml": bindingHead + "id: mine\npolicy: ./leaf.yaml\nresolve: partial\nparameters: { token: env://T }\n"})
 		for file, field := range map[string]string{"b.yaml": "bindings[0].policyTitle", "a.yaml": "policies[1].title"} {
-			_, err := engine(map[string]string{"T": secretValue}).Seal(context.Background(), []string{file}, to(key("key.txt")))
+			_, err := sealFiles(engine(map[string]string{"T": secretValue}), to(key("key.txt")), file)
 			expectProblem(err, file, "parameters.token", "also in "+field+" of the profile")
 		}
 	})

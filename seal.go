@@ -54,18 +54,17 @@ func (e *ReadableSecretError) Error() string { return e.Problem.Error() }
 
 func (e *ReadableSecretError) Unwrap() error { return e.Problem }
 
-// Seal reads the bindings in files and folders with their secrets and returns a
-// sealed profile. With Completes the bindings fill open variables of the
+// Seal reads the secrets of the bindings and returns a sealed profile. With Completes the bindings fill open variables of the
 // partial bindings with the same ID; no private key is needed for that. What is
 // not open there is left out and not read; nothing to add is an error.
 // Options.Warn gets what Warnings returns for all bindings of the profile, those
 // of Completes included.
-func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byte, error) {
-	bindings, err := document.LoadBindings(paths, e.warn)
+func (e *Engine) Seal(ctx context.Context, bindings []Binding, o SealOptions) ([]byte, error) {
+	list, err := documents(bindings)
 	if err != nil {
 		return nil, err
 	}
-	if len(bindings) == 0 {
+	if len(list) == 0 {
 		return nil, errors.New("there are no bindings to seal")
 	}
 	// Everything about the recipients comes first: before a secret is read, and
@@ -99,10 +98,10 @@ func (e *Engine) Seal(ctx context.Context, paths []string, o SealOptions) ([]byt
 		s.out.Metadata[k] = v
 	}
 	if len(c) == 0 {
-		err = s.bindings(ctx, bindings)
+		err = s.bindings(ctx, list)
 	} else {
 		s.out.Completes = c[len(c)-1].hash
-		err = s.complete(ctx, c, bindings)
+		err = s.complete(ctx, c, list)
 	}
 	if err != nil {
 		return nil, err
@@ -450,12 +449,19 @@ func (s *sealing) stillOpen(m mergedBinding, b document.Binding) document.Bindin
 		}
 	}
 	for _, f := range m.filled {
-		leaveOut(b.Parameters, "parameters", f.Name, f.Value, f.Source.File, !f.Secret && !s.isPointer(b.Parameters[f.Name]))
+		leaveOut(b.Parameters, "parameters", f.Name, f.Value, f.Source.File, !f.Secret && s.isReadable(b.Parameters[f.Name]))
 	}
 	for _, name := range slices.Sorted(maps.Keys(m.binding.Metadata)) {
 		leaveOut(b.Metadata, "metadata", name, m.binding.Metadata[name], "an earlier profile", true)
 	}
 	return b
+}
+
+// isReadable reports whether a value of a binding is neither a pointer nor a
+// Secret, so that it can be compared and shown.
+func (s *sealing) isReadable(value any) bool {
+	_, isSecret := value.(SecretValue)
+	return !isSecret && !s.isPointer(value)
 }
 
 func (s *sealing) isPointer(value any) bool {

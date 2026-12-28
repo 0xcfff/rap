@@ -2,8 +2,11 @@
 // say how a system is accessed, with bindings, which say where the secrets
 // are, and renders the result through templates.
 //
-// New returns an Engine. Its method Resolve reads bindings and returns them
-// with their values, Render fills a template with them, and Seal writes them to
+// A Binding is made in code, where Secret marks a secret, or read from files with
+// Engine.LoadBindings.
+//
+// New returns an Engine. Its method Resolve returns bindings with their values,
+// Render fills a template with them, and Seal writes them to
 // an encrypted profile for another party. Unseal opens a profile, and
 // ResolveProfile returns its bindings for Render. Describe, Resolve with
 // SkipSecrets and CheckProfiles check and show without reading a secret, and
@@ -39,7 +42,8 @@ import (
 )
 
 type (
-	// Error is a problem in a file, with the fields File, Line (0 if unknown),
+	// Error is a problem in a file or in a Binding made in code, with the fields
+	// File, which is `binding "crm"` for the latter, Line (0 if unknown),
 	// Field (such as "bindings[1].parameters.token", empty for the whole file)
 	// and Reason. Use errors.As to get it; several can be joined.
 	Error = diag.Error
@@ -64,7 +68,8 @@ type (
 	// ResolvedBinding is a binding resolved to its core policy. Its fields are
 	// ID; ResolvedFrom, the reference in the binding; PolicyID and PolicyTitle,
 	// those of the policy that it names; Policy, the name of the core policy; Parameters, a list of Parameter with every value, defaults
-	// included; Metadata; and Source, the file it comes from. For a partial
+	// included; Metadata; and Source, whose field File names the file it comes from
+	// or, for a Binding made in code, the binding. For a partial
 	// binding Open lists the variables without a value in it, also those with a
 	// default, and Fixed the parameters as far as they do not depend on those.
 	ResolvedBinding = policy.ResolvedBinding
@@ -206,13 +211,12 @@ func (e *Engine) Describe(ctx context.Context, ref string, set map[string]any) (
 	return e.evaluator.Describe(ctx, ref, set)
 }
 
-// Resolve reads the bindings in files and folders and resolves them to their
-// core policies. It reports the problems of all bindings, joined. Values that
+// Resolve resolves bindings to their core policies. It reports the problems of all bindings, joined. Values that
 // are not read are not checked: only ReadSecrets finds what is wrong with them.
-// Options.Warn is called for what is no error: a folder or list without bindings,
-// and a secret for templates that looks like a pointer without a resolver.
-func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*ResolvedBinding, error) {
-	bindings, err := document.LoadBindings(paths, e.warn)
+// Options.Warn is called for a secret for templates that looks like a pointer
+// without a resolver, which is no error.
+func (e *Engine) Resolve(ctx context.Context, bindings []Binding, s Secrets) ([]*ResolvedBinding, error) {
+	list, err := documents(bindings)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +224,7 @@ func (e *Engine) Resolve(ctx context.Context, paths []string, s Secrets) ([]*Res
 		result []*ResolvedBinding
 		errs   []error
 	)
-	for _, b := range bindings {
+	for _, b := range list {
 		e.warnOfSchemes(b)
 		r, err := e.evaluator.Evaluate(ctx, b, e.pointers(s))
 		if err != nil {
@@ -319,6 +323,15 @@ func (p pointers) NoResolver(value string) string {
 }
 
 func (p pointers) Value(ctx context.Context, ptr policy.Pointer) (any, error) {
+	if ptr.Given != nil {
+		switch p.secrets {
+		case ReadSecrets:
+			return ptr.Given.Value, nil
+		case FakeSecrets: // a list or map keeps its form
+			return policy.StandIn{Value: fake(ptr.Given.Value, fakeText(ptr.Binding, ptr.Name))}, nil
+		}
+		return policy.StandIn{Value: secretText}, nil
+	}
 	if name, ok := p.registry.File(ptr.Text, ptr.File); ok {
 		p.files.add(name)
 	}
@@ -340,9 +353,11 @@ func (s Secrets) standIn(ptr policy.Pointer) any {
 	case ptr.Type == document.Boolean:
 		return true
 	default:
-		return fmt.Sprintf("fake-%s-%s", ptr.Binding, ptr.Name)
+		return fakeText(ptr.Binding, ptr.Name)
 	}
 }
+
+func fakeText(binding, name string) string { return fmt.Sprintf("fake-%s-%s", binding, name) }
 
 const secretText = "<secret>"
 
@@ -357,7 +372,7 @@ func hide(b *ResolvedBinding, s Secrets) {
 		case s == SkipSecrets:
 			p.Value = secretText
 		default:
-			p.Value = fake(p.Value, fmt.Sprintf("fake-%s-%s", b.ID, p.Name))
+			p.Value = fake(p.Value, fakeText(b.ID, p.Name))
 		}
 		p.StandIn = true
 	}

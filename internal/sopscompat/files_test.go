@@ -251,7 +251,9 @@ func (k kindOfFile) seal() (files []rap.ProfileFile, keys []identity, err error)
 			o.Metadata, o.Completes = nil, files // sealed for the recipients of the first one
 		}
 		name := string(rune('a'+i)) + ".yaml"
-		data, err := engine.Seal(context.Background(), []string{write(name, s.bindings)}, o)
+		bindings, err := engine.LoadBindings([]string{write(name, s.bindings)})
+		Expect(err).NotTo(HaveOccurred())
+		data, err := engine.Seal(context.Background(), bindings, o)
 		if err != nil {
 			return nil, nil, err
 		}

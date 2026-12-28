@@ -4,6 +4,7 @@ package render
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"text/template"
@@ -79,7 +80,7 @@ func mergeValues(bindings []*policy.ResolvedBinding, files []*document.Values) (
 	for _, f := range files {
 		for _, name := range slices.Sorted(maps.Keys(f.Data)) {
 			if o := owner[name]; o != nil {
-				errs = append(errs, f.Source.Errorf(diag.Join("", name), "binding %q in %s has the same name", o.ID, o.Source.File))
+				errs = append(errs, f.Source.Errorf(diag.Join("", name), "%s has the same name", place(o)))
 				continue
 			}
 			merged[name] = clone(f.Data[name])
@@ -106,7 +107,7 @@ func secretNames(bindings []*policy.ResolvedBinding, add func(policy.Parameter))
 		}
 		for _, p := range b.Parameters {
 			if o := owner[p.Name]; o != nil {
-				errs = append(errs, b.Source.Errorf(diag.Join("parameters", p.Name), "binding %q in %s has the same name", o.ID, o.Source.File))
+				errs = append(errs, b.Source.Errorf(diag.Join("parameters", p.Name), "%s has the same name", place(o)))
 				continue
 			}
 			owner[p.Name] = b
@@ -114,6 +115,14 @@ func secretNames(bindings []*policy.ResolvedBinding, add func(policy.Parameter))
 		}
 	}
 	return owner, errors.Join(errs...)
+}
+
+// place names a binding and its file, if it has one.
+func place(b *policy.ResolvedBinding) string {
+	if b.Source.InCode {
+		return b.Source.File
+	}
+	return fmt.Sprintf("binding %q in %s", b.ID, b.Source.File)
 }
 
 func checkComplete(bindings []*policy.ResolvedBinding) error {

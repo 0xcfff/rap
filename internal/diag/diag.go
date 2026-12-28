@@ -16,7 +16,7 @@ import (
 // Error is a problem in a file. Reason never contains a secret or a value that
 // might be one: name the field, not what is in it.
 type Error struct {
-	File   string // as the user can find it: a path or a policy address
+	File   string // as the user can find it: a path, a policy address or, for one made in code, the binding
 	Line   int    // 1-based; 0 if unknown
 	Field  string // e.g. "bindings[1].parameters.token"; empty for the whole file
 	Reason string
@@ -93,6 +93,8 @@ type Source struct {
 	// Lines maps full field paths, made with Join and Prefix included, to line
 	// numbers.
 	Lines map[string]int
+	// InCode is set for a binding that is in no file. File is then its name.
+	InCode bool
 }
 
 // Errorf returns an *Error for a field, given relative to the document, such

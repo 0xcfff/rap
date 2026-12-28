@@ -35,7 +35,7 @@ var _ = Describe("LoadBindings", func() {
 		var positions []string
 		for i := range got {
 			positions = append(positions, got[i].Source.Errorf("parameters.token", "bad").Error())
-			got[i].Source = diag.Source{}
+			got[i].Source, got[i].Base = diag.Source{}, ""
 		}
 		Expect(positions).To(Equal([]string{
 			list + ":7: bindings[0].parameters.token: bad",
@@ -64,7 +64,8 @@ var _ = Describe("LoadBindings", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(b).To(HaveLen(1))
 			Expect(b[0].Source.File).To(Equal(file))
-			b[0].Source = diag.Source{}
+			Expect(b[0].Base).To(Equal(file))
+			b[0].Source, b[0].Base = diag.Source{}, ""
 			return b[0]
 		}
 		Expect(load("single.yaml")).To(Equal(load("list.yaml")))

@@ -66,6 +66,12 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - A download has a time limit. `git` runs in a session of its own, so its children end with it; on Windows only `git` itself is ended.
 - `git` runs without a terminal and with a list of allowed transports. Its error output is shown without URLs, as a redirect in the user's setup can hold credentials.
 
+## Bindings in code
+
+- `rap.Binding` is the only form of a binding in the public package. `Engine.LoadBindings` makes it from files, `documents` in `bindings.go` checks and copies it for the other packages. Everything after that is the same for both.
+- `document.SecretValue` holds a secret given in code behind a function, because `fmt` prints the unexported fields of a struct that contains it. The evaluator takes it as a pointer that is resolved already: it asks `policy.Pointers` whether to use the value or a stand-in.
+- `diag.Source.InCode` marks a binding without a file. Its `File` is then `binding "{id}"`; a message that says where a binding is has to look at the mark.
+
 ## Values that are not read
 
 `validate`, `show` and `--fake-secrets` read no pointer. The evaluator marks what a stand-in feeds, also as part of a text, and leaves it out of every check of content. A new check has to do this too: in `internal/policy/core.go`, use `checkKnown` or `canCheck`. A run that reads the values checks all of them.

@@ -50,11 +50,14 @@ type Var struct {
 
 // Binding is a PolicyBinding or one entry of PolicyBindings.
 type Binding struct {
-	Source     diag.Source
+	Source diag.Source
+	// Base is a file, which may not exist, in the folder where a local policy and
+	// a relative file:// pointer start.
+	Base       string
 	ID         string
-	Policy     string // the reference as written
-	Parameters map[string]any
-	Partial    bool // resolve: partial
+	Policy     string         // the reference as written
+	Parameters map[string]any // can have a SecretValue if it was made in code
+	Partial    bool           // resolve: partial
 	Metadata   map[string]any
 }
 

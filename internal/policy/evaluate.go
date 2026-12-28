@@ -98,7 +98,7 @@ func (l *level) given(at origin, name string, raw any) (*value, error) {
 // except for what p gives as a StandIn. It reads no pointer if it finds a
 // problem without that.
 func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers) (*ResolvedBinding, error) {
-	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Source.File})
+	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Base})
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +175,7 @@ func anyNames(at origin, raw map[string]any, p Pointers) (map[string]*value, err
 	for _, name := range slices.Sorted(maps.Keys(raw)) {
 		at := at.key(name)
 		v, err := bound(at, raw[name], p)
-		if err == nil && raw[name] == nil {
+		if err == nil && v.kind == scalar && v.scalar == nil {
 			err = at.errorf("must have a value, not null")
 		}
 		if err != nil {
@@ -190,6 +190,17 @@ func anyNames(at origin, raw map[string]any, p Pointers) (map[string]*value, err
 
 // bound reads a value of a binding. Strings in it are never expressions.
 func bound(at origin, raw any, p Pointers) (*value, error) {
+	if s, ok := raw.(document.SecretValue); ok {
+		plain, err := s.Reveal()
+		if err != nil {
+			return nil, at.errorf("%v", err)
+		}
+		v, err := newValue(at, plain, nil)
+		if err == nil {
+			v.given, v.secret = true, true
+		}
+		return v, err
+	}
 	v, err := newValue(at, raw, nil)
 	if err != nil || p == nil {
 		return v, err
@@ -213,23 +224,29 @@ func nestedPointer(v *value, p Pointers) error {
 	return nil
 }
 
-// readPointers replaces the pointers in values with what they point to. variable
-// gives the type and secrecy that a name asks for.
+// readPointers replaces the pointers in values with what they point to, and
+// secrets given in code with stand-ins if p does not read secrets. variable gives the type and secrecy that a name asks for.
 func readPointers(ctx context.Context, b document.Binding, p Pointers, values map[string]*value, variable func(name string) Variable) error {
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		pointer := values[name]
-		if !pointer.pointer {
+		if !pointer.pointer && !pointer.given {
 			continue
 		}
 		open := variable(name)
-		text := pointer.scalar.(string)
+		text, _ := pointer.scalar.(string)
+		if pointer.given {
+			text = ""
+		}
 		raw, err := p.Value(ctx, Pointer{
-			Text: text, File: b.Source.File, Binding: b.ID, Name: name, Type: open.Type, Secret: open.Secret,
+			Text: text, File: b.Base, Binding: b.ID, Name: name, Type: open.Type, Secret: open.Secret, Given: pointer.givenValue(),
 		})
 		if s, ok := raw.(StandIn); ok && err == nil {
 			values[name] = &value{origin: pointer.origin, scalar: s.Value, secret: open.Secret, standIn: true}
 			continue
+		}
+		if pointer.given && err == nil {
+			continue // it is the value already
 		}
 		if err == nil {
 			if s, ok := raw.(string); ok {
@@ -248,6 +265,14 @@ func readPointers(ctx context.Context, b document.Binding, p Pointers, values ma
 		values[name] = v
 	}
 	return errors.Join(errs...)
+}
+
+// givenValue returns the secret that was given in code.
+func (v *value) givenValue() *Given {
+	if !v.given {
+		return nil
+	}
+	return &Given{v.plain()}
 }
 
 // convert reads a number or boolean from a string. The error does not contain

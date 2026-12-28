@@ -53,7 +53,7 @@ var _ = Describe("LocalLoader", func() {
 
 	It("loads a chain", func() {
 		b := document.Binding{
-			Source: diag.Source{File: testdata + "binding.yaml"}, ID: "crm", Policy: "./crm.yaml",
+			Source: diag.Source{File: "b.yaml"}, Base: testdata + "binding.yaml", ID: "crm", Policy: "./crm.yaml",
 			Parameters: object{"token": "env://T"},
 		}
 		r, err := evaluator.Evaluate(context.Background(), b, &fakePointers{})

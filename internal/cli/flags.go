@@ -86,6 +86,11 @@ func (in *input) files() []string {
 	return names
 }
 
+// load reads the bindings.
+func (in *input) load(engine *rap.Engine) ([]rap.Binding, error) {
+	return engine.LoadBindings(in.bindings)
+}
+
 // engine returns the engine for a command. Its warnings go to stderr.
 func (in *input) engine(inv *Invocation, command string) (*rap.Engine, error) {
 	return rap.New(rap.Options{

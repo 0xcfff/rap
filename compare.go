@@ -41,7 +41,7 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b d
 	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
 		v := b.Parameters[name]
 		values = append(values, policy.Filled{
-			Name: name, Value: v, StandIn: s.isPointer(v), Source: b.Source, Field: diag.Join("parameters", name),
+			Name: name, Value: v, StandIn: !s.isReadable(v), Source: b.Source, Field: diag.Join("parameters", name),
 		})
 	}
 	mine, err := s.engine.evaluator.Outline(ctx, b, values)

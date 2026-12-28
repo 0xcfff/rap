@@ -37,7 +37,7 @@ type Filled struct {
 // Chain loads the policies that a binding needs, starting with its own. It is
 // empty for a core policy.
 func (e *Evaluator) Chain(ctx context.Context, b document.Binding) ([]*Loaded, error) {
-	_, policies, _, err := e.load(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Source.File})
+	_, policies, _, err := e.load(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Base})
 	return policies, err
 }
 
@@ -45,7 +45,7 @@ func (e *Evaluator) Chain(ctx context.Context, b document.Binding) ([]*Loaded, e
 // policy, sorted by name, and reads its pointers. Unlike Evaluate it does not
 // look at the variables that the binding leaves out.
 func (e *Evaluator) Fill(ctx context.Context, b document.Binding, p Pointers) ([]Filled, error) {
-	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Source.File})
+	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Base})
 	if err != nil {
 		return nil, err
 	}
@@ -93,8 +93,15 @@ func (l *level) bind(b document.Binding, p Pointers) (map[string]*value, error) 
 		case v.pointer && (open.Type == document.List || open.Type == document.Object):
 			err = at.errorf("must be %s: a pointer cannot give one", withArticle(open.Type))
 		case v.pointer:
+		case v.given && !open.Secret:
+			err = at.errorf("is not secret in the policy, so a profile and a template would show the secret: give the value without rap.Secret if everyone may read it")
+		case v.given:
+			err = v.checkType(open.Type, nil)
 		case open.Secret:
 			reason := "is secret: use a pointer such as env://NAME, not the value itself"
+			if b.Source.InCode {
+				reason = "is secret: use rap.Secret, or a pointer such as env://NAME, not the value itself"
+			}
 			if s, ok := v.scalar.(string); ok {
 				if hint := p.NoResolver(s); hint != "" {
 					reason += "; if it is a pointer, " + hint
@@ -128,7 +135,7 @@ const (
 // several files. It checks them like Evaluate. Source, ID, ResolvedFrom and
 // Metadata of the result are those of b.
 func (e *Evaluator) EvaluateFilled(ctx context.Context, b document.Binding, filled []Filled, r Require) (*ResolvedBinding, error) {
-	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Source.File})
+	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Base})
 	if err != nil {
 		return nil, err
 	}

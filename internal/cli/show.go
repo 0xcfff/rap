@@ -52,7 +52,11 @@ func show(ctx context.Context, inv *Invocation, args []string) error {
 		}
 		writeDescription(&out, d)
 	} else {
-		bindings, err := engine.Resolve(ctx, in.bindings, rap.SkipSecrets)
+		list, err := in.load(engine)
+		if err != nil {
+			return err
+		}
+		bindings, err := engine.Resolve(ctx, list, rap.SkipSecrets)
 		if err != nil {
 			return err
 		}

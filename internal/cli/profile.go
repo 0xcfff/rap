@@ -136,7 +136,11 @@ func seal(ctx context.Context, inv *Invocation, args []string) error {
 			return true
 		}
 	}
-	result, err := engine.Seal(ctx, in.bindings, options)
+	bindings, err := in.load(engine)
+	if err != nil {
+		return err
+	}
+	result, err := engine.Seal(ctx, bindings, options)
 	if err != nil {
 		return err
 	}

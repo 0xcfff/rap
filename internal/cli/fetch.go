@@ -28,7 +28,11 @@ func fetch(ctx context.Context, inv *Invocation, args []string) error {
 	if err != nil {
 		return err
 	}
-	fetched, err := engine.Fetch(ctx, policies, in.bindings, templates)
+	bindings, err := in.load(engine)
+	if err != nil {
+		return err
+	}
+	fetched, err := engine.Fetch(ctx, policies, bindings, templates)
 	if err != nil {
 		return err
 	}

@@ -47,7 +47,9 @@ func validate(ctx context.Context, inv *Invocation, args []string) error {
 		}
 		warn(d.Unused)
 	}
-	bindings, err := engine.Resolve(ctx, in.bindings, rap.SkipSecrets)
+	list, err := in.load(engine)
+	errs = append(errs, err)
+	bindings, err := engine.Resolve(ctx, list, rap.SkipSecrets)
 	errs = append(errs, err)
 	warn(rap.Warnings(bindings))
 	read, err := readProfiles(inv, profiles)

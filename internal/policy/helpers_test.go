@@ -63,7 +63,7 @@ func (p *fakePointers) Value(_ context.Context, ptr policy.Pointer) (any, error)
 }
 
 func binding(ref string, params object) document.Binding {
-	return document.Binding{Source: diag.Source{File: "b.yaml"}, ID: "crm", Policy: ref, Parameters: params}
+	return document.Binding{Source: diag.Source{File: "b.yaml"}, Base: "b.yaml", ID: "crm", Policy: ref, Parameters: params}
 }
 
 func evaluate(l fakeLoader, b document.Binding) (*policy.ResolvedBinding, error) {

@@ -1,6 +1,7 @@
 package rap_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -26,7 +27,11 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	bindings, err := engine.Resolve(ctx, []string{"examples/database.yaml"}, rap.ReadSecrets)
+	files, err := engine.LoadBindings([]string{"examples/database.yaml"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	bindings, err := engine.Resolve(ctx, files, rap.ReadSecrets)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -46,7 +51,11 @@ func ExampleEngine_Resolve() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	bindings, err := engine.Resolve(context.Background(), []string{"examples/database.yaml"}, rap.ReadSecrets)
+	files, err := engine.LoadBindings([]string{"examples/database.yaml"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	bindings, err := engine.Resolve(context.Background(), files, rap.ReadSecrets)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -72,7 +81,11 @@ func ExampleError() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = engine.Resolve(context.Background(), []string{"examples/database.yaml"}, rap.ReadSecrets)
+	files, err := engine.LoadBindings([]string{"examples/database.yaml"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, err = engine.Resolve(context.Background(), files, rap.ReadSecrets)
 	var problem *rap.Error
 	if errors.As(err, &problem) {
 		fmt.Println(problem.File, problem.Line)
@@ -96,6 +109,10 @@ func ExampleSealOptions_onReadableSecret() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	files, err := engine.LoadBindings([]string{"examples/database.yaml"})
+	if err != nil {
+		log.Fatal(err)
+	}
 	options := rap.SealOptions{
 		Recipients: []string{key.Recipient().String()},
 		OnReadableSecret: func(e *rap.ReadableSecretError) bool {
@@ -103,11 +120,11 @@ func ExampleSealOptions_onReadableSecret() {
 			return e.Field == "bindings[0].parameters"
 		},
 	}
-	_, err = engine.Seal(context.Background(), []string{"examples/database.yaml"}, options)
+	_, err = engine.Seal(context.Background(), files, options)
 	fmt.Println("accepted:", err == nil)
 
 	options.Metadata = map[string]string{"owner": "crm-agent"}
-	_, err = engine.Seal(context.Background(), []string{"examples/database.yaml"}, options)
+	_, err = engine.Seal(context.Background(), files, options)
 	var readable *rap.ReadableSecretError
 	fmt.Println("refused:", errors.As(err, &readable), readable.Field)
 	// Output:
@@ -130,7 +147,11 @@ func ExampleEngine_Seal() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	sealed, err := engine.Seal(ctx, []string{"examples/database.yaml"}, rap.SealOptions{
+	files, err := engine.LoadBindings([]string{"examples/database.yaml"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	sealed, err := engine.Seal(ctx, files, rap.SealOptions{
 		Recipients: []string{key.Recipient().String()},
 	})
 	if err != nil {
@@ -164,4 +185,121 @@ func ExampleEngine_Seal() {
 	fmt.Print(string(result))
 	// Output:
 	// DATABASE_URL=postgres://crm-agent:made-up%2Fpassword@db.example.com:5432/crm?sslmode=verify-full
+}
+
+// Make bindings in code, with the secret itself, and send them in a sealed
+// profile. The recipient opens it and fills a template.
+func ExampleBinding() {
+	ctx := context.Background()
+	engine, err := rap.New(rap.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	password := "made-up/password" // from your own secret store
+	bindings := []rap.Binding{{
+		ID:     "crm-database",
+		Policy: "./policies/crm-database.yaml",
+		Dir:    "examples", // where the path of the policy starts
+		Parameters: map[string]any{
+			"username": "crm-agent",
+			"password": rap.Secret(password),
+		},
+		Metadata: map[string]any{"envName": "DATABASE_URL"},
+	}}
+
+	key, keyFile := newKey()
+	defer os.Remove(keyFile)
+	sealed, err := engine.Seal(ctx, bindings, rap.SealOptions{Recipients: []string{key}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("readable:", bytes.Contains(sealed, []byte(password)))
+
+	profile, err := rap.Unseal(ctx, []rap.ProfileFile{{Name: "crm.profile.yaml", Data: sealed}},
+		rap.UnsealOptions{PrivateKeyFile: keyFile})
+	if err != nil {
+		log.Fatal(err)
+	}
+	received, err := rap.ResolveProfile(ctx, rap.ProfileFile{Name: "crm.profile.yaml", Data: profile}, rap.ReadSecrets)
+	if err != nil {
+		log.Fatal(err)
+	}
+	result, err := engine.Render(ctx, "examples/database.env.tmpl", received, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Print(string(result))
+	// Output:
+	// readable: false
+	// DATABASE_URL=postgres://crm-agent:made-up%2Fpassword@db.example.com:5432/crm?sslmode=verify-full
+}
+
+// One party gives the user name and leaves the password open. A second party
+// adds it, without a private key.
+func ExampleSealOptions_completes() {
+	ctx := context.Background()
+	engine, err := rap.New(rap.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	key, keyFile := newKey()
+	defer os.Remove(keyFile)
+	recipients := []string{key}
+
+	first, err := engine.Seal(ctx, []rap.Binding{{
+		ID: "crm-database", Policy: "./policies/crm-database.yaml", Dir: "examples", Partial: true,
+		Parameters: map[string]any{"username": "crm-agent"},
+	}}, rap.SealOptions{Recipients: recipients})
+	if err != nil {
+		log.Fatal(err)
+	}
+	files := []rap.ProfileFile{{Name: "first.profile.yaml", Data: first}}
+
+	second, err := engine.Seal(ctx, []rap.Binding{{
+		ID: "crm-database", Policy: "./policies/crm-database.yaml", Dir: "examples",
+		Parameters: map[string]any{"password": rap.Secret("made-up-password")},
+	}}, rap.SealOptions{Recipients: recipients, Completes: files})
+	if err != nil {
+		log.Fatal(err)
+	}
+	files = append(files, rap.ProfileFile{Name: "second.profile.yaml", Data: second})
+
+	profile, err := rap.Unseal(ctx, files, rap.UnsealOptions{PrivateKeyFile: keyFile})
+	if err != nil {
+		log.Fatal(err)
+	}
+	received, err := rap.ResolveProfile(ctx, rap.ProfileFile{Name: "both.yaml", Data: profile}, rap.ReadSecrets)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(received[0].Parameters)
+	// Output:
+	// [database=crm host=db.example.com password=<secret> port=5432 sslmode=verify-full username=crm-agent]
+}
+
+// A secret is not printed by accident.
+func ExampleSecret() {
+	b := rap.Binding{ID: "crm", Policy: "core.http.bearer", Parameters: map[string]any{"token": rap.Secret("made-up-token")}}
+	fmt.Printf("%v\n%#v\n", b.Parameters, b.Parameters["token"])
+	// Output:
+	// map[token:<secret>]
+	// <secret>
+}
+
+// newKey makes the key pair of a recipient. It returns the public key and the
+// name of a file with the private one.
+func newKey() (public, privateFile string) {
+	key, err := age.GenerateHybridIdentity()
+	if err != nil {
+		log.Fatal(err)
+	}
+	file, err := os.CreateTemp("", "example-*.key")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Fprintln(file, key)
+	if err := file.Close(); err != nil {
+		log.Fatal(err)
+	}
+	return key.Recipient().String(), file.Name()
 }

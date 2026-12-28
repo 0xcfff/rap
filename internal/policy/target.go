@@ -36,7 +36,7 @@ type Outline struct {
 // a variable that this version does not have is left out. One that is secret or
 // a stand-in stays an expression, so the result can be shown.
 func (e *Evaluator) Outline(ctx context.Context, b document.Binding, filled []Filled) (*Outline, error) {
-	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Source.File})
+	_, l, err := e.open(ctx, b.Policy, origin{b.Source, "policy"}, Address{Path: b.Base})
 	if err != nil {
 		return nil, err
 	}

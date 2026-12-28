@@ -73,8 +73,11 @@ func Warnings(bindings []*ResolvedBinding) []error {
 		}
 		for _, other := range bindings[:i] {
 			if shared := overlaps(other.findings.requests, b.findings.requests); len(shared) > 0 {
-				add(b.Source.Errorf("", "binding %q and binding %q at %s can match the same request: %s",
-					b.ID, other.ID, other.Source.Position(), strings.Join(shared, "; ")))
+				at := ""
+				if !other.Source.InCode {
+					at = " at " + other.Source.Position()
+				}
+				add(b.Source.Errorf("", "binding %q and binding %q%s can match the same request: %s", b.ID, other.ID, at, strings.Join(shared, "; ")))
 			}
 		}
 	}

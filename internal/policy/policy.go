@@ -62,12 +62,18 @@ type StandIn struct{ Value any }
 // Pointer is a pointer in a binding and the variable it fills.
 type Pointer struct {
 	Text    string // e.g. "env://TOKEN"
-	File    string // the binding's file, for relative paths
+	File    string // a file in the folder where relative paths start
 	Binding string // the binding's ID
 	Name    string // the variable
 	Type    document.Type
 	Secret  bool
+	// Given is set for a secret that was given in code, in place of Text. Value
+	// returns a StandIn if it must not be used, and anything else to use it.
+	Given *Given
 }
+
+// Given is a secret as a plain Go value.
+type Given struct{ Value any }
 
 // Variable is an open variable: something a binding or a later policy fills.
 // Printing one with package fmt never shows the default of a secret.

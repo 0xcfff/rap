@@ -64,7 +64,10 @@ func render(ctx context.Context, inv *Invocation, args []string) error {
 			bindings, err = rap.ResolveProfile(ctx, read[0], secrets)
 		}
 	} else {
-		bindings, err = engine.Resolve(ctx, in.bindings, secrets)
+		var list []rap.Binding
+		if list, err = in.load(engine); err == nil {
+			bindings, err = engine.Resolve(ctx, list, secrets)
+		}
 	}
 	if err != nil {
 		return err

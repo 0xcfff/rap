@@ -11,14 +11,18 @@ go mod edit -require github.com/0xcfff/rap@v0.0.0 -replace github.com/0xcfff/rap
 go mod tidy
 ```
 
-## Render from bindings
+## Render from files
 
 ```go
 engine, err := rap.New(rap.Options{LookupEnv: madeUp})
 if err != nil {
 	log.Fatal(err)
 }
-bindings, err := engine.Resolve(ctx, []string{"examples/database.yaml"}, rap.ReadSecrets)
+files, err := engine.LoadBindings([]string{"examples/database.yaml"})
+if err != nil {
+	log.Fatal(err)
+}
+bindings, err := engine.Resolve(ctx, files, rap.ReadSecrets)
 if err != nil {
 	log.Fatal(err)
 }
@@ -26,6 +30,69 @@ result, err := engine.Render(ctx, "examples/database.env.tmpl", bindings, nil)
 ```
 
 `madeUp` stands in for the environment in the example. Leave `LookupEnv` out to use the real one.
+
+## Make bindings in code
+
+`LoadBindings` returns a list of `rap.Binding`. You can make such a list yourself, with the same fields as [in a file](bindings.md#a-binding). `Resolve`, `Seal` and `Fetch` take both kinds, also mixed.
+
+```go
+bindings := []rap.Binding{{
+	ID:     "crm-database",
+	Policy: "./policies/crm-database.yaml",
+	Dir:    "examples", // where the path of the policy starts
+	Parameters: map[string]any{
+		"username": "crm-agent",
+		"password": rap.Secret(password),
+	},
+	Metadata: map[string]any{"envName": "DATABASE_URL"},
+}}
+```
+
+Send them in a sealed profile:
+
+```go
+sealed, err := engine.Seal(ctx, bindings, rap.SealOptions{Recipients: []string{key}})
+```
+
+The recipient opens it. `received` is what `Resolve` gives, for `Render` or your own code:
+
+```go
+profile, err := rap.Unseal(ctx, []rap.ProfileFile{{Name: "crm.profile.yaml", Data: sealed}},
+	rap.UnsealOptions{PrivateKeyFile: keyFile})
+if err != nil {
+	log.Fatal(err)
+}
+received, err := rap.ResolveProfile(ctx, rap.ProfileFile{Name: "crm.profile.yaml", Data: profile}, rap.ReadSecrets)
+```
+
+To complete a first profile, give it as `Completes`:
+
+```go
+second, err := engine.Seal(ctx, []rap.Binding{{
+	ID: "crm-database", Policy: "./policies/crm-database.yaml", Dir: "examples",
+	Parameters: map[string]any{"password": rap.Secret("made-up-password")},
+}}, rap.SealOptions{Recipients: recipients, Completes: files})
+```
+
+### Values
+
+- Parameters and metadata take `string`, `bool`, every integer type, `float64`, and slices and maps with string keys of them, such as `[]string`. Everything else is an error, also `[]byte`, `time.Duration` and other named types.
+- A string that starts with the scheme of a resolver, such as `env://NAME`, is a [pointer](bindings.md#pointers-and-plain-values), as in a file.
+- `rap` copies the maps and slices. It neither changes them nor keeps them.
+
+### Secrets
+
+- `rap.Secret(v)` gives a secret itself in place of a pointer. It is never taken for a pointer, whatever it looks like.
+- It is printed as `<secret>` by package `fmt`, by `log/slog`, in JSON and YAML, and in errors.
+- It is accepted only for a variable that is secret in the policy, and only as the whole value. For any other variable and in `Metadata` it is an error, as everyone could read it there.
+- A plain string for a secret variable is an error, as in a file. Only [`core.render.secrets`](policy-reference.md#corerendersecrets) takes one.
+
+### Folders and errors
+
+- A local policy such as `./crm.yaml` and a relative `file://` pointer start in `Dir`, by default the current folder. `LoadBindings` sets it to the folder of the file.
+- Errors and warnings name a binding made in code by its ID, such as `binding "crm-database": parameters.password: ...`. Without a valid ID it is its place in the list, such as `bindings[0]`.
+
+A policy cannot be made in code: write it to a file, or use one from Git.
 
 ## Decide about a secret that everyone could read
 
@@ -48,6 +115,7 @@ If it returns false for one, `Seal` fails with a `*rap.ReadableSecretError` for 
 | To | Use | Command |
 | --- | --- | --- |
 | Describe a policy: ID, title, what is open and fixed | `Engine.Describe` | `show`, `validate` |
+| Read bindings from files | `Engine.LoadBindings` | every command with `--bindings` |
 | Check bindings without reading secrets | `Engine.Resolve` with `SkipSecrets` | `show`, `validate` |
 | Find what is valid but likely wrong | `Warnings`; `Description.Unused` for a policy | `validate` |
 | Get the values of bindings | `Engine.Resolve` with `ReadSecrets` or `FakeSecrets` | `render` |

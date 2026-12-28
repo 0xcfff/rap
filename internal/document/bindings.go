@@ -156,11 +156,23 @@ func (l *loader) list(f fields) {
 
 var bindingID = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
+// CheckBindingID says what is wrong with the ID of a binding.
+func CheckBindingID(id string) error {
+	switch {
+	case id == "":
+		return errors.New("is required")
+	case !bindingID.MatchString(id):
+		return errors.New("must be lowercase letters, digits and hyphens, starting with a letter")
+	}
+	return nil
+}
+
 // binding reads the fields that a PolicyBinding and an entry of a list share.
 func (l *loader) binding(f fields) {
 	f.only("id", "policy", "parameters", "resolve", "metadata")
 	b := Binding{
 		Source:     f.src,
+		Base:       f.src.File,
 		ID:         f.text("id"),
 		Policy:     f.text("policy"),
 		Parameters: f.object("parameters"),
@@ -173,8 +185,8 @@ func (l *loader) binding(f fields) {
 		b.Partial = resolve == "partial"
 	}
 	if b.ID != "" {
-		if !bindingID.MatchString(b.ID) {
-			f.add("id", "must be lowercase letters, digits and hyphens, starting with a letter")
+		if err := CheckBindingID(b.ID); err != nil {
+			f.add("id", "%v", err)
 		} else if first, ok := l.seen[b.ID]; ok {
 			f.add("id", "is already used at %s", first)
 		} else {

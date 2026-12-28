@@ -93,9 +93,17 @@ func gitEngine(git policy.Loader, env map[string]string) *rap.Engine {
 	return e
 }
 
+func sealFiles(e *rap.Engine, o rap.SealOptions, paths ...string) ([]byte, error) {
+	bindings, err := e.LoadBindings(paths)
+	if err != nil {
+		return nil, err
+	}
+	return e.Seal(context.Background(), bindings, o)
+}
+
 func seal(e *rap.Engine, o rap.SealOptions, paths ...string) rap.ProfileFile {
 	GinkgoHelper()
-	data, err := e.Seal(context.Background(), paths, o)
+	data, err := sealFiles(e, o, paths...)
 	Expect(err).NotTo(HaveOccurred())
 	return rap.ProfileFile{Name: paths[0] + ".profile", Data: data}
 }
@@ -250,7 +258,7 @@ var _ = Describe("Sealing", func() {
 		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: b }\n"})
 		o := to(key("key.txt"))
 		o.Metadata = map[string]string{"note": "s3cret\xff"}
-		_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, o)
+		_, err := sealFiles(engine(nil), o, "b.yaml")
 		expectProblem(err, "--meta", "metadata.note", "UTF-8")
 	})
 
@@ -309,10 +317,10 @@ sops:
 	It("refuses recipients that are not plain age keys", func() {
 		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: b }\n"})
 		for _, r := range []string{"", "ssh-ed25519 AAAA", "age1plugin1qqqq", "AGE-SECRET-KEY-1s3cret"} {
-			_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, to(r))
+			_, err := sealFiles(engine(nil), to(r), "b.yaml")
 			Expect(err).To(MatchError(And(ContainSubstring("public age key"), Not(ContainSubstring("s3cret")))))
 		}
-		_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, to())
+		_, err := sealFiles(engine(nil), to(), "b.yaml")
 		Expect(err).To(MatchError(ContainSubstring("no recipient")))
 	})
 
@@ -323,7 +331,7 @@ sops:
 			"read.sh":          "#!/bin/sh\ntouch called\n",
 		})
 		for _, o := range []rap.SealOptions{to(), to(key("key.txt"), "AGE-SECRET-KEY-1s3cret")} {
-			_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, o)
+			_, err := sealFiles(engine(nil), o, "b.yaml")
 			Expect(err).To(MatchError(And(ContainSubstring("recipient"), Not(ContainSubstring("s3cret")))))
 		}
 		Expect("called").NotTo(BeAnExistingFile())
@@ -331,13 +339,13 @@ sops:
 
 	It("fails for a missing variable, unless the binding is partial", func() {
 		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.http.bearer\nparameters: { hosts: [a.example.com] }\n"})
-		_, err := engine(nil).Seal(context.Background(), []string{"b.yaml"}, to(key("key.txt")))
+		_, err := sealFiles(engine(nil), to(key("key.txt")), "b.yaml")
 		expectProblem(err, "b.yaml", "parameters.token", "required")
 	})
 
 	It("refuses a secret that a profile cannot hold", func() {
 		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: env://BINARY }\n"})
-		_, err := engine(map[string]string{"BINARY": "s3cret\xff"}).Seal(context.Background(), []string{"b.yaml"}, to(key("key.txt")))
+		_, err := sealFiles(engine(map[string]string{"BINARY": "s3cret\xff"}), to(key("key.txt")), "b.yaml")
 		expectProblem(err, "b.yaml", "parameters.a", "UTF-8")
 	})
 
@@ -380,8 +388,7 @@ parameters:
 			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.http.bearer\n" + binding})
 			o := to(key("key.txt"))
 			o.Metadata = meta
-			_, err := engine(map[string]string{"TOKEN": secretValue, "WITH_BREAK": "s3cret-line\n", "WITH_SPACE": " \t s3cret-text\r\n\r\n"}).
-				Seal(context.Background(), []string{"b.yaml"}, o)
+			_, err := sealFiles(engine(map[string]string{"TOKEN": secretValue, "WITH_BREAK": "s3cret-line\n", "WITH_SPACE": " \t s3cret-text\r\n\r\n"}), o, "b.yaml")
 			expectProblem(err, "b.yaml", "parameters.token", "also in "+field+" of the profile")
 		},
 			Entry("in --meta", "parameters: { token: env://TOKEN, hosts: [a.example.com] }\n", "metadata", map[string]string{"note": "x " + secretValue}),
@@ -405,7 +412,7 @@ parameters:
 				if goOn != nil {
 					o.OnReadableSecret = func(e *rap.ReadableSecretError) bool { found = append(found, e); return goOn(e) }
 				}
-				return engine(map[string]string{"TOKEN": secretValue, "OTHER": "s3cret-other"}).Seal(context.Background(), []string{"b.yaml"}, o)
+				return sealFiles(engine(map[string]string{"TOKEN": secretValue, "OTHER": "s3cret-other"}), o, "b.yaml")
 			}
 			// places returns the field of each secret and where it is readable.
 			places := func() []string {
@@ -723,7 +730,7 @@ var _ = Describe("Partial profiles", func() {
 		b := seal(gitEngine(repo, nil), completing(a), "b.yaml")
 		_, err := unseal(a, b)
 		expectProblem(err, a.Name, "bindings[0].parameters.key", "required")
-		_, err = gitEngine(repo, envB).Seal(context.Background(), []string{"c.yaml"}, completing(b))
+		_, err = sealFiles(gitEngine(repo, envB), completing(b), "c.yaml")
 		expectProblem(err, b.Name, "completes", "missing")
 
 		c := seal(gitEngine(repo, envB), completing(b, a), "c.yaml")
@@ -739,7 +746,7 @@ var _ = Describe("Partial profiles", func() {
 
 	DescribeTable("refuse what a policy closes, another policy and a missing value", func(binding, field, reason string) {
 		setUp(map[string]string{"b.yaml": bindingHead + binding})
-		_, err := gitEngine(repo, envB).Seal(context.Background(), []string{"b.yaml"}, completing(a))
+		_, err := sealFiles(gitEngine(repo, envB), completing(a), "b.yaml")
 		expectProblem(err, "b.yaml", field, reason)
 	},
 		Entry("sealed by a policy", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { hosts: [evil.example.com], key: env://KEY, team: x }\n", "parameters.hosts", "cannot be changed"),
@@ -823,7 +830,7 @@ bindings:
 			e.UseLoader(mine)
 			o := completing(first)
 			o.Recipients = []string{public}
-			data, err := e.Seal(context.Background(), []string{"b.yaml"}, o)
+			data, err := sealFiles(e, o, "b.yaml")
 			if err != nil {
 				Expect(reads).To(BeZero(), "a secret was read before the policy was compared")
 			}
@@ -1000,13 +1007,13 @@ bindings:
 			for _, given := range [][]string{{stranger}, {public, stranger}} {
 				for _, o := range []rap.SealOptions{completing(a), completing(a, b)} {
 					o.Recipients = given
-					_, err := e.Seal(context.Background(), []string{"c.yaml"}, o)
+					_, err := sealFiles(e, o, "c.yaml")
 					expectProblem(err, a.Name, "sops.age", "is sealed for other recipients than those given: "+public)
 				}
 			}
 			o := completing(edit(a, public, stranger))
 			o.Recipients = []string{public}
-			_, err := e.Seal(context.Background(), []string{"b.yaml"}, o)
+			_, err := sealFiles(e, o, "b.yaml")
 			expectProblem(err, a.Name, "sops.age", stranger)
 			Expect(warnings).To(BeEmpty())
 			Expect(reads).To(BeZero())
@@ -1026,7 +1033,7 @@ bindings:
 		if given {
 			o.Recipients = []string{public}
 		}
-		_, err = e.Seal(context.Background(), []string{"b.yaml"}, o)
+		_, err = sealFiles(e, o, "b.yaml")
 		expectProblem(err, a.Name, "sops.age[0].recipient", "not a public age key")
 		Expect(err.Error()).NotTo(ContainSubstring("\x1b"))
 		Expect(warnings).To(BeEmpty())
@@ -1142,7 +1149,7 @@ bindings:
 			Expect(err).NotTo(HaveOccurred())
 			Expect(string(open)).To(And(ContainSubstring("username: bot"), ContainSubstring("- /crm/sales/eu"), ContainSubstring("s3cret-of-c")))
 
-			_, err = party(nil).Seal(context.Background(), []string{"all"}, checked(a, b, c))
+			_, err = sealFiles(party(nil), checked(a, b, c), "all")
 			Expect(err).To(MatchError("nothing is left to add to a.yaml.profile: what the bindings give is there already, or not in it"))
 		})
 
@@ -1172,16 +1179,16 @@ bindings:
 			Expect(string(b.Data)).NotTo(ContainSubstring("other"))
 			const left = "more.yaml:3: id: there is no such binding in a.yaml.profile: it is left out"
 			Expect(warnings).To(Equal([]string{left}))
-			_, err := party(nil).Seal(context.Background(), []string{"more.yaml"}, checked(a))
+			_, err := sealFiles(party(nil), checked(a), "more.yaml")
 			Expect(err).To(MatchError(ContainSubstring("nothing is left to add to a.yaml.profile")))
 			Expect(warnings).To(Equal([]string{left}))
 		})
 
 		It("but miss a value that nobody has given, before a secret is read", func() {
 			setUp(map[string]string{"b.yaml": head + "parameters: { user: env://USER, key: env://KEY }\n", "c.yaml": head + "parameters: { user: env://USER }\n"})
-			_, err := party(nil).Seal(context.Background(), []string{"b.yaml"}, checked(a))
+			_, err := sealFiles(party(nil), checked(a), "b.yaml")
 			expectProblem(err, "b.yaml", "parameters.team", "required")
-			_, err = party(nil).Seal(context.Background(), []string{"c.yaml"}, checked(a))
+			_, err = sealFiles(party(nil), checked(a), "c.yaml")
 			Expect(err).To(MatchError(And(ContainSubstring("parameters.team"), ContainSubstring("parameters.key"))))
 		})
 	})
@@ -1229,7 +1236,7 @@ bindings:
 			_, err = rap.CheckProfiles(context.Background(), files)
 			expectProblem(err, "crafted", "policies", reason)
 		}
-		_, err = gitEngine(repo, envB).Seal(context.Background(), []string{"b.yaml"}, completing(a, b))
+		_, err = sealFiles(gitEngine(repo, envB), completing(a, b), "b.yaml")
 		expectProblem(err, "crafted", "policies", reason)
 	},
 		Entry("one", "[{ address: ./p.yaml, id: p, extends: core.http.bearer }]"),
