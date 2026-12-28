@@ -208,6 +208,47 @@ var _ = Describe("Finding a policy by its ID", func() {
 			Expect(err).To(MatchError(ContainSubstring("no default version: std; give a version with the ID, such as std.telegram.bot@v1.2.0")))
 		})
 
+		Context("with a default version for std", func() {
+			const bot = stdRap + "//policies/telegram-bot.yaml@policies/v0.1.0"
+			var commit string
+			BeforeEach(func() {
+				std := server.Repository(stdRap)
+				std.Git("tag", "policies/v0.1.0")
+				commit = std.Git("rev-parse", "HEAD")
+				options.Sources["std"] = rap.Source{Version: "v0.1.0"}
+			})
+
+			It("finds the std policies without a version, also at a commit", func() {
+				Expect(findRef("std.telegram.bot")).To(Equal(bot))
+				Expect(warnings).To(BeEmpty())
+				options.Sources["std"] = rap.Source{Version: commit}
+				Expect(findRef("std.telegram.bot")).To(Equal(stdRap + "//policies/telegram-bot.yaml@" + commit))
+			})
+
+			It("prefers the version of the ID", func() {
+				options.Sources["std"] = rap.Source{Version: "v9.0.0"}
+				Expect(findRef("std.telegram.bot@v0.1.0")).To(Equal(bot))
+				_, err := find("std.telegram.bot")
+				Expect(err).To(MatchError(ContainSubstring("\nsource std: " + stdRap + " has no tag policies/v9.0.0")))
+			})
+
+			It("reports another policy with the ID of a std policy", func() {
+				release("v3.0.0", map[string]string{"access/bot.yaml": policyWith("std.telegram.bot")})
+				options.Sources["acme"] = rap.Source{Address: infra + "//access", Version: "v3.0.0"}
+				_, err := find("std.telegram.bot")
+				Expect(err).To(MatchError(ContainSubstring("more than one place: " + infra + "//access/bot.yaml@v3.0.0, " + bot)))
+			})
+
+			It("still needs the version in a reference", func() {
+				e, err := rap.New(options)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = e.Describe(ctx, "std.telegram.bot", nil)
+				Expect(err).To(MatchError(ContainSubstring("needs a version")))
+				_, err = e.Resolve(ctx, []rap.Binding{{ID: "b", Policy: "std.telegram.bot"}}, rap.SkipSecrets)
+				Expect(err).To(MatchError(ContainSubstring("needs a version")))
+			})
+		})
+
 		It("names the sources without a default version if nothing is found", func() {
 			options.Sources = acme("")
 			_, err := find("crm.api")

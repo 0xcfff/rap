@@ -17,7 +17,7 @@ import (
 
 // The std policies. A user writes only vX.Y.Z of their tags.
 const (
-	stdPrefix     = "std"
+	stdPrefix     = document.Std
 	stdRepository = "github.com/0xcfff/rap"
 	stdFolder     = "policies"
 	stdTags       = "policies/"
@@ -100,11 +100,14 @@ func folders(c *document.Config) (map[string]folder, error) {
 	r := map[string]folder{}
 	var errs []error
 	for prefix, s := range c.Sources {
-		f, err := readFolder(s.Address)
-		if err != nil {
-			errs = append(errs, c.Source.Errorf(diag.Join("sources", prefix), "%v", err))
+		f := std
+		if prefix != stdPrefix {
+			var err error
+			if f, err = readFolder(s.Address); err != nil {
+				errs = append(errs, c.Source.Errorf(diag.Join("sources", prefix), "%v", err))
+			}
 		}
-		if err := CheckVersion(s.Version); err != nil {
+		if err := CheckVersion(prefix, s.Version); err != nil {
 			errs = append(errs, c.Source.Errorf(diag.Join("sources", prefix)+".version", "%v", err))
 		}
 		f.version = s.Version
@@ -133,9 +136,18 @@ func CheckAddress(address string) error {
 	return err
 }
 
-// CheckVersion says what is wrong with the default version of a source, which
-// can be empty.
-func CheckVersion(version string) error {
+// CheckVersion says what is wrong with the default version of a source. It can
+// be empty, except for std, which has nothing else.
+func CheckVersion(prefix, version string) error {
+	if prefix == stdPrefix {
+		if version == "" {
+			return errors.New("is required")
+		}
+		if _, ok := stdTag(version); !ok {
+			return errors.New("must be a version such as v1.0.0 or a full commit ID")
+		}
+		return nil
+	}
 	if version != "" && git.CheckVersion(version) != nil {
 		return errors.New("must be the name of a tag or a full commit ID")
 	}

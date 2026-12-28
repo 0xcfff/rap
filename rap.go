@@ -101,7 +101,8 @@ type Options struct {
 	LookupPaths []string
 	// Sources are the prefixes of short names such as "acme.crm@v1.2.0", and
 	// what FindPolicy searches. One replaces that of the settings files with the
-	// same prefix, as a whole. "core" and "std" are built in.
+	// same prefix, as a whole. "core" and "std" are built in; "std" can get a
+	// Source with only a Version.
 	Sources map[string]Source
 	// Resolvers read the pointers of further schemes, by scheme without "://".
 	// One replaces the command of the settings files for the same scheme. "env"
@@ -128,9 +129,10 @@ type Options struct {
 // Source is a folder with policies in a Git repository.
 type Source struct {
 	// Address is the repository and the folder, without a version, such as
-	// "github.com/acme/infra//access/policies"; the folder "." is the top.
+	// "github.com/acme/infra//access/policies"; the folder "." is the top. It must
+	// be empty for "std", whose address is built in.
 	Address string
-	// Version is the tag or full commit ID in which FindPolicy searches for an ID
+	// Version is the tag, for "std" without "policies/", or full commit ID in which FindPolicy searches for an ID
 	// without a version. Without it, FindPolicy leaves the source out then. A
 	// reference always needs its own version.
 	Version string

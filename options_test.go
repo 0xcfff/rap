@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -94,6 +95,25 @@ var _ = Describe("Options", func() {
 		Expect(d.Reference).To(Equal(infra + "//global/crm.yaml@v1.0.0"))
 	})
 
+	It("take the default version of std from the options, the repository or the user, in this order", func() {
+		std := server.Repository("github.com/0xcfff/rap")
+		for _, v := range []string{"v1.0.0", "v2.0.0", "v3.0.0"} {
+			std.Commit(map[string]string{"policies/x.yaml": policyWith("std.x") + "# " + v + "\n"})
+			std.Git("tag", "policies/"+v)
+		}
+		found := func(o rap.Options) string {
+			GinkgoHelper()
+			d, err := open(o).FindPolicy(ctx, "std.x")
+			Expect(err).NotTo(HaveOccurred())
+			return strings.TrimPrefix(d.Reference, "github.com/0xcfff/rap//policies/x.yaml@policies/")
+		}
+		Expect(os.WriteFile(global, []byte(configHead+"sources: { std: { version: v1.0.0 } }\n"), 0o644)).To(Succeed())
+		Expect(found(rap.Options{})).To(Equal("v1.0.0"))
+		Expect(os.WriteFile(".rap/config.yaml", []byte(configHead+"sources: { std: { version: v2.0.0 } }\n"), 0o644)).To(Succeed())
+		Expect(found(rap.Options{})).To(Equal("v2.0.0"))
+		Expect(found(rap.Options{Sources: map[string]rap.Source{"std": {Version: "v3.0.0"}}})).To(Equal("v3.0.0"))
+	})
+
 	It("can leave out all settings files", func() {
 		Expect(os.WriteFile(".rap/config.yaml", []byte("broken: ["), 0o644)).To(Succeed())
 		Expect(os.WriteFile("rap.yaml", nil, 0o644)).To(Succeed())
@@ -162,7 +182,12 @@ var _ = Describe("Options", func() {
 		Entry("both kinds of settings", rap.Options{NoConfig: true, ConfigFile: "x"}, "NoConfig", "cannot be used together with ConfigFile"),
 		Entry("an empty lookup path", rap.Options{LookupPaths: []string{"a", ""}}, "LookupPaths[1]", "must not be empty"),
 		Entry("core", rap.Options{Sources: map[string]rap.Source{"core": {Address: infra + "//a"}}}, "Sources.core", "is built in and cannot be redefined"),
-		Entry("std", rap.Options{Sources: map[string]rap.Source{"std": {Address: infra + "//a"}}}, "Sources.std", "is built in and cannot be redefined"),
+		Entry("std", rap.Options{Sources: map[string]rap.Source{"std": {Address: infra + "//a"}}}, "Sources.std.Address", "is built in and cannot be changed; only a default version can be given"),
+		Entry("std with an address and a version", rap.Options{Sources: map[string]rap.Source{"std": {Address: "github.com/0xcfff/rap//policies", Version: "v1.0.0"}}}, "Sources.std.Address", "is built in and cannot be changed"),
+		Entry("std with nothing", rap.Options{Sources: map[string]rap.Source{"std": {}}}, "Sources.std.Version", "is required"),
+		Entry("std with a branch", rap.Options{Sources: map[string]rap.Source{"std": {Version: "main"}}}, "Sources.std.Version", "must be a version such as v1.0.0 or a full commit ID"),
+		Entry("std with the whole tag", rap.Options{Sources: map[string]rap.Source{"std": {Version: "policies/v1.0.0"}}}, "Sources.std.Version", "must be a version such as v1.0.0 or a full commit ID"),
+		Entry("core with only a version", rap.Options{Sources: map[string]rap.Source{"core": {Version: "v1.0.0"}}}, "Sources.core", "is built in and cannot be redefined"),
 		Entry("a dotted prefix", rap.Options{Sources: map[string]rap.Source{"s3cret.x": {Address: infra + "//a"}}}, "Sources", "wrong name"),
 		Entry("no address", rap.Options{Sources: map[string]rap.Source{"a": {}}}, "Sources.a.Address", "must be a repository and a folder"),
 		Entry("credentials", rap.Options{Sources: map[string]rap.Source{"a": {Address: "user:s3cret@github.com/a/b//c"}}}, "Sources.a.Address", "must be a repository and a folder"),

@@ -17,6 +17,7 @@ var _ = Describe("ReadConfig", func() {
   acme: github.com/acme/infra//access/policies
   long: { address: github.com/acme/other//., version: v1.2.0 }
   none: { address: github.com/acme/other//a }
+  std: { version: v1.0.0 }
 lookupPaths: [../policies, /srv/policies]
 cacheDir: /var/cache/rap
 resolvers:
@@ -32,12 +33,13 @@ resolvers:
 			"acme": {Address: "github.com/acme/infra//access/policies"},
 			"long": {Address: "github.com/acme/other//.", Version: "v1.2.0"},
 			"none": {Address: "github.com/acme/other//a"},
+			"std":  {Version: "v1.0.0"},
 		}))
 		Expect(c.Resolvers).To(Equal(map[string]document.ExternalResolver{
 			"kpx": {Command: "/usr/local/bin/resolve-kpx", Timeout: 15 * time.Second},
 			"op":  {Command: "resolve-op"},
 		}))
-		Expect(c.Source.Errorf("resolvers.kpx.command", "bad")).To(MatchError("config.yaml:11: resolvers.kpx.command: bad"))
+		Expect(c.Source.Errorf("resolvers.kpx.command", "bad")).To(MatchError("config.yaml:12: resolvers.kpx.command: bad"))
 	})
 
 	It("accepts sources and resolvers without entries", func() {
@@ -47,9 +49,10 @@ resolvers:
 
 	Context("with problems in the file", func() {
 		const (
-			scheme  = "must be the scheme alone, such as kpx: lowercase letters, digits, '+', '-' and '.', starting with a letter"
-			timeout = "must be a positive duration with a unit, such as 15s"
-			source  = "must be a repository and a folder, such as github.com/acme/infra//policies, without a version"
+			scheme     = "must be the scheme alone, such as kpx: lowercase letters, digits, '+', '-' and '.', starting with a letter"
+			stdAddress = "is built in and cannot be changed; only a default version can be given"
+			timeout    = "must be a positive duration with a unit, such as 15s"
+			source     = "must be a repository and a folder, such as github.com/acme/infra//policies, without a version"
 		)
 		resolver := func(s string) string { return configHead + "resolvers:\n  kpx: " + s + "\n" }
 		DescribeTable("reports them",
@@ -63,7 +66,13 @@ resolvers:
 			Entry("unknown field", configHead+"source: {}\n", "config.yaml:3: source: unknown field"),
 			Entry("sources type", configHead+"sources: [a]\n", "config.yaml:3: sources: must be a map"),
 			Entry("core", configHead+"sources:\n  core: github.com/a/b//c\n", "config.yaml:4: sources.core: is built in and cannot be redefined"),
-			Entry("std", configHead+"sources:\n  std: github.com/a/b//c\n", "config.yaml:4: sources.std: is built in and cannot be redefined"),
+			Entry("std", configHead+"sources:\n  std: github.com/a/b//c\n", "config.yaml:4: sources.std: "+stdAddress+", as { version: v1.0.0 }"),
+			Entry("std without a value", configHead+"sources:\n  std:\n", "config.yaml:4: sources.std: "+stdAddress+", as { version: v1.0.0 }"),
+			Entry("std with an address", configHead+"sources:\n  std: { address: "+secret+", version: v1.0.0 }\n", "config.yaml:4: sources.std.address: "+stdAddress),
+			Entry("std without a version", configHead+"sources:\n  std: {}\n", "config.yaml:4: sources.std.version: is required"),
+			Entry("std with another field", configHead+"sources:\n  std: { version: v1.0.0, url: x }\n", "config.yaml:4: sources.std.url: unknown field"),
+			Entry("std version type", configHead+"sources:\n  std: { version: 1.0 }\n", "config.yaml:4: sources.std.version: must be a string"),
+			Entry("core with a version", configHead+"sources:\n  core: { version: v1.0.0 }\n", "config.yaml:4: sources.core: is built in and cannot be redefined"),
 			Entry("dotted prefix", configHead+"sources:\n  a.b: github.com/a/b//c\n", "config.yaml:4: sources: has a field with a wrong name"),
 			Entry("source type", configHead+"sources:\n  a: { url: x }\n", "config.yaml:4: sources.a.url: unknown field", "config.yaml:4: sources.a.address: is required"),
 			Entry("source list", configHead+"sources:\n  a: [x]\n", "config.yaml:4: sources.a: must be a string"),

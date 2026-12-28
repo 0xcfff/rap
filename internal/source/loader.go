@@ -18,7 +18,7 @@ import (
 // is not in the cache.
 type Loader struct {
 	store   *git.Store
-	folders map[string]folder // by prefix, from the settings
+	folders map[string]folder // by prefix, from the settings; std only if it has a default version
 	places  string            // where settings are looked for
 
 	mu     sync.Mutex

@@ -165,3 +165,7 @@ A place in the path can be exact, such as `/bot<token>/*`; how it relates to `pa
 ## [2026-12-28] change | user-guides/{library-overview,library,references,commands}.md, engineering/architecture/packages.md
 
 Options for lookup paths, sources and resolver functions; `FindPolicy` searches all of them; the cache folder can be set.
+
+## [2026-12-28] change | user-guides/{references,library}.md, engineering/architecture/packages.md
+
+`std` can get a default version for the search by ID, in the settings and in `Options.Sources`.

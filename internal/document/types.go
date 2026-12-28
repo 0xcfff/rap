@@ -73,7 +73,7 @@ type Config struct {
 
 // Source is what a prefix stands for.
 type Source struct {
-	Address string // repository and folder
+	Address string // repository and folder; empty for Std
 	Version string // for the search by ID; empty if not given
 }
 

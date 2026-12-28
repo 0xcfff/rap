@@ -294,9 +294,23 @@ func readLookupPaths(f fields) []string {
 	return paths
 }
 
-// readSource reads an address alone, or a map with address and version.
+// readSource reads an address alone, or a map with address and version. That of
+// std has only a version.
 func readSource(sources fields, prefix string) Source {
 	var s Source
+	if prefix == Std {
+		if _, ok := sources.data[prefix].(map[string]any); !ok {
+			sources.add(prefix, "%v, as { version: v1.0.0 }", ErrStdAddress)
+			return s
+		}
+		at, _ := sources.sub(prefix)
+		at.only("address", "version")
+		if at.data["address"] != nil {
+			at.add("address", "%v", ErrStdAddress)
+		}
+		s.Version = at.text("version")
+		return s
+	}
 	at, name := sources, prefix
 	if _, ok := sources.data[prefix].(map[string]any); ok {
 		at, _ = sources.sub(prefix)
@@ -319,10 +333,17 @@ func readSource(sources fields, prefix string) Source {
 
 var errBuiltIn = errors.New("is built in and cannot be redefined")
 
+// Std is the prefix of the policies of this project. Its address is built in,
+// but it can get a default version.
+const Std = "std"
+
+// ErrStdAddress is the reason for refusing an address for Std.
+var ErrStdAddress = errors.New("is built in and cannot be changed; only a default version can be given")
+
 // CheckPrefix says what is wrong with the prefix of a source.
 func CheckPrefix(prefix string) error {
 	switch {
-	case prefix == "core" || prefix == "std":
+	case prefix == "core":
 		return errBuiltIn
 	case !diag.IsName(prefix):
 		return errors.New("must be a name of letters, digits, '_' and '-'")

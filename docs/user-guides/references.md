@@ -94,7 +94,16 @@ $ rap validate acme.crm.database@v1.2.0 --config search.yaml
 valid: 1 policy
 ```
 
-`core` and `std` cannot be redefined. `std` stands for the [standard policies](policy-reference.md#standard-policies) of `rap`. Their tags are named `policies/vX.Y.Z`, but a reference has only `vX.Y.Z`. No such tag exists yet.
+`core` cannot be redefined. `std` stands for the [standard policies](policy-reference.md#standard-policies) of `rap`. Their tags are named `policies/vX.Y.Z`, but a reference has only `vX.Y.Z`. No such tag exists yet.
+
+The address of `std` cannot be changed, but it can get a default version, `vX.Y.Z` or a full commit ID. `rap` brings none of its own:
+
+```yaml
+sources:
+  std: { version: v1.0.0 }
+```
+
+The settings of a repository win here too, so they can choose another version of `std` than your own. The reference that is found shows which one it is.
 
 ## Search by ID
 
@@ -102,7 +111,7 @@ Programs that use the [library](library.md#configure-the-engine) can find a poli
 
 | ID | Searched |
 | --- | --- |
-| `crm.database` | The core policies, the lookup paths, and each source at its default version. A source without one is left out, and always `std`. |
+| `crm.database` | The core policies, the lookup paths, and each source at its default version. A source without one is left out, also `std`. |
 | `crm.database@v1.2.0` | Only the sources, `std` included, at this version. A source that has no such tag or commit is left out. |
 
 - Only the folder itself is searched, not those in it. No version is guessed, and a branch is an error.

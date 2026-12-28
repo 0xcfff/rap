@@ -43,7 +43,9 @@ type Result struct {
 // the caller. The error is only that of ctx.
 func (l *Loader) Find(ctx context.Context, id, version string, cachedOnly bool) (*Result, error) {
 	all := maps.Clone(l.folders)
-	all[stdPrefix] = std
+	if _, ok := all[stdPrefix]; !ok {
+		all[stdPrefix] = std // without a default version
+	}
 	var (
 		r    = &Result{}
 		seen = map[folder]bool{} // two prefixes can stand for one folder

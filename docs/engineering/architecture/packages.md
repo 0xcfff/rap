@@ -72,6 +72,7 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 
 - The search never hides a possible second policy with the ID. `source.Loader.Find` reports what it has not seen in `Result.Unseen`, and `FindPolicy` makes a warning or a part of the error of it. A new reason to skip something belongs there too.
 - `document.PolicyIDs` reads only the IDs in files of other people, so a mistake elsewhere in a file matters only if it is the one looked for.
+- The address of `std` is only in `internal/source`. Settings and options can give it a default version, and `document.Std` marks the one prefix without an address. `expand` never looks at default versions: a reference without a version stays an error.
 - `git.NoVersionError` tells "the repository does not have this tag" from "nobody knows". Only the first lets a search skip a source without a word.
 - The cache is trusted. `cacheDir` is therefore refused in every settings file except the user's own.
 

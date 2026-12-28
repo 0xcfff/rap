@@ -158,10 +158,16 @@ func (o Options) config() (*document.Config, error) {
 			errs = append(errs, src.NameErrorf("Sources", prefix, "%v", err))
 			continue
 		}
-		if err := source.CheckAddress(s.Address); err != nil {
+		err := source.CheckAddress(s.Address)
+		if prefix == document.Std {
+			if err = nil; s.Address != "" {
+				err = document.ErrStdAddress
+			}
+		}
+		if err != nil {
 			fail(diag.Join("Sources", prefix)+".Address", "%v", err)
 		}
-		if err := source.CheckVersion(s.Version); err != nil {
+		if err := source.CheckVersion(prefix, s.Version); err != nil {
 			fail(diag.Join("Sources", prefix)+".Version", "%v", err)
 		}
 		c.Sources[prefix] = document.Source{Address: s.Address, Version: s.Version}
