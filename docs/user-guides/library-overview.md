@@ -30,10 +30,29 @@ code ─────────────────┘        │          
 | Write a file | `Engine.Render(ctx, template, resolved, valuesFiles)` |
 | Send to another party | `Engine.Seal(ctx, bindings, SealOptions)`; with `Completes` it adds to a first profile |
 | Open | `Unseal(ctx, files, UnsealOptions)`, then `ResolveProfile(ctx, file, mode)` |
-| Look and check | `Engine.Describe` for a policy, `Warnings` for resolved bindings, `CheckProfiles` for profiles |
+| Find a policy | `Engine.FindPolicy(id, folders...)` returns its reference |
+| See what it expects | `Engine.Describe(ctx, reference, nil)`: name, type, secret, required and default of each parameter |
+| Check | `Warnings` for resolved bindings, `CheckProfiles` for profiles |
 | Download ahead | `Engine.Fetch(ctx, policies, bindings, templates)` |
 
-## Example
+## Examples
+
+What a policy expects. `Describe` also takes a path or a reference such as `std.telegram.bot@v1.0.0` directly:
+
+```go
+ref, err := engine.FindPolicy("crm.database", "examples/policies")
+if err != nil {
+	log.Fatal(err)
+}
+policy, err := engine.Describe(context.Background(), ref, nil)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(policy.Title, "in", ref)
+for _, v := range policy.Open {
+	fmt.Println(v.Name, v.Type, "secret:", v.Secret, "required:", v.Required, "default:", v.Default)
+}
+```
 
 Bindings made in code, sealed for a recipient:
 

@@ -31,9 +31,25 @@ func LoadBindings(paths []string, warn func(message string)) ([]Binding, error) 
 	return l.bindings, nil
 }
 
+// LoadPolicies reads the policies in the *.yaml and *.yml files of a folder.
+// Other documents are checked and left out, as LoadBindings does.
+func LoadPolicies(folder string) ([]*Policy, error) {
+	info, err := os.Stat(folder)
+	if err != nil {
+		return nil, diag.FileError(folder, err)
+	}
+	if !info.IsDir() {
+		return nil, &diag.Error{File: folder, Reason: "is not a folder"}
+	}
+	l := loader{seen: map[string]string{}, warn: func(string) {}}
+	l.path(folder)
+	return l.policies, errors.Join(l.errs...)
+}
+
 // loader collects the bindings and the problems of a run.
 type loader struct {
 	bindings []Binding
+	policies []*Policy         // valid or not
 	seen     map[string]string // binding ID to position
 	errs     []error
 	warn     func(string)
@@ -111,7 +127,7 @@ func (l *loader) file(path string) (found, ok bool) {
 				l.errs = append(l.errs, severalInPolicyFile(roots))
 				return found, false
 			}
-			readPolicy(f)
+			l.policies = append(l.policies, readPolicy(f))
 		case kindConfig:
 			readConfig(f)
 		case kindProfile: // checked by the commands that read profiles

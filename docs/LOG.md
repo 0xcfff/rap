@@ -149,3 +149,7 @@ What plain `sops decrypt` writes wrong, and the decision to leave and document i
 ## [2026-12-28] add | user-guides/library-overview.md
 
 The public API on one page: concepts, functions, one example.
+
+## [2026-12-28] change | user-guides/library-overview.md, library.md
+
+`Engine.FindPolicy` and how to see what a policy expects.

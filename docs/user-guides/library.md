@@ -120,6 +120,7 @@ If it returns false for one, `Seal` fails with the error of each refused case. `
 
 | To | Use | Command |
 | --- | --- | --- |
+| Find a policy by its ID in folders | `Engine.FindPolicy` | |
 | Describe a policy: ID, title, what is open and fixed | `Engine.Describe` | `show`, `validate` |
 | Read bindings from files | `Engine.LoadBindings` | every command with `--bindings` |
 | Check bindings without reading secrets | `Engine.Resolve` with `SkipSecrets` | `show`, `validate` |

@@ -331,3 +331,29 @@ func Example_overview() {
 	fmt.Println(bytes.Contains(profile, []byte("ENC[AES256_GCM")), bytes.Contains(profile, []byte("made-up-password")))
 	// Output: true false
 }
+
+// Find a policy by its ID and see what it expects, for example to ask for the
+// values in a form. A reference or path instead of an ID goes to Describe
+// directly.
+func ExampleEngine_FindPolicy() {
+	engine, err := rap.New(rap.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	ref, err := engine.FindPolicy("crm.database", "examples/policies")
+	if err != nil {
+		log.Fatal(err)
+	}
+	policy, err := engine.Describe(context.Background(), ref, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(policy.Title, "in", ref)
+	for _, v := range policy.Open {
+		fmt.Println(v.Name, v.Type, "secret:", v.Secret, "required:", v.Required, "default:", v.Default)
+	}
+	// Output:
+	// CRM database in ./examples/policies/crm-database.yaml
+	// password string secret: true required: true default: <nil>
+	// username string secret: false required: true default: <nil>
+}
