@@ -320,7 +320,7 @@ var _ = Describe("Finding a policy by its ID", func() {
 			It("does not hide the one that is in the cache", func() {
 				e, err := rap.New(options)
 				Expect(err).NotTo(HaveOccurred())
-				_, err = e.Fetch(ctx, []string{crm}, nil, nil)
+				_, err = e.Fetch(ctx, rap.FetchOptions{Policies: []string{crm}})
 				Expect(err).NotTo(HaveOccurred())
 				_, err = find("crm.api")
 				Expect(err).To(MatchError(ContainSubstring("more than one place: ./more/crm.yaml, " + crm)))
@@ -353,7 +353,7 @@ var _ = Describe("Finding a policy by its ID", func() {
 				Expect(os.WriteFile(global(), []byte(configHead+"sources: { acme: { address: "+infra+"//access, version: v1.2.0 } }\n"), 0o644)).To(Succeed())
 				e, err := rap.New(options)
 				Expect(err).NotTo(HaveOccurred())
-				_, err = e.Fetch(ctx, []string{crm}, nil, nil)
+				_, err = e.Fetch(ctx, rap.FetchOptions{Policies: []string{crm}})
 				Expect(err).NotTo(HaveOccurred())
 			})
 

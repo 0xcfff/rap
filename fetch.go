@@ -17,23 +17,30 @@ import (
 // Version, the tag or commit ID that was asked for, and Commit.
 type Fetched = git.Version
 
-// Fetch downloads the policies and templates that are named, and the policies
-// of the bindings, with everything they extend. A local file must exist. Unlike
+// FetchOptions say what Fetch downloads.
+type FetchOptions struct {
+	Policies  []string  // references as in a binding, relative to the current folder
+	Bindings  []Binding // their policies
+	Templates []string  // full addresses, or local files, which must exist
+}
+
+// Fetch downloads the policies and templates in o, with everything they
+// extend. A local file must exist. Unlike
 // the other methods it asks for the commit of every tag again and warns when
 // one has moved. It returns every version it has met, sorted. It
 // fails with Options.Offline: to check what is in the cache, use Describe and
 // Resolve with it.
-func (e *Engine) Fetch(ctx context.Context, policies []string, bindings []Binding, templates []string) ([]Fetched, error) {
+func (e *Engine) Fetch(ctx context.Context, o FetchOptions) ([]Fetched, error) {
 	if e.store.Offline {
 		return nil, errors.New("nothing can be fetched with Options.Offline")
 	}
-	list, err := documents(bindings)
+	list, err := documents(o.Bindings)
 	if err != nil {
 		return nil, err
 	}
 	e.store.Recheck()
 	var errs []error
-	for _, ref := range policies {
+	for _, ref := range o.Policies {
 		if err := checkReference(ref); err != nil {
 			errs = append(errs, err)
 			continue
@@ -44,7 +51,7 @@ func (e *Engine) Fetch(ctx context.Context, policies []string, bindings []Bindin
 		_, err := e.evaluator.Chain(ctx, b)
 		errs = append(errs, err)
 	}
-	for _, t := range templates {
+	for _, t := range o.Templates {
 		_, _, err := e.readTemplate(ctx, t) // a local one too: an address without // looks like one
 		errs = append(errs, err)
 	}

@@ -49,7 +49,7 @@ var _ = Describe("the std policies of this repository", func() {
 		Expect(err).NotTo(HaveOccurred())
 		_, err = resolve(e, rap.ReadSecrets, "b.yaml")
 		Expect(err).NotTo(HaveOccurred())
-		_, err = e.Fetch(context.Background(), nil, nil, nil)
+		_, err = e.Fetch(context.Background(), rap.FetchOptions{})
 		Expect(err).To(MatchError(ContainSubstring("Options.Offline")))
 	})
 

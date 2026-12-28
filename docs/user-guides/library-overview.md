@@ -34,7 +34,7 @@ code ─────────────────┘        │          
 | Find a policy | `Engine.FindPolicy(ctx, id)` searches everything configured, downloads if needed, and describes it |
 | See what it expects | `Engine.Describe(ctx, reference, nil)`: name, type, secret, required and default of each parameter |
 | Check | `Warnings` for resolved bindings, `CheckProfiles` for profiles |
-| Download ahead | `Engine.Fetch(ctx, policies, bindings, templates)` |
+| Download ahead | `Engine.Fetch(ctx, FetchOptions)` |
 
 ## Examples
 

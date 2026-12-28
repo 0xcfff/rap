@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+
+	"github.com/0xcfff/rap"
 )
 
 func fetch(ctx context.Context, inv *Invocation, args []string) error {
@@ -32,7 +34,7 @@ func fetch(ctx context.Context, inv *Invocation, args []string) error {
 	if err != nil {
 		return err
 	}
-	fetched, err := engine.Fetch(ctx, policies, bindings, templates)
+	fetched, err := engine.Fetch(ctx, rap.FetchOptions{Policies: policies, Bindings: bindings, Templates: templates})
 	if err != nil {
 		return err
 	}
