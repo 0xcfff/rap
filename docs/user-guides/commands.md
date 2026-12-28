@@ -30,6 +30,7 @@ Results go to standard output or `--output`; errors and warnings go to standard 
 | --- | --- |
 | `--bindings PATH` | A file or folder with [bindings](bindings.md#several-bindings). Can be repeated. |
 | `--config FILE` | The only [settings file](references.md#settings) to use. Default: those of the repository and your own, as far as they exist. |
+| `--cache-dir FOLDER` | The folder of the [cache](references.md#downloads-and-the-cache). Default: `RAP_CACHE_DIR`, then `cacheDir` of your own settings, then the usual one, see [below](#files-and-environment). |
 | `--offline` | Use only the [cache](references.md#downloads-and-the-cache) and download nothing. |
 
 `--profile -` reads a profile from standard input.
@@ -166,6 +167,7 @@ format rap/v1
 | --- | --- |
 | `.rap/config.yaml` | [Settings](references.md#settings) of the repository |
 | `$XDG_CONFIG_HOME/rap/config.yaml`, `~/.config/rap/config.yaml`; on Windows `%AppData%\rap\config.yaml` | Your own settings |
-| `$XDG_CACHE_HOME/rap`, `~/.cache/rap` | The cache on Linux; other systems use their own user cache folder |
+| `RAP_CACHE_DIR` | The cache folder, an absolute path, if `--cache-dir` is not given |
+| `$XDG_CACHE_HOME/rap`, `~/.cache/rap` | The usual cache on Linux; other systems use their own user cache folder |
 | `SOPS_AGE_KEY`, `SOPS_AGE_KEY_FILE`, `SOPS_AGE_KEY_CMD`, `~/.config/sops/age/keys.txt` | The private key for `unseal` without `--private-key`; [SOPS](https://getsops.io/docs/usage/identities/age/) describes them |
 | `GIT_ALLOW_PROTOCOL` | Transports for downloads. Default: `https:ssh` |

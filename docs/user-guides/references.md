@@ -1,6 +1,6 @@
 # References, settings and the cache
 
-How policies and templates are named, where they are downloaded from, and how to work offline.
+How policies and templates are named, where they are downloaded from, how to find one by its ID, and how to work offline.
 
 ## Forms
 
@@ -34,7 +34,14 @@ Two files, both optional:
 
 If both define the same name, that of the repository counts, as a whole. `--config FILE` replaces both.
 
-A settings file has two optional fields: `sources` for short names, and `resolvers` for [external resolvers](bindings.md#external-resolvers).
+All fields of a settings file are optional:
+
+| Field | Meaning |
+| --- | --- |
+| `sources` | Prefixes for short names |
+| `resolvers` | [External resolvers](bindings.md#external-resolvers) |
+| `lookupPaths` | Folders with policies, only for the [search by ID](#search-by-id). A relative path starts at the folder of the settings file, as a `command` does. Those of both files count. |
+| `cacheDir` | The [cache folder](#downloads-and-the-cache), an absolute path. Only in your own settings. |
 
 ```yaml
 # sources.yaml
@@ -69,7 +76,40 @@ $ rap show other.crm@v1.0.0
 rap show: other.crm@v1.0.0: unknown prefix other: it is not in sources of the settings, looked for in .rap/config.yaml and /.../rap/config.yaml; a local file starts with ./ or ../
 ```
 
+The long form of a source adds a default version, and is otherwise the same. The version is a tag or a full commit ID and counts only for the search by ID; a reference always needs its own:
+
+```yaml
+# search.yaml
+apiVersion: rap/v1
+kind: Config
+lookupPaths: [./policies]
+sources:
+  acme:
+    address: github.com/acme/infra//access/policies
+    version: v1.2.0
+```
+
+```console
+$ rap validate acme.crm.database@v1.2.0 --config search.yaml
+valid: 1 policy
+```
+
 `core` and `std` cannot be redefined. `std` stands for the [standard policies](policy-reference.md#standard-policies) of `rap`. Their tags are named `policies/vX.Y.Z`, but a reference has only `vX.Y.Z`. No such tag exists yet.
+
+## Search by ID
+
+Programs that use the [library](library.md#configure-the-engine) can find a policy by its `id` with `Engine.FindPolicy`. The commands, `policy` of a binding and `extends` take only references.
+
+| ID | Searched |
+| --- | --- |
+| `crm.database` | The core policies, the lookup paths, and each source at its default version. A source without one is left out, and always `std`. |
+| `crm.database@v1.2.0` | Only the sources, `std` included, at this version. A source that has no such tag or commit is left out. |
+
+- Only the folder itself is searched, not those in it. No version is guessed, and a branch is an error.
+- What is missing in the cache is downloaded. If a lookup path has the ID, only what is in the cache already is searched too.
+- An ID in several places is an error that names them all: otherwise a repository could replace a policy by using its ID. The same file, or the same path in the same commit, is one place.
+- If the ID is found, a warning names each place that may have it too: a source that cannot be reached or is not in the cache, a file whose ID cannot be read, and the source `acme` without a default version for an ID that starts with `acme.`. If it is not found, the error names them.
+- A broken file in a lookup path is an error. In a source it is one only if it has the ID.
 
 ## Policies in repositories
 
@@ -93,7 +133,13 @@ A download that takes longer than 5 minutes is stopped with an error, and nothin
 
 Only the transports `https` and `ssh` are allowed, unless you set `GIT_ALLOW_PROTOCOL`.
 
-The cache is the folder `rap` in your user cache folder, on Linux `$XDG_CACHE_HOME/rap` or `~/.cache/rap`. You can delete it at any time.
+The cache is the folder `rap` in your user cache folder, on Linux `$XDG_CACHE_HOME/rap` or `~/.cache/rap`. You can delete it at any time. To use another folder, there are, in this order:
+
+1. the flag `--cache-dir`
+2. the environment variable `RAP_CACHE_DIR`, an absolute path
+3. `cacheDir` in your own settings file
+
+What is in the cache is not checked again, so use a folder that only you can write to. For the same reason `cacheDir` is an error in the settings of a repository and in a file given with `--config`: a repository could bring a prepared cache with false policies.
 
 A tag in the cache is not checked again: later runs use the commit found first. Only `rap fetch` looks again, and warns if a tag has moved:
 

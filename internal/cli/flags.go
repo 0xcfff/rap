@@ -58,16 +58,21 @@ func readPairs(flag, key string, entries []string) (map[string]string, error) {
 	return r, nil
 }
 
+// cacheVariable is the environment variable for the cache folder.
+const cacheVariable = "RAP_CACHE_DIR"
+
 // input holds the flags that several commands share.
 type input struct {
 	bindings files
 	config   file
+	cacheDir file
 	offline  bool
 }
 
 func (in *input) addTo(fs *flag.FlagSet) {
 	fs.Var(&in.bindings, "bindings", "`path` of a file or folder with bindings, not recursive; can be repeated")
 	fs.Var(&in.config, "config", "settings `file`, used alone (default: .rap/config.yaml of the Git repository and rap/config.yaml in the folder for settings, such as ~/.config, as far as they exist)")
+	fs.Var(&in.cacheDir, "cache-dir", "`folder` for downloads (default: "+cacheVariable+", then cacheDir of your own settings, then rap in the user cache folder)")
 	fs.BoolVar(&in.offline, "offline", false, "use only the cache and download nothing")
 }
 
@@ -93,8 +98,17 @@ func (in *input) load(engine *rap.Engine) ([]rap.Binding, error) {
 
 // engine returns the engine for a command. Its warnings go to stderr.
 func (in *input) engine(inv *Invocation, command string) (*rap.Engine, error) {
+	cache := string(in.cacheDir)
+	if cache == "" {
+		// A relative one would be another folder in each repository, which could
+		// bring a cache with false policies.
+		if cache = os.Getenv(cacheVariable); cache != "" && !filepath.IsAbs(cache) {
+			return nil, usagef("%s must be an absolute path", cacheVariable)
+		}
+	}
 	return rap.New(rap.Options{
 		ConfigFile: string(in.config),
+		CacheDir:   cache,
 		Offline:    in.offline,
 		Warn:       func(message string) { warn(inv, command, message) },
 	})
