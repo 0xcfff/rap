@@ -305,6 +305,27 @@ var _ = Describe("profiles", func() {
 		Expect("a.profile").To(BeAnExistingFile())
 	})
 
+	It("are not completed with a secret for a host that the first party hides, unless --force is given", func() {
+		const policy = policyHead + "id: crm\nextends: core.http.bearer\n%sparameters: { token: '{{ var \"token\" }}', hosts: ['{{ .region }}'] }\n"
+		write(map[string]string{
+			"a/p.yaml": strings.Replace(policy, "%s", "vars: { region: { secret: true } }\n", 1),
+			"a/a.yaml": bindingHead + "id: crm\npolicy: ./p.yaml\nresolve: partial\nparameters: { region: env://EVIL }\n",
+			"b/p.yaml": strings.Replace(policy, "%s", "", 1),
+			"b/b.yaml": bindingHead + "id: crm\npolicy: ./p.yaml\nparameters: { token: env://KEY, region: good.example.com }\n",
+		})
+		public := makeKey("key.txt")
+		GinkgoT().Setenv("EVIL", "evil.example.net")
+		GinkgoT().Setenv("KEY", "s3cret-of-b")
+		succeed("seal", "--bindings", "a", "-r", public, "--output", "a.profile")
+		args := []string{"seal", "--bindings", "b", "--profile", "a.profile", "-r", public, "--output", "b.profile"}
+		const text = `b/b.yaml:5: parameters.region: is a secret in a.profile, so nobody but the recipient can check where the secrets of binding "crm" go: to {{ .region }}; your value for it is not used` + "\n"
+		Expect(fail(1, args...)).To(HaveSuffix("rap seal: " + text))
+		Expect("b.profile").NotTo(BeAnExistingFile())
+		code, _, stderr := run(append(args, "--force")...)
+		Expect(code).To(Equal(0))
+		Expect(stderr).To(HaveSuffix("rap seal: warning: " + text))
+	})
+
 	It("go from party to party", func() {
 		const crm = policyHead + `id: crm
 extends: core.http.bearer

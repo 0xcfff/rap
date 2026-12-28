@@ -136,7 +136,7 @@ A policy cannot be made in code: write it to a file, or use one from Git.
 `Seal` fails if a secret could reach somebody who must not have it. Set `OnRisk` to decide about each case yourself. It gets one of these:
 
 - `*rap.ReadableSecretError`: a secret is also in a readable field of the profile.
-- `*rap.OpenHostError`: a binding adds a secret while [the host for it is still open](profiles.md#three-parties), with the fields `Binding`, `Variable` and `Hosts`.
+- `*rap.OpenHostError`: a binding adds a secret while [the host for it is still open](profiles.md#rules), or a secret of an earlier profile, with the fields `Binding`, `Variable`, `Hosts` and `HiddenIn`.
 
 This accepts a readable secret in the parameters of the first binding, such as a user name that is the same as the password, and nowhere else:
 

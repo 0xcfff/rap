@@ -992,12 +992,12 @@ bindings:
 
 		DescribeTable("warn that they come from the first party", func(policy, a, b, hosts string) {
 			Expect(complete(policy, a, policy, b)).To(Succeed())
-			Expect(warnings).To(Equal([]string{comes + hosts + from}))
+			hosts, more, _ := strings.Cut(hosts, ";")
+			Expect(warnings).To(Equal([]string{comes + hosts + from + more}))
 		},
 			Entry("a part of a host", region, "region: eu", "token: env://KEY", "eu.example.com"),
 			Entry("the hosts of a core policy", strings.Replace(region, "['{{ .region }}.example.com']", "'{{ var \"hosts\" }}'", 1), "hosts: [b.example.com, a.example.com]", "token: env://KEY", "a.example.com, b.example.com"),
-			Entry("with a pointer for it, which is not read", region, "region: eu", "token: env://KEY, region: env://REGION", "eu.example.com"),
-			Entry("a secret in a host", strings.Replace(region, "extends", "vars: { region: { secret: true } }\nextends", 1), "region: env://HOST", "token: env://KEY", "{{ .region }}.example.com"),
+			Entry("with a pointer for it, which is not read", region, "region: eu", "token: env://KEY, region: env://REGION", "eu.example.com;; what your pointer for region gives is neither compared nor used"),
 			Entry("the port of a database", policyHead+"id: p\nextends: core.db.postgres\nparameters: { host: db.example.com, port: '{{ var \"port\" }}', database: d, username: u, password: '{{ var \"password\" }}' }\n",
 				"port: 5433", "password: env://KEY", "db.example.com:5433"),
 			Entry("a rule", policyHead+"id: p\nextends: core.http.token\nparameters: { token: '{{ var \"token\" }}', rules: [{ host: a.example.com }, { host: '{{ .h }}' }] }\n",

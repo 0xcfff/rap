@@ -2,6 +2,8 @@ package rap
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -20,7 +22,10 @@ import (
 // Only what b names is loaded, and never an address from the profile: that would
 // let the profile choose a server to connect to. b has only what is still open in
 // m. Nothing behind a pointer is read.
-func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b document.Binding) error {
+//
+// given is b as the caller made it: a value in it that is left out in b can be one
+// for a host in the own version only.
+func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, given, b document.Binding) error {
 	own, err := s.engine.evaluator.Chain(ctx, b)
 	if err != nil {
 		return err
@@ -66,6 +71,13 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b d
 				name, diag.Printable(t[1].SSLMode), first, diag.Printable(t[0].SSLMode))
 		}
 	}
+	conflicts, err := s.targetConflicts(ctx, s.engine.evaluator, b, values, given, theirs)
+	if err == nil {
+		err = inOrder(conflicts)
+	}
+	if err != nil {
+		return err
+	}
 	// What the copy does not treat as a secret is written where everyone can read it.
 	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
 		if isSecret, known := theirs.Secret[name]; isSecret || !known {
@@ -87,65 +99,97 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b d
 	return nil
 }
 
-// hostConflicts returns an error for each value in b that would send the secrets
-// to other hosts than the final one in m, by the name of the variable. A pointer
-// is not read, so it is not compared.
-func (s *sealing) hostConflicts(ctx context.Context, c chain, m mergedBinding, b document.Binding) (map[string]error, error) {
-	final, err := c.evaluator().Outline(ctx, m.binding, m.filled)
-	if err != nil {
-		return nil, err
-	}
-	values, differing := slices.Clone(m.filled), []policy.Filled{}
+// targetConflicts returns an error for each value in given that would send the
+// secrets to other hosts than the final one in filled, or that would check the
+// server more strictly, by the name of the variable. e finds the policy of b, and
+// final is what filled gives. A pointer is not read, so it is not compared, and
+// neither is a secret in filled: openHosts reports that.
+func (s *sealing) targetConflicts(ctx context.Context, e *policy.Evaluator, b document.Binding, filled []policy.Filled, given document.Binding, final *policy.Outline) (map[string]error, error) {
+	values, differing := slices.Clone(filled), []policy.Filled{}
 	for i, f := range values {
-		mine, ok := b.Parameters[f.Name]
-		if !ok || !final.HostVars[f.Name] || f.Secret || !s.isReadable(mine) || reflect.DeepEqual(mine, f.Value) {
+		mine, ok := given.Parameters[f.Name]
+		if !ok || f.Secret || !s.isReadable(mine) || reflect.DeepEqual(mine, f.Value) {
 			continue
 		}
 		differing = append(differing, f)
-		values[i].Value, values[i].Source, values[i].Field = mine, b.Source, diag.Join("parameters", f.Name)
+		values[i].Value, values[i].Source, values[i].Field = mine, given.Source, diag.Join("parameters", f.Name)
 	}
 	if len(differing) == 0 {
 		return nil, nil
 	}
-	yours, err := c.evaluator().Outline(ctx, m.binding, values)
+	yours, err := e.Outline(ctx, b, values)
 	if err != nil {
 		return nil, err
 	}
-	theirs, mine := final.Given.Hosts, yours.Given.Hosts
-	if slices.Equal(theirs, mine) {
-		theirs, mine = final.Default.Hosts, yours.Default.Hosts
-	}
-	if slices.Equal(theirs, mine) {
-		return nil, nil
-	}
 	conflicts := map[string]error{}
-	for _, f := range differing {
-		conflicts[f.Name] = b.Source.Errorf(diag.Join("parameters", f.Name),
-			"differs from the final value in %s in where the secrets go: to %s with that one, to %s with yours", f.Source.File, hostList(theirs), hostList(mine))
+	add := func(vars map[string]bool, format, theirs, mine string) {
+		for _, f := range differing {
+			if vars[f.Name] {
+				conflicts[f.Name] = given.Source.Errorf(diag.Join("parameters", f.Name), format, f.Source.File, theirs, mine)
+			}
+		}
+	}
+	// With the defaults too: they are used in the end if nobody replaces them.
+	for _, t := range [][2]policy.Target{{final.Default, yours.Default}, {final.Given, yours.Given}} {
+		if policy.IsWeakerSSLMode(t[0].SSLMode, t[1].SSLMode) {
+			add(yours.SSLModeVars, "differs from the final value in %s in how the server is checked: sslmode is %s with that one, %s with yours",
+				diag.Printable(t[0].SSLMode), diag.Printable(t[1].SSLMode))
+		}
+		if !slices.Equal(t[0].Hosts, t[1].Hosts) {
+			add(yours.HostVars, "differs from the final value in %s in where the secrets go: to %s with that one, to %s with yours",
+				hostList(t[0].Hosts), hostList(t[1].Hosts))
+		}
 	}
 	return conflicts, nil
 }
 
-// warnOfHosts warns if values of the earlier profiles decide about the hosts for
-// the secrets of b, and neither the policy of this party nor a value in given,
-// which is b as the caller made it, says the same. result is what comes out.
-func (s *sealing) warnOfHosts(ctx context.Context, m mergedBinding, b, given document.Binding, result *policy.Outline) error {
+// inOrder joins errors by the names of their variables.
+func inOrder(errs map[string]error) error {
+	var r []error
+	for _, name := range slices.Sorted(maps.Keys(errs)) {
+		r = append(r, errs[name])
+	}
+	return errors.Join(r...)
+}
+
+// warnOfTarget warns if values of the earlier profiles decide about the hosts for
+// the secrets of b, or weaken the check of the server, and neither the policy of
+// this party nor a value in given, which is b as the caller made it, says the
+// same. result is what comes out. openHosts reports values that are secret.
+func (s *sealing) warnOfTarget(ctx context.Context, m mergedBinding, b, given document.Binding, result *policy.Outline) error {
 	own, err := s.engine.evaluator.Outline(ctx, b, nil)
 	if err != nil {
 		return err
 	}
-	var files []string
+	var files, unused []string
 	for _, f := range m.filled {
-		// A readable value was compared by hostConflicts.
-		mine, ok := given.Parameters[f.Name]
-		if isKnown := ok && !f.Secret && s.isReadable(mine); own.HostVars[f.Name] && !isKnown && !slices.Contains(files, f.Source.File) {
+		mine, isGiven := given.Parameters[f.Name]
+		if f.Secret || isGiven && s.isReadable(mine) { // targetConflicts compared the latter
+			continue
+		}
+		if own.SSLModeVars[f.Name] && policy.IsWeakerSSLMode(result.Given.SSLMode, policy.StrictSSLMode) {
+			s.engine.warn(b.Source.Errorf("policy", "the server that gets the secrets of this binding is checked with sslmode %s only: the value in %s says so, and your policy leaves it open",
+				diag.Printable(result.Given.SSLMode), f.Source.File).Error())
+		}
+		if !own.HostVars[f.Name] {
+			continue
+		}
+		if !slices.Contains(files, f.Source.File) {
 			files = append(files, f.Source.File)
 		}
+		if isGiven {
+			unused = append(unused, f.Name)
+		}
 	}
-	if len(files) > 0 {
-		s.engine.warn(b.Source.Errorf("policy", "the secrets that this binding adds go to %s: values in %s say so, and your policy leaves it open",
-			hostList(result.Given.Hosts), strings.Join(files, ", ")).Error())
+	if len(files) == 0 {
+		return nil
 	}
+	text := ""
+	if len(unused) > 0 {
+		text = fmt.Sprintf("; what your pointer for %s gives is neither compared nor used", strings.Join(unused, ", "))
+	}
+	s.engine.warn(b.Source.Errorf("policy", "the secrets that this binding adds go to %s: values in %s say so, and your policy leaves it open%s",
+		hostList(result.Given.Hosts), strings.Join(files, ", "), text).Error())
 	return nil
 }
 

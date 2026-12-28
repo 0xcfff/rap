@@ -123,7 +123,9 @@ func (l *level) bind(b document.Binding, p Pointers) (map[string]*value, error) 
 type Require int
 
 const (
-	// RequireAll makes it an error, also if the variable has a default.
+	// RequireAll makes it an error, also if the variable has a default. It is for
+	// a complete binding: there a parameter that the core policy does not call
+	// secret is one if a secret went into it.
 	RequireAll Require = iota
 	// RequireNoDefault takes the default, or fails without one.
 	RequireNoDefault
@@ -159,6 +161,9 @@ func (e *Evaluator) EvaluateFilled(ctx context.Context, b document.Binding, fill
 		switch open := l.vars[f.Name]; {
 		case l.core.anyName && !f.Secret, open != nil && open.Secret && !f.Secret:
 			errs = append(errs, at.errorf("is secret, but not among the secrets"))
+		case open != nil && !open.Secret && f.Secret && r != RequireAll:
+			// Nobody who completes the profile could see it, such as a host.
+			errs = append(errs, at.errorf("%s is not secret in the policy, so it must be among the parameters, where everyone can check it", shown(f.Name)))
 		case l.core.anyName && f.Value == nil && !f.StandIn:
 			errs = append(errs, at.errorf("must have a value, not null"))
 		case l.core.anyName:

@@ -30,6 +30,8 @@ type Outline struct {
 	Given, Default Target
 	// HostVars are the variables of the policy that are a part of a host or port.
 	HostVars map[string]bool
+	// SSLModeVars are those that are a part of Target.SSLMode.
+	SSLModeVars map[string]bool
 	// Secret says for each variable of the policy whether it is secret.
 	Secret map[string]bool
 }
@@ -42,9 +44,12 @@ func (e *Evaluator) Outline(ctx context.Context, b document.Binding, filled []Fi
 	if err != nil {
 		return nil, err
 	}
-	o := &Outline{Core: l.core.name, HostVars: l.hostVars(), Secret: map[string]bool{}}
+	o := &Outline{Core: l.core.name, HostVars: l.hostVars(), SSLModeVars: map[string]bool{}, Secret: map[string]bool{}}
 	if l.core.anyName {
 		return o, nil
+	}
+	if l.core == postgresPolicy {
+		l.params["sslmode"].references(func(ref *value) { o.SSLModeVars[ref.name] = true })
 	}
 	values, hasValue := map[string]*value{}, map[string]bool{}
 	for _, f := range filled {
@@ -155,6 +160,9 @@ func httpHost(v *value) string {
 }
 
 func shownText(v *value) string { return fmt.Sprint(v.plain()) }
+
+// StrictSSLMode is the only mode that makes sure that the server is the right one.
+const StrictSSLMode = "verify-full"
 
 // IsWeakerSSLMode reports whether mode checks less than than. A mode that is
 // still open can become any.

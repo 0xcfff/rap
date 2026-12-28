@@ -56,7 +56,7 @@ flowchart TD
 | `rap.Options.NoConfig` | No settings file is read. |
 | `rap.Options.CacheDir`, `GitEnv` | Another cache folder and more environment variables for `git`. Specs redirect `https://` to temporary repositories with them; `internal/gittest` makes both. Specs of the command set the process environment instead. |
 | `rap.Options.Warn` | Receives what is not an error but may be a mistake, such as an empty secret in a profile, a folder without bindings or a secret that looks like a pointer without a resolver. `rap.Warnings` and `CheckProfiles` return theirs instead. The command prints it to stderr. |
-| `rap.SealOptions.OnRisk` | Decides about each secret that is also in a readable field (`ReadableSecretError`) and each host that is open while a secret for it is added (`OpenHostError`). Without it, `Seal` fails. `--force` accepts all and prints them. |
+| `rap.SealOptions.OnRisk` | Decides about each secret that is also in a readable field (`ReadableSecretError`) and each host that is open, or hidden in an earlier profile, while a secret for it is added (`OpenHostError`). Without it, `Seal` fails. `--force` accepts all and prints them. |
 | `cli.Invocation` | Arguments, streams and terminal detection of one run, so tests run the command in-process. |
 
 Specs that cover behaviour across packages use one of two seams: the public package `rap`, or the command run in-process through `cli.Run`. The specs inside a package cover its details.
@@ -114,8 +114,8 @@ The text `<token>` in a path is the only placeholder in a value. `place.go` in `
 - `Seal` is lenient with bindings that repeat what a first profile has: they are left out before anything is read. `Unseal` and `CheckProfiles` are strict, as a file from `Seal` never repeats anything.
 - A partial binding names its policy by the address in `policies`. That is repository, path and commit for Git; a local policy is called by its file name.
 - `Seal` compares the policies in a first profile with those that the second party's bindings name, and never loads an address that only the profile names: that would let the profile choose a server to connect to. If two versions differ, `policy.Evaluator.Outline` evaluates both with the same values, and `checkPolicy` in `compare.go` compares the targets. What is secret, behind a pointer or open stays an expression there, so nothing is read before the comparison and its messages can be shown. The targets are compared once without and once with defaults: a default that is not final yet counts as open.
-
-- `Outline.HostVars` says which variables are a part of a host or port. `hostConflicts` and `warnOfHosts` in `compare.go` use it for hosts that come from values and not from a policy.
+- `Outline.HostVars` says which variables are a part of a host or port, and `SSLModeVars` the same for `sslmode`. Three functions use them for what comes from values and not from a policy: `openHosts` in `seal.go` for one that has no value yet or is a secret of an earlier profile, `targetConflicts` in `compare.go` for one that both parties give, and `warnOfTarget` there for one that only an earlier profile gives.
+- A first profile is not trusted. Everything in it that decides where a later secret goes is readable, or `Seal` asks `OnRisk`. `EvaluateFilled` therefore refuses a secret for a variable that is none, except in a complete binding: there a readable parameter of the core policy becomes secret if a secret went into it. A new core policy with another way to choose the server has to be added to `Outline`.
 
 ## Errors
 

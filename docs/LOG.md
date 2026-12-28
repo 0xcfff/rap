@@ -193,3 +193,7 @@ How a file is judged: `sops` must make of it what it makes of the document witho
 ## [2026-12-28] change | engineering/sops-compatibility.md
 
 Every sentence compared with the specs: what cannot be opened from files by `sops`, where readable texts break them, and the new cases for code, forced seals and merged chains.
+
+## [2026-12-28] change | user-guides/{profiles,commands,library}.md, engineering/architecture/packages.md
+
+What a first profile can hide from the second party: hosts and `sslmode` that are secret are refused like open ones; all cases in which `seal --profile` fails; `openHosts` uses `Outline.HostVars` too.

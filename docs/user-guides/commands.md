@@ -131,7 +131,7 @@ Writes a [profile](profiles.md). With `--profile` it completes a partial one.
 | `-R FILE`, `--recipients-file FILE` | A file with public age keys, one on each line; `#` starts a comment. Can be repeated. |
 | `--profile FILE` | The profile to complete, and those that it completes itself. The new profile is sealed for the recipients of the first file. `-r` and `-R` only check them: other recipients are an error. Without `-r` and `-R` a warning names the recipients. Only [what is still open](profiles.md#rules) is read and added. |
 | `--meta KEY=VALUE` | An entry for `metadata`, readable by everyone. Can be repeated. |
-| `--force` | Writes the profile also if a [secret is in a readable field](profiles.md#what-the-encryption-does-not-protect) or a [host that it goes to is still open](profiles.md#three-parties), with a warning. Changes nothing else. |
+| `--force` | Writes the profile also if a [secret is in a readable field](profiles.md#what-the-encryption-does-not-protect) or a [host that it goes to is still open or hidden from you](profiles.md#rules), with a warning. Changes nothing else. |
 | `--output FILE` | The profile. Default: standard output. |
 
 ## unseal

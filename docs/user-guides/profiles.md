@@ -155,10 +155,12 @@ rap unseal: first.profile.yaml:28: bindings[1].parameters.password: required, bu
 
 ### Rules
 
-- A value that was given is final. `seal` leaves out what the bindings give for it again and does not read the pointer. It warns if a plain value differs from the one in the profile, and fails if the secrets would go to other hosts with it: the message names the hosts of both. A pointer is not read and so not compared. `unseal` refuses a file that gives a value twice.
+- A value that was given is final. `seal` leaves out what the bindings give for it again and does not read the pointer. It warns if a plain value differs from the one in the profile, or cannot be compared because that one is a secret. It fails if the secrets would go to other hosts with your value, or if yours is a stricter `sslmode`: the message names both. A pointer is not read and so not compared. `unseal` refuses a file that gives a value twice.
 - So several parties can use one folder of bindings, and each adds what is still open. Bindings that are complete in the profile are left out too, and those that it does not have give a warning. If nothing is left to add, `seal` fails.
 - The second party can fill **every** variable that is still open, also one that has a default. Defaults are applied only when everything is unsealed. If the first party cares about such a value, it must give it in its binding or fix it in the policy.
-- Whoever adds a secret must know where it goes. `seal` fails if a variable that is a part of a host or port for that secret has no value yet, also if it has a default, because the next party could fill it. Give the value in your binding, or let the party that knows the host go first. `--force` writes the file with a warning; it then also accepts a [secret in a readable field](#what-the-encryption-does-not-protect).
+- Whoever adds a secret must know where it goes. `seal` fails if a variable that is a part of a host or port for that secret has no value yet, also if it has a default, because the next party could fill it. Give the value in your binding, or let the party that knows the host go first. `--force` writes the file with a warning; it then also accepts a [secret in a readable field](#what-the-encryption-does-not-protect). An `sslmode` without a value gives only a warning.
+- `seal` fails in the same way if an earlier file has such a value, or the `sslmode`, as a secret: you cannot see where your secret would go. The message says so if your own value for it is not used. `--force` accepts this too. You can still hide a host that goes with your own secret, if the policy declares its variable as secret.
+- In a partial binding, a value can be among the `secrets` only if the policy declares its variable as secret. `rap` refuses a file that hides anything else.
 - The second party must have the policy that its binding names, with everything that it extends. `seal` [compares it](#two-versions-of-a-policy) with the carried copy.
 - With the binding of the second party every variable must have a value or a default, unless it says `resolve: partial` too. A third file then completes the second. Whoever makes it needs all files before it: `--profile first --profile second`.
 - Bindings that are complete in the first file cannot be changed, and no new ones can be added. The same goes for entries of `metadata` that are there already.
@@ -175,7 +177,13 @@ A policy with another `id` is another policy, and `seal` fails. If both versions
 | Others | Fails and names the hosts of both. |
 | Still open in one version | Fails, unless the other has the same expression and the same default. If you add a secret, an open host is an error in any case, see above. |
 
-It also fails if the versions are based on different core policies, if the copy has a weaker `sslmode` for PostgreSQL, or if the copy does not treat as secret what your version does.
+It also fails if
+
+- the versions are based on different core policies;
+- the copy has a weaker `sslmode` for PostgreSQL;
+- your version treats a variable as secret that you give, and the copy does not: everyone could read it;
+- the copy treats a variable as secret, your version does not, and you give a plain value for it: use a pointer;
+- your value for a host is not used and your version of the policy would send the secrets to another host with it.
 
 Here the second party has a newer version of the policy, with another host:
 
@@ -220,9 +228,9 @@ What is not:
 - **Who made the profile.** There are no signatures yet. Anyone who knows a public key can seal a new profile for it, with other hosts and other secrets. Get profiles over a channel you trust, or compare the SHA-256 of the file over a second one.
 - **The list of recipients.** The checksum leaves it out, so it can be changed without notice. The second party seals for the recipients that the first file names. Somebody who has put in their own key could then read the secrets of the second party. Give `-r` or `-R` with a key you got from the recipient, as above: `seal` fails if the first file names others. Without them, compare the recipients in the warning yourself.
 - **Where your secret goes, if you are the second party.** The comparison above covers the policies, not everything:
-  - A host that the policy leaves open is up to whoever gives it. If you add a secret and the first party gave the host, `seal` warns and names it: check that it is the right one. There is no warning if your policy fixes the host or your binding gives the same value.
-  - A variable that is still open, also one with a default, can be filled by anyone who adds another file after yours. `seal` checks this for hosts and ports only. With `--force` your secret goes to the host they choose.
-  - With the same hosts, a copy can still have other paths, methods or places for the secret, or `require: false`. That is only the warning.
+  - A host that the policy leaves open is up to whoever gives it. If you add a secret and the first party gave the host, `seal` warns and names it: check that it is the right one. There is no warning if your policy fixes the host or your binding gives the same value. The same goes for an `sslmode` other than `verify-full`.
+  - A variable that is still open, also one with a default, can be filled by anyone who adds another file after yours. `seal` checks this for hosts and ports, and warns for `sslmode`. With `--force` your secret goes to the host they choose.
+  - With the same hosts, a copy can still have other paths, methods or places for the secret, or `require: false`. That is only the warning. If the policy leaves them open and the first party gives them, there is no warning, unless your binding gives another plain value.
 - **Names of fields.** The checksum covers values, not their names or the borders between two neighbouring values. `rap` refuses unknown fields and missing parameters, which finds most changes, but not all. A renamed entry in `metadata` is not found:
 
 ```console

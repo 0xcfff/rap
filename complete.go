@@ -2,7 +2,6 @@ package rap
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -72,22 +71,22 @@ type addition struct {
 // add checks what given, a binding as the caller made it, adds to m, and reads
 // it. No secret is read if something is wrong without it.
 func (s *sealing) add(ctx context.Context, c chain, m mergedBinding, given document.Binding) (*addition, error) {
-	conflicts, err := s.hostConflicts(ctx, c, m, given)
+	final, err := c.evaluator().Outline(ctx, m.binding, m.filled)
 	if err != nil {
 		return nil, err
 	}
-	open := s.stillOpen(m, given, conflicts)
+	conflicts, err := s.targetConflicts(ctx, c.evaluator(), m.binding, m.filled, given, final)
+	if err != nil {
+		return nil, err
+	}
+	open := s.stillOpen(m, given, final, conflicts)
 	if len(conflicts) > 0 {
-		var errs []error
-		for _, name := range slices.Sorted(maps.Keys(conflicts)) {
-			errs = append(errs, conflicts[name])
-		}
-		return nil, errors.Join(errs...)
+		return nil, inOrder(conflicts)
 	}
 	s.engine.warnOfSchemes(open)
 	addsNothing := len(open.Parameters)+len(open.Metadata) == 0
 	if !addsNothing {
-		if err := s.checkPolicy(ctx, c, m, open); err != nil {
+		if err := s.checkPolicy(ctx, c, m, given, open); err != nil {
 			return nil, err
 		}
 	}
@@ -140,32 +139,53 @@ func (s *sealing) checkTarget(ctx context.Context, c chain, m mergedBinding, giv
 	if err != nil {
 		return err
 	}
-	if err := s.openHosts(open, all, result); err != nil {
+	if err := s.openHosts(open, given, m.filled, all, result); err != nil {
 		return err
 	}
-	return s.warnOfHosts(ctx, m, open, given, result)
+	return s.warnOfTarget(ctx, m, open, given, result)
 }
 
 // stillOpen returns b without what m has already. What is left out is not read
 // and not checked, so that several parties can use the same bindings. A plain
-// value that differs gives a warning, unless conflicts has an error for it.
-func (s *sealing) stillOpen(m mergedBinding, b document.Binding, conflicts map[string]error) document.Binding {
+// value that differs, or that cannot be compared because m has a secret, gives a
+// warning. There is none if something else tells it: an error in conflicts, or
+// openHosts for a host that is a secret. final is what m gives.
+func (s *sealing) stillOpen(m mergedBinding, b document.Binding, final *policy.Outline, conflicts map[string]error) document.Binding {
 	b.Parameters, b.Metadata = maps.Clone(b.Parameters), maps.Clone(b.Metadata)
-	leaveOut := func(from map[string]any, path, name string, final any, file string, canCompare bool) {
+	leaveOut := func(from map[string]any, path, name string) (mine any, isReadable bool, warn func(string, ...any)) {
 		mine, ok := from[name]
-		if !ok {
-			return
-		}
 		delete(from, name)
-		if canCompare && !reflect.DeepEqual(mine, final) {
-			s.engine.warn(b.Source.Errorf(diag.Join(path, name), "differs from the value in %s, which is final: yours is not used", file).Error())
+		return mine, ok && s.isReadable(mine), func(format string, args ...any) {
+			s.engine.warn(b.Source.Errorf(diag.Join(path, name), format, args...).Error())
 		}
 	}
+	const differs = "differs from the value in %s, which is final: yours is not used"
+	hidden := map[string]func(){}
 	for _, f := range m.filled {
-		leaveOut(b.Parameters, "parameters", f.Name, f.Value, f.Source.File, !f.Secret && conflicts[f.Name] == nil && s.isReadable(b.Parameters[f.Name]))
+		mine, isReadable, warn := leaveOut(b.Parameters, "parameters", f.Name)
+		switch {
+		case !isReadable || conflicts[f.Name] != nil:
+		case !f.Secret && !reflect.DeepEqual(mine, f.Value):
+			warn(differs, f.Source.File)
+		case f.Secret && final.Core != RenderSecrets: // where everything is secret, also for this party
+			hidden[f.Name] = func() {
+				warn("is a secret in %s and final, so it cannot be compared: yours is not used", f.Source.File)
+			}
+		}
+	}
+	addsSecret := false
+	for name := range b.Parameters {
+		addsSecret = addsSecret || final.Secret[name]
+	}
+	for _, name := range slices.Sorted(maps.Keys(hidden)) {
+		if !addsSecret || !final.HostVars[name] && !final.SSLModeVars[name] {
+			hidden[name]()
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(m.binding.Metadata)) {
-		leaveOut(b.Metadata, "metadata", name, m.binding.Metadata[name], "an earlier profile", true)
+		if mine, isReadable, warn := leaveOut(b.Metadata, "metadata", name); isReadable && !reflect.DeepEqual(mine, m.binding.Metadata[name]) {
+			warn(differs, "an earlier profile")
+		}
 	}
 	return b
 }

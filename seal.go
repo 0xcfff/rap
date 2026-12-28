@@ -55,15 +55,18 @@ func (e *ReadableSecretError) Error() string { return e.Problem.Error() }
 
 func (e *ReadableSecretError) Unwrap() error { return e.Problem }
 
-// OpenHostError says that a binding adds a secret while a variable that is a part
-// of a host or port for it has no value yet, also if it has a default. Whoever
-// adds the next file can then choose where the secret goes. Problem is also what
-// errors.As gives for an *Error.
+// OpenHostError says that a binding adds a secret, and that whoever adds it cannot
+// know where it goes. Either a variable that is a part of a host or port has no
+// value yet, also if it has a default: whoever adds the next file can choose it.
+// Or an earlier profile has a secret as its value; this is an error for a variable
+// that is a part of the sslmode of PostgreSQL too. Problem is also what errors.As
+// gives for an *Error.
 type OpenHostError struct {
 	Problem  *Error
 	Binding  string   // its ID
 	Variable string   // such as "region"
 	Hosts    []string // as far as they are known, such as "{{ .region }}.example.com"
+	HiddenIn string   // the profile that has the value as a secret; empty if there is none
 }
 
 func (e *OpenHostError) Error() string { return e.Problem.Error() }
@@ -246,24 +249,51 @@ func (s *sealing) checkOpenHosts(ctx context.Context, b document.Binding) error 
 	if err != nil {
 		return err
 	}
-	return s.openHosts(b, filled, result)
+	return s.openHosts(b, b, nil, filled, result)
 }
 
-// openHosts makes sure that every host for the secrets that b adds is final,
-// unless the caller accepts it. filled are the values of all profiles so far, and
-// result is what they give. A variable with a default is open too: a later
-// profile can still fill it.
-func (s *sealing) openHosts(b document.Binding, filled []policy.Filled, result *policy.Outline) error {
+// openHosts makes sure that every host for the secrets that b adds is final and
+// known to whoever adds them, unless the caller accepts it. given is b as the
+// caller made it, earlier has the values of the profiles before and filled those
+// of b too. result is what they give. A variable with a default is open too: a
+// later profile can still fill it.
+func (s *sealing) openHosts(b, given document.Binding, earlier, filled []policy.Filled, result *policy.Outline) error {
 	var errs []error
-	for _, name := range slices.Sorted(maps.Keys(result.HostVars)) {
-		if slices.ContainsFunc(filled, func(f policy.Filled) bool { return f.Name == name }) {
-			continue
-		}
-		risk := &OpenHostError{Binding: b.ID, Variable: name, Hosts: result.Given.Hosts}
-		errors.As(b.Source.Errorf(diag.Join("parameters", name),
-			"is still open, so whoever adds the next file can choose where the secrets of binding %q go: now to %s; give it a value", b.ID, hostList(result.Given.Hosts)), &risk.Problem)
+	ask := func(name, hiddenIn, format string, args ...any) {
+		risk := &OpenHostError{Binding: b.ID, Variable: name, Hosts: result.Given.Hosts, HiddenIn: hiddenIn}
+		errors.As(given.Source.Errorf(diag.Join("parameters", name), format, args...), &risk.Problem)
 		if !s.accepts(risk) {
 			errs = append(errs, risk)
+		}
+	}
+	find := func(in []policy.Filled, name string) *policy.Filled {
+		if i := slices.IndexFunc(in, func(f policy.Filled) bool { return f.Name == name }); i >= 0 {
+			return &in[i]
+		}
+		return nil
+	}
+	hidden := func(name, decides string) bool {
+		f := find(earlier, name)
+		if f == nil || !f.Secret {
+			return false
+		}
+		yours := ""
+		if _, ok := given.Parameters[name]; ok {
+			yours = "; your value for it is not used"
+		}
+		ask(name, f.Source.File, "is a secret in %s, so nobody but the recipient can check %s%s", f.Source.File, decides, yours)
+		return true
+	}
+	hosts := hostList(result.Given.Hosts)
+	for _, name := range slices.Sorted(maps.Keys(result.HostVars)) {
+		if !hidden(name, fmt.Sprintf("where the secrets of binding %q go: to %s", b.ID, hosts)) && find(filled, name) == nil {
+			ask(name, "", "is still open, so whoever adds the next file can choose where the secrets of binding %q go: now to %s; give it a value", b.ID, hosts)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(result.SSLModeVars)) {
+		if !hidden(name, fmt.Sprintf("how the server that gets the secrets of binding %q is checked", b.ID)) && find(filled, name) == nil {
+			s.engine.warn(given.Source.Errorf(diag.Join("parameters", name),
+				"is still open, so whoever adds the next file can choose how the server that gets the secrets of this binding is checked; give it a value").Error())
 		}
 	}
 	return errors.Join(errs...)
