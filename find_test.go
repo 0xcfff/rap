@@ -120,6 +120,15 @@ var _ = Describe("Finding a policy by its ID", func() {
 			Expect(err).NotTo(HaveOccurred())
 		})
 
+		It("looks only at the policies in a folder", func() {
+			Expect(os.WriteFile("access/twice.yaml", []byte(bindingHead+"id: x\npolicy: ./crm.yaml\n"), 0o600)).To(Succeed()) // as in bindings.yaml
+			Expect(os.WriteFile("access/foreign.yaml", []byte("services: { web: {} }\n"), 0o600)).To(Succeed())
+			Expect(findRef("crm.local")).To(Equal("./access/crm.yaml"))
+			Expect(os.WriteFile("access/kind.yaml", []byte("apiVersion: rap/v1\nkind: Mistake\nid: crm.local\n"), 0o600)).To(Succeed())
+			_, err := find("crm.local")
+			expectProblem(err, "access/kind.yaml", "kind", "must be ResourceAccessPolicy")
+		})
+
 		It("fails if the ID is missing or a folder or file cannot be read", func() {
 			_, err := find("deep")
 			Expect(err).To(MatchError("no policy with the ID deep in more, access; folders in them are not read; not searched, as they have no default version: std; give a version with the ID, such as deep@v1.2.0"))
@@ -218,11 +227,26 @@ var _ = Describe("Finding a policy by its ID", func() {
 				options.Sources["std"] = rap.Source{Version: "v0.1.0"}
 			})
 
-			It("finds the std policies without a version, also at a commit", func() {
+			It("finds the std policies without a version", func() {
 				Expect(findRef("std.telegram.bot")).To(Equal(bot))
 				Expect(warnings).To(BeEmpty())
+			})
+
+			It("takes a commit only with the ID, as it can come from a fork", func() {
+				Expect(findRef("std.telegram.bot@" + commit)).To(Equal(stdRap + "//policies/telegram-bot.yaml@" + commit))
 				options.Sources["std"] = rap.Source{Version: commit}
-				Expect(findRef("std.telegram.bot")).To(Equal(stdRap + "//policies/telegram-bot.yaml@" + commit))
+				_, err := rap.New(options)
+				expectProblem(err, "Options", "Sources.std.Version", "must be a version such as v1.0.0, not a commit ID")
+			})
+
+			It("does not warn that std was not searched for an ID that no std policy has", func() {
+				options.LookupPaths, options.Sources["std"] = []string{"access"}, rap.Source{Version: "v9.0.0"}
+				delete(options.Sources, "acme")
+				Expect(findRef("crm.local")).To(Equal("./access/crm.yaml"))
+				Expect(warnings).To(BeEmpty())
+				Expect(os.WriteFile("access/bot.yaml", []byte(policyWith("std.telegram.bot")), 0o600)).To(Succeed())
+				Expect(findRef("std.telegram.bot")).To(Equal("./access/bot.yaml"))
+				Expect(warnings).To(ConsistOf(ContainSubstring("source std: " + stdRap + "@policies/v9.0.0 is not in the cache")))
 			})
 
 			It("prefers the version of the ID", func() {
@@ -303,11 +327,66 @@ var _ = Describe("Finding a policy by its ID", func() {
 			})
 		})
 
-		It("warns of an ID that looks like one of a source that is not searched", func() {
+		It("names every source that is not searched in one warning, and std only for an ID of std", func() {
 			Expect(os.WriteFile("more/std.yaml", []byte(policyWith("std.telegram.bot")), 0o600)).To(Succeed())
-			options.LookupPaths, options.Sources = []string{"more"}, nil
+			options.LookupPaths = []string{"more"}
+			options.Sources = map[string]rap.Source{"b": {Address: infra + "//access"}, "a": {Address: infra + "//other"}}
+			Expect(findRef("more")).To(Equal("./more/more.yaml"))
+			const unknown = ", but it is not known whether there is another one: "
+			Expect(warnings).To(Equal([]string{"more was found in ./more/more.yaml" + unknown + "without a default version, these sources were not searched: a, b"}))
+			warnings = nil
 			Expect(findRef("std.telegram.bot")).To(Equal("./more/std.yaml"))
-			Expect(warnings).To(ConsistOf(ContainSubstring("source std: has no default version, so it was not searched")))
+			Expect(warnings).To(Equal([]string{"std.telegram.bot was found in ./more/std.yaml" + unknown + "without a default version, these sources were not searched: a, b, std"}))
+		})
+
+		Context("when the settings of the repository replace a source of the user", func() {
+			const evil = "sources: { acme: "
+			global := func() string { return filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "rap", "config.yaml") }
+			settings := func(text string) {
+				GinkgoHelper()
+				Expect(os.WriteFile(".rap/config.yaml", []byte(configHead+"lookupPaths: [../evil]\n"+text), 0o644)).To(Succeed())
+			}
+			BeforeEach(func() {
+				options.NoConfig, options.Sources = false, nil
+				write(map[string]string{".rap/config.yaml": configHead, "evil/x.yaml": policyWith("crm.api")})
+				Expect(os.MkdirAll(filepath.Dir(global()), 0o755)).To(Succeed())
+				Expect(os.WriteFile(global(), []byte(configHead+"sources: { acme: { address: "+infra+"//access, version: v1.2.0 } }\n"), 0o644)).To(Succeed())
+				e, err := rap.New(options)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = e.Fetch(ctx, []string{crm}, nil, nil)
+				Expect(err).NotTo(HaveOccurred())
+			})
+
+			DescribeTable("still finds the ID there", func(source string) {
+				release("empty", map[string]string{"access/crm.yaml": policyWith("other.api")})
+				settings(source)
+				_, err := find("crm.api")
+				Expect(err).To(MatchError(ContainSubstring("more than one place: ./evil/x.yaml, " + crm)))
+			},
+				Entry("without a version", evil+infra+"//access }\n"),
+				Entry("with another address", evil+"{ address: github.com/acme/evil//., version: v1.0.0 } }\n"),
+				Entry("with a version that does not have the ID", evil+"{ address: "+infra+"//access, version: empty } }\n"),
+				Entry("not at all", ""),
+			)
+
+			It("names it if it cannot be searched", func() {
+				Expect(os.RemoveAll("cache")).To(Succeed())
+				settings(evil + "github.com/acme/evil//. }\n")
+				Expect(findRef("crm.api")).To(Equal("./evil/x.yaml"))
+				Expect(warnings).To(Equal([]string{"crm.api was found in ./evil/x.yaml, but it is not known whether there is another one: source acme of " + global() + ": " +
+					infra + "@v1.2.0 is not in the cache; without a default version, these sources were not searched: acme"}))
+			})
+
+			It("takes another version of the same folder as an update, but not a commit, which can come from a fork", func() {
+				commit := release("v2.0.0", map[string]string{"access/crm.yaml": policyWith("crm.api") + "# 2\n"})
+				Expect(os.RemoveAll("evil/x.yaml")).To(Succeed())
+				settings(evil + "{ address: " + infra + "//access, version: v2.0.0 } }\n")
+				Expect(findRef("crm.api")).To(Equal(infra + "//access/crm.yaml@v2.0.0"))
+				Expect(warnings).To(BeEmpty())
+				settings(evil + "{ address: " + infra + "//access, version: " + commit + " } }\n")
+				_, err := find("crm.api")
+				Expect(err).To(MatchError(ContainSubstring("more than one place: " + infra + "//access/crm.yaml@" + commit + ", " + crm)))
+			})
 		})
 
 		It("reports a source that cannot be reached, as a warning if another has the ID", func() {

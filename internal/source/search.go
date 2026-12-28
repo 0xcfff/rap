@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
 	"github.com/0xcfff/rap/internal/git"
+	"github.com/0xcfff/rap/internal/paths"
 	"github.com/0xcfff/rap/internal/policy"
 )
 
@@ -25,54 +26,66 @@ type Place struct {
 // Result is what a search in the sources has found and what it has not seen.
 type Result struct {
 	Places []Place
-	// Searched are the prefixes with the version that was searched.
+	// Searched are the sources with the version that was searched.
 	Searched []string
-	// Unversioned are the prefixes that were left out, as nothing says which
+	// Unversioned are the sources that were left out, as nothing says which
 	// version to search.
 	Unversioned []string
 	// Absent says for each repository without the wanted version that it has none.
 	Absent []error
-	// Unseen are reasons why there may be another place: a source that cannot be
-	// searched, and a file whose ID cannot be read.
+	// Unsearched are the sources that could not be searched, with the reason.
+	Unsearched []error
+	// Unseen are the files whose ID cannot be read, with the reason.
 	Unseen []error
 }
 
 // Find looks for the policies with an ID in the folder of every source, std
 // included, at version or, if it is empty, at the default version of the source.
-// With cachedOnly nothing is downloaded. The ID and the version are checked by
-// the caller. The error is only that of ctx.
-func (l *Loader) Find(ctx context.Context, id, version string, cachedOnly bool) (*Result, error) {
-	all := maps.Clone(l.folders)
-	if _, ok := all[stdPrefix]; !ok {
-		all[stdPrefix] = std // without a default version
-	}
+// With isFound, somebody has found the ID already, and nothing is downloaded. The
+// ID and the version are checked by the caller. The error is only that of ctx.
+//
+// A source that another settings file replaces is searched too: the settings of
+// a repository could otherwise make a policy of the user disappear, and offer
+// their own with the same ID. Another tag of the same folder is only an update,
+// so the replaced one is left out if the ID is there. A commit is none, as
+// GitHub also serves those of forks under the address of the original.
+//
+// The IDs of all std policies start with "std.". For every other ID that is
+// found, the result does not mention that std was not searched.
+func (l *Loader) Find(ctx context.Context, id, version string, isFound bool) (*Result, error) {
 	var (
-		r    = &Result{}
-		seen = map[folder]bool{} // two prefixes can stand for one folder
+		r           = &Result{}
+		seen        = map[folder]bool{} // two prefixes can stand for one folder
+		searched    = map[folder]bool{} // without the version
+		updated     = map[folder]bool{} // the same, with the ID at a tag
+		unversioned []definition
+		unsearched  = map[string]error{} // by source
 	)
-	for _, prefix := range slices.Sorted(maps.Keys(all)) {
-		f := all[prefix]
+	for _, source := range l.sources {
+		f := source.folder
 		wanted := version
 		if wanted == "" {
 			wanted = f.version
 		}
 		if wanted == "" {
-			r.Unversioned = append(r.Unversioned, prefix)
+			unversioned = append(unversioned, source)
 			continue
 		}
 		f.version = wanted
-		if prefix == stdPrefix {
+		if source.prefix == stdPrefix {
 			var ok bool
 			if f.version, ok = stdTag(wanted); !ok {
-				r.Absent = append(r.Absent, fmt.Errorf("%s has only versions such as v1.0.0", stdPrefix))
+				if source.replacedIn == "" {
+					r.Absent = append(r.Absent, fmt.Errorf("%s has only versions such as v1.0.0", stdPrefix))
+				}
 				continue
 			}
 		}
-		if seen[f] {
+		if seen[f] || source.replacedIn != "" && updated[f.anyVersion()] {
 			continue
 		}
 		seen[f] = true
-		files, commit, err := l.list(ctx, f, cachedOnly)
+		files, commit, err := l.list(ctx, f, isFound)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -81,11 +94,12 @@ func (l *Loader) Find(ctx context.Context, id, version string, cachedOnly bool) 
 			if none, ok := errors.AsType[*git.NoVersionError](err); ok && version != "" {
 				r.Absent = append(r.Absent, none)
 			} else {
-				r.Unseen = append(r.Unseen, fmt.Errorf("source %s: %w", prefix, err))
+				unsearched[source.String()] = fmt.Errorf("source %s: %w", source, err)
 			}
 			continue
 		}
-		r.Searched = append(r.Searched, prefix+"@"+wanted)
+		searched[f.anyVersion()] = true
+		r.Searched = append(r.Searched, source.prefix+"@"+wanted+source.of())
 		for _, file := range files {
 			a := policy.Address{Repository: f.repository, Commit: commit, Path: file.path}
 			switch {
@@ -93,12 +107,35 @@ func (l *Loader) Find(ctx context.Context, id, version string, cachedOnly bool) 
 				if !slices.ContainsFunc(r.Unseen, func(err error) bool { return errors.Is(err, file.err) }) {
 					r.Unseen = append(r.Unseen, file.err)
 				}
-			case slices.Contains(file.ids, id) && !slices.ContainsFunc(r.Places, func(p Place) bool { return p.Address == a }):
-				r.Places = append(r.Places, Place{a, reference(f, file.path)})
+			case slices.Contains(file.ids, id):
+				updated[f.anyVersion()] = updated[f.anyVersion()] || !git.IsCommit(f.version)
+				if !slices.ContainsFunc(r.Places, func(p Place) bool { return p.Address == a }) {
+					r.Places = append(r.Places, Place{a, reference(f, file.path)})
+				}
 			}
 		}
 	}
+
+	matters := func(source definition) bool {
+		return source.prefix != stdPrefix || strings.HasPrefix(id, stdPrefix+".") || !isFound && len(r.Places) == 0
+	}
+	for _, source := range l.sources {
+		if err := unsearched[source.String()]; err != nil && matters(source) {
+			r.Unsearched = append(r.Unsearched, err)
+		}
+	}
+	for _, source := range unversioned {
+		if !searched[source.folder] && matters(source) {
+			r.Unversioned = append(r.Unversioned, source.String())
+		}
+	}
 	return r, nil
+}
+
+// anyVersion returns the folder without its version.
+func (f folder) anyVersion() folder {
+	f.version = ""
+	return f
 }
 
 // reference returns the full address of a file, or "" if it would mean another.
@@ -142,7 +179,7 @@ func (l *Loader) list(ctx context.Context, f folder, cachedOnly bool) (files []l
 		return nil, "", err
 	}
 	for _, name := range names {
-		if ext := path.Ext(name); ext != ".yaml" && ext != ".yml" {
+		if !paths.IsYAML(name) {
 			continue
 		}
 		file := listed{path: path.Join(f.path, name)}

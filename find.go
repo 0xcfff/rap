@@ -30,9 +30,11 @@ import (
 //
 // A version that is not in the cache is downloaded, unless a lookup path has the
 // ID already. An ID in more than one place is an error that names them all.
-// Options.Warn is called for each place that could have the ID too but was not
-// seen, such as a source that cannot be reached; if nothing is found, these are
-// part of the error.
+// Options.Warn is called once with all sources that could have the ID too but
+// were not searched, as they have no default version or cannot be reached, and
+// for each file whose ID cannot be read; if nothing is found, these are part of
+// the error. A source that the settings of a repository replace in those of the
+// user is searched too.
 func (e *Engine) FindPolicy(ctx context.Context, id string) (*Description, error) {
 	name, version, hasVersion := strings.Cut(id, "@")
 	switch {
@@ -84,14 +86,21 @@ func (e *Engine) FindPolicy(ctx context.Context, id string) (*Description, error
 	case ref == "":
 		return nil, &diag.Error{File: found[0], Reason: "has the ID " + name + ", but no reference can name it, as its path has a special character"}
 	}
-	unseen := remote.Unseen
-	for _, prefix := range remote.Unversioned {
-		if strings.HasPrefix(name, prefix+".") { // it looks like one of this source
-			unseen = append(unseen, fmt.Errorf("source %s: has no default version, so it was not searched", prefix))
-		}
+	var reasons, unseen []string
+	for _, err := range remote.Unsearched {
+		reasons = append(reasons, err.Error())
+	}
+	if len(remote.Unversioned) > 0 {
+		reasons = append(reasons, "without a default version, these sources were not searched: "+strings.Join(remote.Unversioned, ", "))
+	}
+	if len(reasons) > 0 {
+		unseen = append(unseen, strings.Join(reasons, "; "))
+	}
+	for _, err := range remote.Unseen {
+		unseen = append(unseen, err.Error())
 	}
 	for _, reason := range unseen {
-		e.warn(fmt.Sprintf("%s was found in %s, but it is not known whether there is another one: %v", name, ref, reason))
+		e.warn(fmt.Sprintf("%s was found in %s, but it is not known whether there is another one: %s", name, ref, reason))
 	}
 	return e.Describe(ctx, ref, nil)
 }
@@ -107,7 +116,7 @@ func notFound(id string, searched []string, r *source.Result) error {
 	if len(r.Unversioned) > 0 {
 		text += fmt.Sprintf("; not searched, as they have no default version: %s; give a version with the ID, such as %s@v1.2.0", strings.Join(r.Unversioned, ", "), id)
 	}
-	if reasons := errors.Join(append(r.Absent, r.Unseen...)...); reasons != nil {
+	if reasons := errors.Join(slices.Concat(r.Absent, r.Unsearched, r.Unseen)...); reasons != nil {
 		return fmt.Errorf("%s\n%w", text, reasons)
 	}
 	return errors.New(text)

@@ -204,7 +204,8 @@ var _ = Describe("validate", func() {
 		Expect(stderr).To(And(ContainSubstring("conf/settings.yaml:"), ContainSubstring(place+": "), ContainSubstring(reason)))
 	},
 		Entry("std", "sources: { std: github.com/acme/infra//x }\n", "sources.std", "cannot be changed; only a default version can be given"),
-		Entry("a branch as version of std", "sources: { std: { version: main } }\n", "sources.std.version", "must be a version such as v1.0.0 or a full commit ID"),
+		Entry("a branch as version of std", "sources: { std: { version: main } }\n", "sources.std.version", "must be a version such as v1.0.0, not a commit ID"),
+		Entry("a commit as version of std", "sources: { std: { version: abcdef6789012345678901234567890123456789 } }\n", "sources.std.version", "a fork"),
 		Entry("core", "sources: { core: github.com/acme/infra//x }\n", "sources.core", "cannot be redefined"),
 		Entry("unknown field", "secrets: s3cret\n", "secrets", "unknown field"),
 	)

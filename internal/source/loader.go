@@ -20,9 +20,28 @@ type Loader struct {
 	store   *git.Store
 	folders map[string]folder // by prefix, from the settings; std only if it has a default version
 	places  string            // where settings are looked for
+	sources []definition      // for Find; those that count come first
 
 	mu     sync.Mutex
 	listed map[listing][]listed
+}
+
+// definition is a source as one of the settings files has it.
+type definition struct {
+	prefix string
+	folder folder
+	// replacedIn is the file, if another one has replaced the source.
+	replacedIn string
+}
+
+// String names the source for messages.
+func (d definition) String() string { return d.prefix + d.of() }
+
+func (d definition) of() string {
+	if d.replacedIn == "" {
+		return ""
+	}
+	return " of " + d.replacedIn
 }
 
 // NewLoader returns a loader with the sources of the settings files. If several
@@ -30,15 +49,32 @@ type Loader struct {
 // settings are looked for.
 func NewLoader(s *git.Store, places string, configs ...*document.Config) (*Loader, error) {
 	l := &Loader{store: s, folders: map[string]folder{}, places: places}
-	var errs []error
-	for _, c := range slices.Backward(configs) {
-		f, err := folders(c)
+	var (
+		replaced []definition
+		errs     []error
+	)
+	for _, c := range configs {
+		defined, err := folders(c)
 		errs = append(errs, err)
-		maps.Copy(l.folders, f)
+		for _, prefix := range slices.Sorted(maps.Keys(defined)) {
+			if _, ok := l.folders[prefix]; ok {
+				replaced = append(replaced, definition{prefix, defined[prefix], c.Source.File})
+				continue
+			}
+			l.folders[prefix] = defined[prefix]
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
+	all := maps.Clone(l.folders)
+	if _, ok := all[stdPrefix]; !ok {
+		all[stdPrefix] = std // without a default version
+	}
+	for _, prefix := range slices.Sorted(maps.Keys(all)) {
+		l.sources = append(l.sources, definition{prefix: prefix, folder: all[prefix]})
+	}
+	l.sources = append(l.sources, replaced...)
 	return l, nil
 }
 

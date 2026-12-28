@@ -143,8 +143,10 @@ func CheckVersion(prefix, version string) error {
 		if version == "" {
 			return errors.New("is required")
 		}
-		if _, ok := stdTag(version); !ok {
-			return errors.New("must be a version such as v1.0.0 or a full commit ID")
+		// GitHub also serves the commits of forks under the address of the original:
+		// with one, the settings of a repository could pass off any policy as std.
+		if !stdVersion.MatchString(version) {
+			return errors.New("must be a version such as v1.0.0, not a commit ID, which can come from a fork")
 		}
 		return nil
 	}
