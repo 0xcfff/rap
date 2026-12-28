@@ -50,17 +50,16 @@ A source is a prefix for one folder of a repository, without a version. Write `/
 
 ```console
 $ rap show acme.crm.database@v1.2.0 --config sources.yaml
-acme.crm.database@v1.2.0  ->  core.db.postgres
+CRM database  [crm.database]
+acme.crm.database@v1.2.0 -> core.db.postgres
 
-Fill in:
-  password  string, secret, required
-  username  string, required
+Inputs                          r = required, s = secret
+  password  [rs]  string
+  username  [r-]  string
 
-Fixed:
-  database  crm
-  host      db.example.com
-  port      5432
-  sslmode   verify-full
+Rules
+  1. postgres://<username>:<password>@db.example.com:5432/crm
+       sslmode: verify-full
 ```
 
 An unknown prefix is an error that names the files in which `rap` has looked:

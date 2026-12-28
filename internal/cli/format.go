@@ -4,144 +4,159 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
+	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/0xcfff/rap"
 )
 
 // The text that show prints. Policies can come from others, so nothing that
-// could control a terminal is printed as it is.
+// could control a terminal is printed as it is: every line goes through line.
 
-func writeChain(out *bytes.Buffer, chain []string) {
-	out.WriteString(printable(strings.Join(chain, "  ->  ")) + "\n")
-}
+const (
+	inputsTitle = "Inputs                          r = required, s = secret"
+	anyName     = "any name"
+)
 
-// writeOpen lists the variables to fill in, the required ones first.
-func writeOpen(out *bytes.Buffer, open []rap.Variable) {
-	var required, optional [][2]string
-	for _, v := range open {
-		text := string(v.Type)
-		if v.Secret {
-			text += ", secret"
-		}
-		if v.Required {
-			required = append(required, [2]string{v.Name, text + ", required"})
-			continue
-		}
-		def := inline(v.Default)
-		if v.Secret {
-			def = "<secret>"
-		}
-		optional = append(optional, [2]string{v.Name, text + ", default " + def})
+func writeDescription(out *bytes.Buffer, d *rap.Description) {
+	line(out, heading(d.ID, d.Title))
+	if len(d.Chain) > 1 {
+		line(out, strings.Join(d.Chain, " -> "))
 	}
-	writeSection(out, "Fill in", append(required, optional...))
-}
-
-func writeFixed(out *bytes.Buffer, fixed []rap.Parameter) {
-	var rows [][2]string
-	for _, p := range fixed {
-		name := p.Name
-		for _, line := range parameterLines(p) {
-			rows = append(rows, [2]string{name, line})
-			name = ""
+	core := d.Chain[len(d.Chain)-1]
+	if core == rap.RenderSecrets {
+		out.WriteString("\n")
+		if len(d.Fixed) == 0 {
+			line(out, inputsTitle)
+			line(out, "  "+anyName+"  [-s]")
+			return
 		}
-	}
-	writeSection(out, "Fixed", rows)
-}
-
-func writeSection(out *bytes.Buffer, title string, rows [][2]string) {
-	if len(rows) == 0 {
+		line(out, "Secrets")
+		writeSecrets(out, d.Fixed)
 		return
 	}
-	fmt.Fprintf(out, "\n%s:\n", title)
-	w := tabwriter.NewWriter(out, 10, 0, 2, ' ', 0)
-	for _, row := range rows {
-		fmt.Fprintf(w, "  %s\t%s\n", printable(row[0]), printable(row[1]))
+	if len(d.Open) > 0 {
+		out.WriteString("\n")
+		writeInputs(out, "", d.Open)
 	}
-	w.Flush() // a bytes.Buffer does not fail
+	out.WriteString("\n")
+	line(out, "Rules")
+	writeRules(out, newView(core, d.Fixed, d.Open).rules(), "\n")
 }
 
-func parameterLines(p rap.Parameter) []string {
-	if p.Secret && !p.Expression {
-		return []string{"<secret>"}
+func writeBinding(out *bytes.Buffer, b *rap.ResolvedBinding) {
+	line(out, b.ID+": "+heading(b.PolicyID, b.PolicyTitle))
+	if b.Policy == rap.RenderSecrets {
+		writeSecrets(out, b.Parameters)
+		return
 	}
-	list, ok := p.Value.([]any)
-	if !ok {
-		return []string{inline(p.Value)}
+	parameters := b.Parameters
+	if len(b.Open) > 0 {
+		writeInputs(out, "  ", b.Open)
+		parameters = b.Fixed
 	}
-	if p.Name == "rules" {
-		var lines []string
-		for _, rule := range list {
-			lines = append(lines, ruleText(rule))
-		}
-		return lines
-	}
-	return []string{strings.TrimSuffix(strings.TrimPrefix(inline(list), "["), "]")}
+	writeRules(out, newView(b.Policy, parameters, b.Open).rules(), "")
 }
 
-// ruleText describes a rule of core.http.token, which was checked and has all
-// its fields.
-func ruleText(v any) string {
-	rule, ok := v.(map[string]any)
-	if !ok {
-		return inline(v) // an expression
+func heading(id, title string) string {
+	if title == "" {
+		return id
 	}
-	text := inline(rule["host"])
-	if methods := inline(rule["methods"]); methods != "[*]" {
-		text += ", methods " + methods
-	} else {
-		text += ", any method"
-	}
-	if paths := inline(rule["paths"]); paths != "[/*]" {
-		text += ", paths " + paths
-	} else {
-		text += ", any path"
-	}
-	if places, ok := rule["in"].([]any); ok {
-		var names []string
-		for _, place := range places {
-			names = append(names, placeText(place))
-		}
-		text += ", secret in the " + strings.Join(names, " or the ")
-	} else {
-		text += ", secret in " + inline(rule["in"])
-	}
-	switch require := rule["require"]; require {
-	case true:
-	case false:
-		text += ", stand-in not required"
-	default:
-		text += ", stand-in required: " + inline(require)
-	}
-	return text
+	return title + "  [" + id + "]"
 }
 
-func placeText(v any) string {
-	place, _ := v.(map[string]any)
-	if header, ok := place["header"]; ok {
-		text := "header " + inline(header)
-		if prefix := place["prefix"]; prefix != "" {
-			text += " after " + inline(prefix)
+func line(out *bytes.Buffer, text string) {
+	out.WriteString(strings.TrimRight(printable(text), " ") + "\n")
+}
+
+// writeInputs lists the variables to fill in, the required ones first.
+func writeInputs(out *bytes.Buffer, indent string, open []rap.Variable) {
+	open = slices.Clone(open)
+	slices.SortStableFunc(open, func(a, b rap.Variable) int {
+		switch {
+		case a.Required == b.Required:
+			return 0
+		case a.Required:
+			return -1
 		}
-		return text
+		return 1
+	})
+	names, types := 0, 0
+	for _, v := range open {
+		names, types = max(names, width(v.Name)), max(types, len(v.Type))
 	}
-	if query, ok := place["query"]; ok {
-		return "query parameter " + inline(query)
+	line(out, indent+inputsTitle)
+	for _, v := range open {
+		text := indent + "  " + pad(v.Name, names) + "  " + flags(v.Required, v.Secret) + "  " + pad(string(v.Type), types)
+		switch {
+		case v.Required:
+		case v.Secret:
+			text += "  (default=<secret>)"
+		default:
+			text += "  (default=" + defaultText(v.Default) + ")"
+		}
+		line(out, text)
 	}
-	if basic, ok := place["basic"].(map[string]any); ok {
-		return "password of basic authentication for user " + inline(basic["username"])
+}
+
+func flags(required, secret bool) string {
+	r := []byte("[--]")
+	if required {
+		r[1] = 'r'
 	}
-	if place["path"] == true {
-		return "URL path"
+	if secret {
+		r[2] = 's'
 	}
-	if path, ok := place["path"]; ok {
-		return "URL path " + inline(path)
+	return string(r)
+}
+
+// writeSecrets lists the names in core.render.secrets.
+func writeSecrets(out *bytes.Buffer, secrets []rap.Parameter) {
+	if len(secrets) == 0 {
+		line(out, "  no secrets")
 	}
-	return "place " + inline(v)
+	names := 0
+	for _, p := range secrets {
+		names = max(names, width(p.Name))
+	}
+	for _, p := range secrets {
+		line(out, "  "+pad(p.Name, names)+"  "+flags(false, true))
+	}
+}
+
+func width(s string) int { return utf8.RuneCountInString(printable(s)) }
+
+// pad fills s with spaces. It counts what is printed.
+func pad(s string, n int) string { return s + strings.Repeat(" ", n-width(s)) }
+
+// writeRules numbers the rules and puts between between them.
+func writeRules(out *bytes.Buffer, rules []shownRule, between string) {
+	digits := len(strconv.Itoa(len(rules)))
+	for i, r := range rules {
+		if i > 0 {
+			out.WriteString(between)
+		}
+		number := fmt.Sprintf("  %*d. ", digits, i+1)
+		first := number + r.methods
+		for _, address := range r.addresses {
+			line(out, first+address)
+			first = strings.Repeat(" ", len(number)+width(r.methods))
+		}
+		for _, d := range r.details {
+			line(out, strings.Repeat(" ", len(number)+2)+d)
+		}
+	}
+}
+
+// defaultText prints the default of a variable: a list without brackets.
+func defaultText(v any) string {
+	if list, ok := v.([]any); ok && len(list) > 0 {
+		return strings.TrimSuffix(strings.TrimPrefix(inline(list), "["), "]")
+	}
+	return inline(v)
 }
 
 // inline prints a value on one line: text as it is where that is clear, lists
@@ -164,18 +179,14 @@ func inline(v any) string {
 		return "[" + strings.Join(items, ", ") + "]"
 	case map[string]any:
 		var b strings.Builder
-		if err := encodeJSON(&b, v); err != nil {
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false)
+		if err := e.Encode(v); err != nil {
 			return "an object"
 		}
 		return strings.TrimSpace(b.String())
 	}
 	return fmt.Sprint(v)
-}
-
-func encodeJSON(w io.Writer, v any) error {
-	e := json.NewEncoder(w)
-	e.SetEscapeHTML(false)
-	return e.Encode(v)
 }
 
 // printable replaces characters that a terminal would act on.

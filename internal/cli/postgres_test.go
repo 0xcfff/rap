@@ -74,28 +74,16 @@ var _ = Describe("show for core.db.postgres", func() {
 	It("prints what it needs", func() {
 		Expect(succeed("show", "core.db.postgres")).To(Equal(`core.db.postgres
 
-Fill in:
-  database  string, required
-  host      string, required
-  password  string, secret, required
-  username  string, required
-  port      number, default 5432
-  sslmode   string, default verify-full
-`))
-	})
+` + legend + `  database  [r-]  string
+  host      [r-]  string
+  password  [rs]  string
+  username  [r-]  string
+  port      [--]  number  (default=5432)
+  sslmode   [--]  string  (default=verify-full)
 
-	It("prints a binding without its password", func() {
-		write(map[string]string{"b.yaml": bindingHead +
-			"id: db\npolicy: core.db.postgres\nparameters: { host: db.example.com, port: env://PORT, database: crm, username: app, password: env://P }\n"})
-		Expect(succeed("show", "--bindings", "b.yaml")).To(Equal(`db: core.db.postgres
-
-Fixed:
-  database  crm
-  host      db.example.com
-  password  <secret>
-  port      <env://PORT>
-  sslmode   verify-full
-  username  app
+Rules
+  1. postgres://<username>:<password>@<host>:<port>/<database>
+       sslmode: <sslmode>
 `))
 	})
 })

@@ -22,14 +22,19 @@ Every chain ends at one of these. They have no version.
 $ rap show core.http.bearer
 core.http.bearer
 
-Fill in:
-  hosts    list, required
-  token    string, secret, required
-  header   string, default Authorization
-  methods  list, default [*]
-  paths    list, default [/*]
-  prefix   string, default "Bearer "
-  require  boolean, default true
+Inputs                          r = required, s = secret
+  hosts    [r-]  list
+  token    [rs]  string
+  header   [--]  string   (default=Authorization)
+  methods  [--]  list     (default=*)
+  paths    [--]  list     (default=/*)
+  prefix   [--]  string   (default="Bearer ")
+  require  [--]  boolean  (default=true)
+
+Rules
+  1. <methods> https://<hosts><paths>
+       <header>: <prefix><token>
+       or no token if <require> is false
 ```
 
 The request has the header `header` with `prefix` and the token. For a plain API key set `header: X-Api-Key` and `prefix: ""`.
@@ -40,13 +45,18 @@ The request has the header `header` with `prefix` and the token. For a plain API
 $ rap show core.http.basic
 core.http.basic
 
-Fill in:
-  hosts     list, required
-  password  string, secret, required
-  username  string, required
-  methods   list, default [*]
-  paths     list, default [/*]
-  require   boolean, default true
+Inputs                          r = required, s = secret
+  hosts     [r-]  list
+  password  [rs]  string
+  username  [r-]  string
+  methods   [--]  list     (default=*)
+  paths     [--]  list     (default=/*)
+  require   [--]  boolean  (default=true)
+
+Rules
+  1. <methods> https://<hosts><paths>
+       Authorization: Basic base64(<username>:<password>)
+       or no token if <require> is false
 ```
 
 `username` must not contain a colon.
@@ -57,9 +67,12 @@ Fill in:
 $ rap show core.http.token
 core.http.token
 
-Fill in:
-  rules   list, required
-  token   string, secret, required
+Inputs                          r = required, s = secret
+  rules  [r-]  list
+  token  [rs]  string
+
+Rules
+  1. <rules>
 ```
 
 `rules` is a list. Each rule has these fields:
@@ -113,13 +126,17 @@ A stand-in is what a client holds instead of the secret, for a proxy to replace.
 $ rap show core.db.postgres
 core.db.postgres
 
-Fill in:
-  database  string, required
-  host      string, required
-  password  string, secret, required
-  username  string, required
-  port      number, default 5432
-  sslmode   string, default verify-full
+Inputs                          r = required, s = secret
+  database  [r-]  string
+  host      [r-]  string
+  password  [rs]  string
+  username  [r-]  string
+  port      [--]  number  (default=5432)
+  sslmode   [--]  string  (default=verify-full)
+
+Rules
+  1. postgres://<username>:<password>@<host>:<port>/<database>
+       sslmode: <sslmode>
 ```
 
 - `host` is whatever PostgreSQL supports: a name, an IP address, the folder of a socket such as `/var/run/postgresql`, or a list such as `db1,db2`. `rap` does not check it.
@@ -147,12 +164,16 @@ No version has been published yet, so a reference such as `std.telegram.bot@v1.0
 
 ```console
 $ rap show ../policies/github-pat.yaml
-../policies/github-pat.yaml  ->  core.http.token
+GitHub with a personal access token  [std.github.pat]
+../policies/github-pat.yaml -> core.http.token
 
-Fill in:
-  token   string, secret, required
+Inputs                          r = required, s = secret
+  token  [rs]  string
 
-Fixed:
-  rules   api.github.com, any method, any path, secret in the header Authorization after "Bearer "
-          github.com, any method, any path, secret in the password of basic authentication for user x-access-token
+Rules
+  1. ANY https://api.github.com/*
+       Authorization: Bearer <token>
+
+  2. ANY https://github.com/*
+       Authorization: Basic base64(x-access-token:<token>)
 ```

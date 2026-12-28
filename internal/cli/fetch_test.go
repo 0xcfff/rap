@@ -47,14 +47,15 @@ var _ = Describe("policies and templates from Git", func() {
 		Expect(fail(1, args...)).To(ContainSubstring(want))
 	}
 
-	It("shows a std policy as in the spec", func() {
-		Expect(succeed("show", "std.telegram.bot@v1.0.0")).To(Equal(`std.telegram.bot@v1.0.0  ->  core.http.token
+	It("shows a std policy", func() {
+		Expect(succeed("show", "std.telegram.bot@v1.0.0")).To(Equal(`Telegram bot  [std.telegram.bot]
+std.telegram.bot@v1.0.0 -> core.http.token
 
-Fill in:
-  token   string, secret, required
+` + legend + `  token  [rs]  string
 
-Fixed:
-  rules   api.telegram.org, any method, paths [/bot<token>/*, /file/bot<token>/*], secret in the URL path /bot<token>/* or the URL path /file/bot<token>/*
+Rules
+  1. ANY https://api.telegram.org/bot<token>/*
+         https://api.telegram.org/file/bot<token>/*
 `))
 	})
 
@@ -67,7 +68,7 @@ Fixed:
 
 		Expect(os.RemoveAll(server.Root)).To(Succeed())
 		Expect(succeed("validate", "--offline", "--bindings", "b.yaml", "std.github.pat@v1.0.0")).To(Equal("valid: 2 bindings, 1 policy\n"))
-		Expect(succeed("show", "--offline", "--bindings", "b.yaml")).To(ContainSubstring("crm: acme.crm@v1.2.0  ->  core.http.bearer"))
+		Expect(succeed("show", "--offline", "--bindings", "b.yaml")).To(ContainSubstring("\ncrm: crm\n  1. ANY https://crm.example.com/*\n"))
 		Expect(succeed("render", "--offline", "--bindings", "b.yaml", "--template", address, "--fake-secrets")).To(Equal(
 			"TELEGRAM=stand-in-for-telegram\nCRM=stand-in-for-crm\n"))
 		Expect("called").NotTo(BeAnExistingFile(), "a resolver was called")

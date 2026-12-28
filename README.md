@@ -58,9 +58,19 @@ A template for the file you need:
 {{- end }}
 ```
 
-Check the binding, then render the file. Only you can read it:
+Look at what the policy allows, check the binding, then render the file. Only you can read it:
 
 ```console
+$ rap show ./crm.yaml
+CRM API  [crm]
+./crm.yaml -> core.http.bearer
+
+Inputs                          r = required, s = secret
+  token  [rs]  string
+
+Rules
+  1. ANY https://crm.example.com/*
+       Authorization: Bearer <token>
 $ rap validate --bindings crm-binding.yaml
 valid: 1 binding
 $ export CRM_TOKEN=made-up-token

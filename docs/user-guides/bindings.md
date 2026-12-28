@@ -29,18 +29,12 @@ metadata:
 
 ```console
 $ rap show --bindings database.yaml
-crm-database: ./policies/crm-database.yaml  ->  core.db.postgres
-
-Fixed:
-  database  crm
-  host      db.example.com
-  password  <secret>
-  port      5432
-  sslmode   verify-full
-  username  crm-agent
+crm-database: CRM database  [crm.database]
+  1. postgres://crm-agent:<password>@db.example.com:5432/crm
+       sslmode: verify-full
 ```
 
-For a binding with `resolve: partial`, "Fill in" lists every variable that is still open, also one that has a default.
+For a binding with `resolve: partial`, "Inputs" above the rules lists every variable that is still open, also one that has a default.
 
 ## Several bindings
 

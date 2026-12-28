@@ -157,3 +157,7 @@ The public API on one page: concepts, functions, one example.
 ## [2026-12-28] change | user-guides/{policy-reference,getting-started,bindings}.md, engineering/sops-compatibility.md, engineering/architecture/packages.md
 
 A place in the path can be exact, such as `/bot<token>/*`; how it relates to `paths`.
+
+## [2026-12-28] change | user-guides/{commands,policies,policy-reference,bindings,references,getting-started}.md, engineering/architecture/packages.md
+
+`rap show` prints inputs with flags and each rule as a request.

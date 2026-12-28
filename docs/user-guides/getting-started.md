@@ -26,16 +26,18 @@ parameters:
 
 ```console
 $ rap show ./policies/telegram.yaml
-./policies/telegram.yaml  ->  core.http.token
+Telegram bot  [telegram.bot]
+./policies/telegram.yaml -> core.http.token
 
-Fill in:
-  token   string, secret, required
+Inputs                          r = required, s = secret
+  token  [rs]  string
 
-Fixed:
-  rules   api.telegram.org, any method, paths [/bot<token>/*, /file/bot<token>/*], secret in the URL path /bot<token>/* or the URL path /file/bot<token>/*
+Rules
+  1. ANY https://api.telegram.org/bot<token>/*
+         https://api.telegram.org/file/bot<token>/*
 ```
 
-The first line is the chain from the policy to its core policy. "Fill in" lists what a binding has to give, "Fixed" what it cannot change.
+The second line is the chain from the policy to its core policy. "Inputs" lists what a binding can give, "Rules" the requests that the policy allows, with the place of the token. [More about the output](commands.md#show)
 
 ## 2. Bind it to a secret
 

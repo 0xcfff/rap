@@ -44,38 +44,30 @@ var _ = Describe("examples", func() {
 			"DATABASE_URL=postgres://crm-agent:made-up%2B100%25%2Fp%40ss%3Aword%3F%23%26@db.example.com:5432/crm?sslmode=verify-full\n"))
 	})
 
-	DescribeTable("have policies that ask only for a token", func(name, core, fixed string) {
+	DescribeTable("have policies that show what they need and allow", func(name, title, core, inputs, rules string) {
 		Expect(succeed("show", "./policies/"+name)).To(Equal(
-			"./policies/" + name + "  ->  " + core + "\n\nFill in:\n  token   string, secret, required\n\nFixed:\n" + fixed))
+			title + "\n./policies/" + name + " -> " + core + "\n\n" + legend + inputs + "\nRules\n" + rules))
 	},
-		Entry("Telegram", "telegram.yaml", "core.http.token", `  rules   api.telegram.org, any method, paths [/bot<token>/*, /file/bot<token>/*], secret in the URL path /bot<token>/* or the URL path /file/bot<token>/*
+		Entry("Telegram", "telegram.yaml", "Telegram bot  [telegram.bot]", "core.http.token", "  token  [rs]  string\n",
+			`  1. ANY https://api.telegram.org/bot<token>/*
+         https://api.telegram.org/file/bot<token>/*
 `),
-		Entry("OpenRouter", "openrouter.yaml", "core.http.bearer", `  header   Authorization
-  hosts    openrouter.ai
-  methods  *
-  paths    /api/v1/*
-  prefix   "Bearer "
-  require  true
+		Entry("OpenRouter", "openrouter.yaml", "OpenRouter  [openrouter]", "core.http.bearer", "  token  [rs]  string\n",
+			`  1. ANY https://openrouter.ai/api/v1/*
+       Authorization: Bearer <token>
 `),
-		Entry("GitHub", "github-pat.yaml", "core.http.token", `  rules   api.github.com, any method, any path, secret in the header Authorization after "Bearer "
-          github.com, any method, any path, secret in the password of basic authentication for user x-access-token
+		Entry("GitHub", "github-pat.yaml", "GitHub with a personal access token  [github.pat]", "core.http.token", "  token  [rs]  string\n",
+			`  1. ANY https://api.github.com/*
+       Authorization: Bearer <token>
+
+  2. ANY https://github.com/*
+       Authorization: Basic base64(x-access-token:<token>)
+`),
+		Entry("a database", "crm-database.yaml", "CRM database  [crm.database]", "core.db.postgres", "  password  [rs]  string\n  username  [r-]  string\n",
+			`  1. postgres://<username>:<password>@db.example.com:5432/crm
+       sslmode: verify-full
 `),
 	)
-
-	It("have a policy for a database that leaves open who connects", func() {
-		Expect(succeed("show", "./policies/crm-database.yaml")).To(Equal(`./policies/crm-database.yaml  ->  core.db.postgres
-
-Fill in:
-  password  string, secret, required
-  username  string, required
-
-Fixed:
-  database  crm
-  host      db.example.com
-  port      5432
-  sslmode   verify-full
-`))
-	})
 
 	It("have templates that take only the bindings they are made for", func() {
 		render := func(template string, bindings ...string) string {

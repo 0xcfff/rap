@@ -15,7 +15,7 @@ Policies on top of the core policies, bindings that connect them to their secret
 
 Run the commands in this folder.
 
-What does a policy need, and what does it fix?
+What does a policy need, and which requests does it allow?
 
 ```sh
 rap show ./policies/telegram.yaml

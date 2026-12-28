@@ -132,9 +132,10 @@ type Description struct {
 	Chain []string // references from the given policy to its core policy
 	Open  []Variable
 	// Fixed are the parameters of the core policy as the policies set them.
-	// Expressions that depend on open variables or the binding's ID are left as
-	// text. A parameter that is just the open variable of its own name is left
-	// out.
+	// What depends on open variables or the binding's ID is a text with an
+	// expression for each, always written as "{{ .name }}". A parameter that is
+	// not here is just the open variable of its own name. So Open and Fixed
+	// together say everything about the parameters.
 	Fixed []Parameter
 	// Unused has a warning for each variable that the policy itself declares and
 	// does not use.

@@ -1,159 +1,337 @@
 package cli_test
 
 import (
+	"maps"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
+const legend = "Inputs                          r = required, s = secret\n"
+
+// The policies and outputs that the user chose the layout with.
+var layoutPolicies = map[string]string{
+	"policies/crm-base.yaml": policyHead + `id: crm.base
+extends: core.http.token
+vars:
+  tenant: { type: string }
+  methods: { type: list, default: ["*"] }
+  timeoutNote: { default: "none" }
+parameters:
+  token: '{{ var "token" }}'
+  rules:
+    - host: "{{ .tenant }}.crm.example"
+      methods: "{{ .methods }}"
+      paths: ["/api/v2/*"]
+      in: [{ header: X-Api-Key }]
+    - host: files.crm.example
+      methods: [GET]
+      paths: ["/{{ .tenant }}/*"]
+      in: [{ query: access_token }]
+    - host: auth.crm.example
+      methods: [POST]
+      paths: ["/token", "/revoke"]
+      in: [{ basic: { username: "{{ .tenant }}" } }]
+    - host: hooks.crm.example
+      require: false
+      in: [{ path: true }, { header: Authorization, prefix: "Token " }]
+`,
+	"policies/crm-readonly.yaml": policyHead + `id: crm.readonly
+title: CRM, read only
+extends: ./crm-base.yaml
+vars:
+  tenant: { default: main }
+parameters:
+  token: '{{ var "token" }}'
+  tenant: "{{ .tenant }}"
+  methods: [GET, HEAD]
+`,
+	"policies/reporting-api.yaml": policyHead + `id: reporting.api
+title: Reporting API
+extends: core.http.bearer
+vars:
+  region: { default: eu }
+  projects: { type: list }
+  methods: { default: [GET, POST] }
+parameters:
+  token: "{{ .account }}.{{ .key }}"
+  hosts: ["reports-{{ .region }}.example", "archive.example:8443"]
+  header: X-Report-Key
+  prefix: ""
+  methods: "{{ .methods }}"
+  paths: "{{ .projects }}"
+`,
+	"policies/db-readonly.yaml": policyHead + `id: warehouse.readonly
+title: Data warehouse, read only
+extends: core.db.postgres
+parameters:
+  host: "{{ .cluster }}.db.example"
+  database: '{{ var "database" }}'
+  username: "{{ .cluster }}_reader"
+  password: '{{ var "password" }}'
+`,
+}
+
 var _ = Describe("show", func() {
-	It("prints what a policy needs, as in the spec", func() {
+	DescribeTable("prints a policy in the chosen layout", func(file, want string) {
+		write(layoutPolicies)
+		Expect(succeed("show", "./policies/"+file)).To(Equal(want))
+	},
+		Entry("several rules", "crm-readonly.yaml", `CRM, read only  [crm.readonly]
+./policies/crm-readonly.yaml -> ./crm-base.yaml -> core.http.token
+
+Inputs                          r = required, s = secret
+  token   [rs]  string
+  tenant  [--]  string  (default=main)
+
+Rules
+  1. GET|HEAD https://<tenant>.crm.example/api/v2/*
+       X-Api-Key: <token>
+
+  2. GET https://files.crm.example/<tenant>/*?access_token=<token>
+
+  3. POST https://auth.crm.example/token
+          https://auth.crm.example/revoke
+       Authorization: Basic base64(<tenant>:<token>)
+
+  4. ANY https://hooks.crm.example/*
+       <token> in the path
+       or Authorization: Token <token>
+       or no token
+`),
+		Entry("a bearer token of two parts", "reporting-api.yaml", `Reporting API  [reporting.api]
+./policies/reporting-api.yaml -> core.http.bearer
+
+Inputs                          r = required, s = secret
+  account   [rs]  string
+  key       [rs]  string
+  projects  [r-]  list
+  methods   [--]  list    (default=GET, POST)
+  region    [--]  string  (default=eu)
+
+Rules
+  1. <methods> https://reports-<region>.example<projects>
+               https://archive.example:8443<projects>
+       X-Report-Key: <account>.<key>
+`),
+		Entry("a database", "db-readonly.yaml", `Data warehouse, read only  [warehouse.readonly]
+./policies/db-readonly.yaml -> core.db.postgres
+
+Inputs                          r = required, s = secret
+  cluster   [r-]  string
+  database  [r-]  string
+  password  [rs]  string
+
+Rules
+  1. postgres://<cluster>_reader:<password>@<cluster>.db.example:5432/<database>
+       sslmode: verify-full
+`),
+	)
+
+	It("prints bindings in the chosen layout", func() {
+		files := maps.Clone(layoutPolicies)
+		files["b.yaml"] = bindingsHead +
+			"  - { id: crm, policy: ./policies/crm-readonly.yaml, parameters: { token: env://CRM_TOKEN } }\n" +
+			"  - { id: warehouse, policy: ./policies/db-readonly.yaml, parameters: { cluster: wh1, database: sales, password: env://P } }\n" +
+			"  - { id: agent-secrets, policy: core.render.secrets, parameters: { sessionKey: env://K, adminUser: s3cret } }\n"
+		write(files)
+		Expect(succeed("show", "--bindings", "b.yaml")).To(Equal(`crm: CRM, read only  [crm.readonly]
+  1. GET|HEAD https://main.crm.example/api/v2/*
+       X-Api-Key: <token>
+  2. GET https://files.crm.example/main/*?access_token=<token>
+  3. POST https://auth.crm.example/token
+          https://auth.crm.example/revoke
+       Authorization: Basic base64(main:<token>)
+  4. ANY https://hooks.crm.example/*
+       <token> in the path
+       or Authorization: Token <token>
+       or no token
+
+warehouse: Data warehouse, read only  [warehouse.readonly]
+  1. postgres://wh1_reader:<password>@wh1.db.example:5432/sales
+       sslmode: verify-full
+
+agent-secrets: core.render.secrets
+  adminUser   [-s]
+  sessionKey  [-s]
+`))
+	})
+
+	It("prints what a policy needs, without a title only its ID", func() {
 		write(map[string]string{"policies/telegram.yaml": telegramPolicy})
-		Expect(succeed("show", "./policies/telegram.yaml")).To(Equal(`./policies/telegram.yaml  ->  core.http.token
+		Expect(succeed("show", "./policies/telegram.yaml")).To(Equal(`telegram
+./policies/telegram.yaml -> core.http.token
 
-Fill in:
-  token   string, secret, required
+` + legend + `  token  [rs]  string
 
-Fixed:
-  rules   api.telegram.org, any method, any path, secret in the URL path
+Rules
+  1. ANY https://api.telegram.org/*
+       <token> in the path
 `))
 	})
 
 	It("tries a policy with --set and hides the secret", func() {
 		write(map[string]string{"policies/crm.yaml": policyHead + "id: p\n" +
 			"extends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: ['{{ .tenant }}.example.com']\n"})
-		Expect(succeed("show", "./policies/crm.yaml", "--set", "token=s3cret", "--set", "tenant=eu")).To(Equal(`./policies/crm.yaml  ->  core.http.bearer
+		Expect(succeed("show", "./policies/crm.yaml", "--set", "token=s3cret", "--set", "tenant=eu")).To(Equal(`p
+./policies/crm.yaml -> core.http.bearer
 
-Fixed:
-  header   Authorization
-  hosts    eu.example.com
-  methods  *
-  paths    /*
-  prefix   "Bearer "
-  require  true
-  token    <secret>
+Rules
+  1. ANY https://eu.example.com/*
+       Authorization: Bearer <token>
 `))
 	})
 
 	It("prints every case of a policy of three levels", func() {
 		write(threeLevels)
-		Expect(succeed("show", "./leaf.yaml")).To(Equal(`./leaf.yaml  ->  ./middle.yaml  ->  core.http.bearer
+		Expect(succeed("show", "./leaf.yaml")).To(HaveSuffix(`
+./leaf.yaml -> ./middle.yaml -> core.http.bearer
 
-Fill in:
-  apiKey   string, secret, required
-  team     number, required
-  methods  list, default [GET]
+` + legend + `  apiKey   [rs]  string
+  team     [r-]  number
+  methods  [--]  list    (default=GET)
 
-Fixed:
-  header   X-Key
-  hosts    team-{{ .team }}.example.com
-  paths    /*
-  prefix   "Bearer "
-  require  true
-  token    {{ .apiKey }}
+Rules
+  1. <methods> https://team-<team>.example.com/*
+       X-Key: Bearer <apiKey>
 `))
 	})
 
-	It("prints a core policy", func() {
-		Expect(succeed("show", "core.http.basic")).To(Equal(`core.http.basic
+	It("prints a core policy with only its name and all its variables in the rule", func() {
+		Expect(succeed("show", "core.http.bearer")).To(Equal(`core.http.bearer
 
-Fill in:
-  hosts     list, required
-  password  string, secret, required
-  username  string, required
-  methods   list, default [*]
-  paths     list, default [/*]
-  require   boolean, default true
+` + legend + `  hosts    [r-]  list
+  token    [rs]  string
+  header   [--]  string   (default=Authorization)
+  methods  [--]  list     (default=*)
+  paths    [--]  list     (default=/*)
+  prefix   [--]  string   (default="Bearer ")
+  require  [--]  boolean  (default=true)
+
+Rules
+  1. <methods> https://<hosts><paths>
+       <header>: <prefix><token>
+       or no token if <require> is false
+`))
+		Expect(succeed("show", "core.http.basic")).To(HaveSuffix(`
+Rules
+  1. <methods> https://<hosts><paths>
+       Authorization: Basic base64(<username>:<password>)
+       or no token if <require> is false
+`))
+		Expect(succeed("show", "core.http.token")).To(HaveSuffix("\nRules\n  1. <rules>\n"))
+	})
+
+	It("lists the names in core.render.secrets, and never a value", func() {
+		Expect(succeed("show", "core.render.secrets")).To(Equal("core.render.secrets\n\n" + legend + "  any name  [-s]\n"))
+		Expect(succeed("show", "core.render.secrets", "--set", "key=s3cret", "--set", "a=s3cret")).To(Equal(
+			"core.render.secrets\n\nSecrets\n  a    [-s]\n  key  [-s]\n"))
+		write(map[string]string{"b.yaml": bindingHead + "id: later\npolicy: core.render.secrets\nresolve: partial\n"})
+		Expect(succeed("show", "--bindings", "b.yaml")).To(Equal("later: core.render.secrets\n  no secrets\n"))
+	})
+
+	It("prints a partial binding with what is still open", func() {
+		write(map[string]string{"a.yaml": bindingHead +
+			"id: api\npolicy: core.http.bearer\nresolve: partial\nparameters: { hosts: [a.example.com, b.example.com], header: env://H, require: env://R }\n"})
+		Expect(succeed("show", "--bindings", "a.yaml")).To(Equal(`api: core.http.bearer
+  ` + legend + `    token    [rs]  string
+    methods  [--]  list    (default=*)
+    paths    [--]  list    (default=/*)
+    prefix   [--]  string  (default="Bearer ")
+  1. <methods> https://a.example.com<paths>
+               https://b.example.com<paths>
+       <env://H>: <prefix><token>
+       or no token if <env://R> is false
 `))
 	})
 
-	It("says that core.render.secrets takes any names", func() {
-		Expect(succeed("show", "core.render.secrets")).To(Equal("core.render.secrets\n\nFill in:\n  any names, all secret\n"))
+	// rules prints a policy for core.http.token with these rules.
+	rules := func(yaml string, args ...string) string {
+		GinkgoHelper()
+		write(map[string]string{"p.yaml": policyHead + "id: p\nextends: core.http.token\n" +
+			"parameters:\n  token: '{{ .a }}.{{ .b }}'\n  rules:\n" + yaml})
+		_, after, found := strings.Cut(succeed(append([]string{"show", "./p.yaml"}, args...)...), "\nRules\n")
+		Expect(found).To(BeTrue())
+		return after
+	}
+
+	DescribeTable("describes a rule", func(rule, want string) {
+		Expect(rules("    - " + rule + "\n")).To(Equal(want))
+	},
+		Entry("with defaults", "host: a.example.com", "  1. ANY https://a.example.com/*\n       Authorization: Bearer <a>.<b>\n"),
+		Entry("with every place", "{ host: a.example.com, require: false, in: [{ header: X-Key }, { header: Authorization, prefix: 'token ' }, { query: key }, { path: true }, { path: '/x/<token>' }, { basic: { username: me } }] }",
+			`  1. ANY https://a.example.com/*
+       X-Key: <a>.<b>
+       or Authorization: token <a>.<b>
+       or ?key=<a>.<b>
+       or <a>.<b> in the path
+       or <a>.<b> in the path /x/<a>.<b>
+       or Authorization: Basic base64(me:<a>.<b>)
+       or no token
+`),
+		Entry("with an exact place", "{ host: a.example.com, in: [{ path: '/bot<token>/*' }] }", "  1. ANY https://a.example.com/bot<a>.<b>/*\n"),
+		Entry("with an exact place and any path", "{ host: a.example.com, paths: [/*], in: [{ path: '/bot<token>/*' }] }", "  1. ANY https://a.example.com/bot<a>.<b>/*\n"),
+		Entry("with an exact place, any path and no need for a token", "{ host: a.example.com, paths: [/*], require: false, in: [{ path: '/bot<token>/*' }] }",
+			"  1. ANY https://a.example.com/*\n       <a>.<b> in the path /bot<a>.<b>/*\n       or no token\n"),
+		Entry("with an exact place and no need for a token", "{ host: a.example.com, require: false, in: [{ path: '/bot<token>/*' }] }",
+			"  1. ANY https://a.example.com/bot<a>.<b>/*\n       or no token\n"),
+		Entry("with narrower paths than the exact place", "{ host: a.example.com, methods: [GET], paths: ['/bot<token>/a', '/bot<token>/b/*'], in: [{ path: '/bot<token>/*' }] }",
+			"  1. GET https://a.example.com/bot<a>.<b>/a\n         https://a.example.com/bot<a>.<b>/b/*\n"),
+		Entry("with wider paths than the exact place", "{ host: a.example.com, paths: ['/bot<token>/*'], in: [{ path: '/bot<token>/a' }] }",
+			"  1. ANY https://a.example.com/bot<a>.<b>/*\n       <a>.<b> in the path /bot<a>.<b>/a\n"),
+		Entry("with several exact places", "{ host: a.example.com, in: [{ path: '/{{ .t }}/<token>/*' }, { path: '/<token>' }] }",
+			"  1. ANY https://a.example.com/<t>/<a>.<b>/*\n         https://a.example.com/<a>.<b>\n"),
+		Entry("with open variables", "{ host: '{{ .h }}', in: [{ path: '{{ .p }}' }] }",
+			"  1. ANY https://<h><p>\n       <a>.<b> in the path <p>\n"),
+		Entry("with open places", "{ host: a.example.com, in: ['{{ .p }}'], require: '{{ .r }}' }",
+			"  1. ANY https://a.example.com/*\n       <a>.<b> in <p>\n       or no token if <r> is false\n"),
+		Entry("with an IPv6 address", "{ host: '2001:db8::1' }", "  1. ANY https://[2001:db8::1]/*\n       Authorization: Bearer <a>.<b>\n"),
+		Entry("with texts that would be hard to see", "{ host: a.example.com, in: [{ basic: { username: '' } }, { header: X-Key, prefix: ' x' }, { query: 'a&b =c' }] }",
+			"  1. ANY https://a.example.com/*\n       Authorization: Basic base64(\"\":<a>.<b>)\n       or X-Key: \" x\"<a>.<b>\n       or ?a%26b%20%3Dc=<a>.<b>\n"),
+		Entry("with no more than a variable", "'{{ .r }}'", "  1. <r>\n"),
+	)
+
+	It("aligns ten rules and more", func() {
+		out := rules(strings.Repeat("    - { host: a.example.com, in: [{ query: k }] }\n", 9) + "    - host: b.example.com\n")
+		Expect(out).To(And(HavePrefix("   1. ANY https://a.example.com/*?k=<a>.<b>\n\n   2. ANY "),
+			HaveSuffix("\n\n  10. ANY https://b.example.com/*\n        Authorization: Bearer <a>.<b>\n")))
 	})
 
-	It("prints what bindings resolve to", func() {
-		write(map[string]string{
-			"policies/telegram.yaml": telegramPolicy,
-			"agent1/a.yaml":          telegramBinding,
-			"agent1/b.yaml": bindingsHead +
-				"  - { id: api, policy: core.http.bearer, resolve: partial, parameters: { hosts: [a.example.com, b.example.com], header: env://H } }\n" +
-				"  - { id: extra, policy: core.render.secrets, parameters: { key: s3cret } }\n",
-		})
-		Expect(succeed("show", "--bindings", "agent1")).To(Equal(`telegram: ../policies/telegram.yaml  ->  core.http.token
-
-Fixed:
-  rules   api.telegram.org, any method, any path, secret in the URL path
-  token   <secret>
-
-api: core.http.bearer
-
-Fill in:
-  token    string, secret, required
-  methods  list, default [*]
-  paths    list, default [/*]
-  prefix   string, default "Bearer "
-  require  boolean, default true
-
-Fixed:
-  header  <env://H>
-  hosts   a.example.com, b.example.com
-
-extra: core.render.secrets
-
-Fixed:
-  key     <secret>
-`))
+	It("keeps a value from outside that looks like an expression", func() {
+		Expect(rules("    - { host: a.example.com, in: [{ basic: { username: '{{ .user }}' } }] }\n", "--set", "user={{ .other }}")).To(
+			HaveSuffix("base64({{ .other }}:<a>.<b>)\n"))
 	})
 
-	It("describes every form of a rule", func() {
-		write(map[string]string{"p.yaml": policyHead + `id: p
-extends: core.http.token
-parameters:
-  token: '{{ var "token" }}'
-  rules:
-    - host: a.example.com
-    - host: b.example.com
-      methods: [GET, POST]
-      paths: [/x/*]
-      require: false
-      in: [{ header: X-Key }, { header: Authorization, prefix: "token " }, { query: key }]
-    - host: c.example.com
-      in: [{ basic: { username: me } }]
-`})
-		Expect(succeed("show", "./p.yaml")).To(HaveSuffix(`
-  rules   a.example.com, any method, any path, secret in the header Authorization after "Bearer "
-          b.example.com, methods [GET, POST], paths [/x/*], secret in the header X-Key or the header Authorization after "token " or the query parameter key, stand-in not required
-          c.example.com, any method, any path, secret in the password of basic authentication for user me
-`))
-	})
+	DescribeTable("shows a default clearly", func(vars, want string) {
+		write(map[string]string{"p.yaml": policyHead + "id: p\nextends: core.http.bearer\nvars: { x: { default: " + vars + " } }\n" +
+			"parameters: { token: '{{ .t }}', hosts: [a.example.com] }\n"})
+		Expect(succeed("show", "./p.yaml")).To(ContainSubstring("  (default=" + want + ")\n"))
+	},
+		Entry("an empty text", `""`, `""`),
+		Entry("a text with outer spaces", `" a "`, `" a "`),
+		Entry("a number", "1.5", "1.5"),
+		Entry("an empty list", "[]", "[]"),
+		Entry("a list", `[a, "b,c", "", 1]`, `a, "b,c", "", 1`),
+		Entry("an object", "{ a: [1] }", `{"a":[1]}`),
+	)
 
-	It("says that a rule restricts neither method nor path, also if the policy spells it out", func() {
-		write(map[string]string{"p.yaml": policyHead + `id: p
-extends: core.http.token
-parameters:
-  token: '{{ var "token" }}'
-  rules: [{ host: a.example.com, methods: ["*"], paths: ["/*"], require: true, in: [{ header: X-Key, prefix: "" }] }]
-`})
-		Expect(succeed("show", "./p.yaml")).To(HaveSuffix("\n  rules   a.example.com, any method, any path, secret in the header X-Key\n"))
-	})
+	DescribeTable("prints a database as a URL", func(parameters, want string) {
+		write(map[string]string{"b.yaml": bindingHead + "id: db\npolicy: core.db.postgres\nparameters: { password: env://P, username: app, database: crm, " + parameters + " }\n"})
+		Expect(succeed("show", "--bindings", "b.yaml")).To(Equal("db: core.db.postgres\n  1. " + want + "\n       sslmode: verify-full\n"))
+	},
+		Entry("a port behind a pointer", "host: db.example.com, port: env://PORT", "postgres://app:<password>@db.example.com:<env://PORT>/crm"),
+		Entry("a host behind a pointer", "host: 'env://A,B'", "postgres://app:<password>@<env://A,B>:5432/crm"),
+		Entry("an IPv6 address", "host: '2001:db8::1'", "postgres://app:<password>@[2001:db8::1]:5432/crm"),
+		Entry("a list", "host: 'db1:5433,db2,[::1]:5434'", "postgres://app:<password>@db1:5433,db2:5432,[::1]:5434/crm"),
+		Entry("a socket", "host: /var/run/postgresql", "postgres://app:<password>@/crm?host=/var/run/postgresql&port=5432"),
+		Entry("a socket in a list", "host: '/tmp:5433,db2'", "postgres://app:<password>@/crm?host=/tmp,db2&port=5433,5432"),
+		Entry("no host", "host: ''", "postgres://app:<password>@/crm?host=&port=5432"),
+	)
 
-	It("says which of the two a rule does not restrict", func() {
-		write(map[string]string{"p.yaml": policyHead + `id: p
-extends: core.http.token
-parameters:
-  token: '{{ var "token" }}'
-  rules:
-    - { host: a.example.com, methods: [GET], in: [{ path: true }] }
-    - { host: b.example.com, paths: [/x], in: [{ path: true }] }
-    - { host: c.example.com, methods: '{{ .m }}', paths: ['/{{ .p }}'], in: [{ path: true }] }
-vars: { m: { type: list, default: ["*"] } }
-`})
-		Expect(succeed("show", "./p.yaml")).To(HaveSuffix(`
-  rules   a.example.com, methods [GET], any path, secret in the URL path
-          b.example.com, any method, paths [/x], secret in the URL path
-          c.example.com, methods {{ .m }}, paths [/{{ .p }}], secret in the URL path
-`))
+	It("writes characters in a database URL so that its parts stay clear", func() {
+		write(map[string]string{"b.yaml": bindingHead + "id: db\npolicy: core.db.postgres\nparameters: { password: env://P, username: 'a:b@c', database: 'x/y?z 1', host: h }\n"})
+		Expect(succeed("show", "--bindings", "b.yaml")).To(ContainSubstring("postgres://a%3Ab%40c:<password>@h:5432/x%2Fy%3Fz%201\n"))
 	})
 
 	Describe("a parameter that comes from open variables", func() {
@@ -167,57 +345,43 @@ parameters:
   methods: '{{ .methods }}'
   paths: '{{ .projects }}'
 `
-		// fixed returns the last section of show.
+		// fixed returns the rules.
 		fixed := func(args ...string) string {
 			GinkgoHelper()
-			_, after, found := strings.Cut(succeed(append([]string{"show"}, args...)...), "\nFixed:\n")
+			_, after, found := strings.Cut(succeed(append([]string{"show"}, args...)...), "\n  1. ")
 			Expect(found).To(BeTrue())
 			return after
 		}
 		BeforeEach(func() { write(map[string]string{"report.yaml": report}) })
 
 		It("is shown with its expression, also a secret one", func() {
-			Expect(fixed("./report.yaml")).To(Equal(`  header   Authorization
-  hosts    {{ .region }}.example.com
-  paths    {{ .projects }}
-  prefix   "{{ .id }}: "
-  require  true
-  token    {{ .account }}.{{ .key }}
-`))
+			Expect(fixed("./report.yaml")).To(Equal("<methods> https://<region>.example.com<projects>\n       Authorization: <id>: <account>.<key>\n"))
 		})
 
 		It("hides a secret one as soon as --set gives a part of it", func() {
 			for _, name := range []string{"account", "key"} {
 				out := succeed("show", "./report.yaml", "--set", name+"=s3cret")
-				Expect(out).To(And(HaveSuffix("\n  token    <secret>\n"), Not(ContainSubstring("s3cret"))))
+				Expect(out).To(And(HaveSuffix("\n       Authorization: <id>: <token>\n"), Not(ContainSubstring("s3cret"))))
 			}
-			Expect(fixed("./report.yaml", "--set", "account={{ .key }}")).To(HaveSuffix("  token    <secret>\n"))
-			Expect(fixed("./report.yaml", "--set", "account=")).To(HaveSuffix("  token    <secret>\n"))
-			Expect(fixed("./report.yaml", "--set", "region=us")).To(HaveSuffix("  token    {{ .account }}.{{ .key }}\n"))
+			Expect(fixed("./report.yaml", "--set", "account={{ .key }}")).To(HaveSuffix(" <token>\n"))
+			Expect(fixed("./report.yaml", "--set", "account=")).To(HaveSuffix(" <token>\n"))
+			Expect(fixed("./report.yaml", "--set", "region=us")).To(HaveSuffix(" <account>.<key>\n"))
 		})
 
 		It("is shown for a partial binding, without the values of a secret one", func() {
 			const head = bindingHead + "id: api\npolicy: ./report.yaml\nresolve: partial\n"
 			write(map[string]string{"report.yaml": report, "none.yaml": head, "part.yaml": head + "parameters: { account: env://S3CRET, region: env://R }\n"})
-			Expect(succeed("show", "--bindings", "none.yaml")).To(Equal(`api: ./report.yaml  ->  core.http.bearer
-
-Fill in:
-  account   string, secret, required
-  key       string, secret, required
-  projects  list, required
-  methods   list, default [GET]
-  region    string, default eu
-
-Fixed:
-  header   Authorization
-  hosts    {{ .region }}.example.com
-  paths    {{ .projects }}
-  prefix   "api: "
-  require  true
-  token    {{ .account }}.{{ .key }}
+			Expect(succeed("show", "--bindings", "none.yaml")).To(Equal(`api: report
+  ` + legend + `    account   [rs]  string
+    key       [rs]  string
+    projects  [r-]  list
+    methods   [--]  list    (default=GET)
+    region    [--]  string  (default=eu)
+  1. <methods> https://<region>.example.com<projects>
+       Authorization: api: <account>.<key>
 `))
 			Expect(fixed("--bindings", "part.yaml")).To(And(
-				ContainSubstring("  hosts    <env://R>.example.com\n"), HaveSuffix("  token    <secret>\n"), Not(ContainSubstring("S3CRET"))))
+				ContainSubstring(" https://<env://R>.example.com<projects>\n"), HaveSuffix(" api: <token>\n"), Not(ContainSubstring("S3CRET"))))
 		})
 
 		It("is shown for a partial binding with its ID in a default, and without the default of a secret", func() {
@@ -231,8 +395,8 @@ parameters: { token: '{{ var "header" }}{{ .key }}', header: '{{ var "header" }}
 			})
 			out := succeed("show", "--bindings", "b.yaml")
 			Expect(out).To(And(
-				ContainSubstring("  header  string, secret, default <secret>\n  user    string, default agent-api\n"),
-				ContainSubstring("  prefix   \"{{ .user }} \"\n"), Not(ContainSubstring("Authorization"))))
+				ContainSubstring("    header  [-s]  string  (default=<secret>)\n    user    [--]  string  (default=agent-api)\n"),
+				HaveSuffix("       <header>: <user> <token>\n"), Not(ContainSubstring("Authorization"))))
 		})
 
 		It("is hidden if a default is part of a secret one", func() {
@@ -244,8 +408,8 @@ parameters:
 vars: { tenant: { secret: true } }
 `})
 			Expect(fixed("./p.yaml")).To(And(
-				ContainSubstring("  hosts    {{ .tenant }}.example.com\n"), HaveSuffix("  token    <secret>\n")))
-			Expect(fixed("./p.yaml", "--set", "tenant=s3cret")).To(ContainSubstring("  hosts    <secret>\n"))
+				ContainSubstring(" https://<tenant>.example.com/*\n"), HaveSuffix(" Bearer <token>\n")))
+			Expect(fixed("./p.yaml", "--set", "tenant=s3cret")).To(ContainSubstring(" https://<hosts>/*\n"))
 		})
 
 		It("is shown with the rules that a secret is part of, until it has a value", func() {
@@ -254,8 +418,8 @@ extends: core.http.token
 vars: { tenant: { secret: true } }
 parameters: { token: '{{ .t }}', rules: [{ host: '{{ .tenant }}.example.com', in: [{ path: true }] }] }
 `})
-			Expect(fixed("./p.yaml")).To(Equal("  rules   {{ .tenant }}.example.com, any method, any path, secret in the URL path\n  token   {{ .t }}\n"))
-			Expect(fixed("./p.yaml", "--set", "tenant=s3cret")).To(Equal("  rules   <secret>\n  token   {{ .t }}\n"))
+			Expect(fixed("./p.yaml")).To(Equal("ANY https://<tenant>.example.com/*\n       <t> in the path\n"))
+			Expect(fixed("./p.yaml", "--set", "tenant=s3cret")).To(Equal("<rules>\n"))
 		})
 	})
 
@@ -263,7 +427,7 @@ parameters: { token: '{{ .t }}', rules: [{ host: '{{ .tenant }}.example.com', in
 		write(map[string]string{"p.yaml": policyHead + "id: p\n" +
 			"extends: core.http.bearer\nparameters: { token: '{{ var \"header\" }}{{ .key }}', header: '{{ var \"header\" }}', hosts: [a.example.com] }\n"})
 		Expect(succeed("show", "./p.yaml")).To(And(
-			ContainSubstring("header  string, secret, default <secret>\n"), Not(ContainSubstring("Authorization"))))
+			ContainSubstring("  header  [-s]  string  (default=<secret>)\n"), Not(ContainSubstring("Authorization"))))
 	})
 
 	DescribeTable("refuses a policy with a literal secret and does not print it", func(vars, token string) {
@@ -295,7 +459,9 @@ parameters: { token: '{{ .t }}', rules: [{ host: '{{ .tenant }}.example.com', in
 		}
 	})
 
-	It("prints no control characters from a policy", func() {
+	It("prints no control characters from a policy or a binding", func() {
+		write(map[string]string{"b.yaml": bindingHead + "id: b\npolicy: core.render.secrets\nparameters: { \"a\\e[2J\\nb\": 1 }\n"})
+		Expect(succeed("show", "--bindings", "b.yaml")).To(Equal("b: core.render.secrets\n  a\\x1b[2J\\nb  [-s]\n"))
 		// Checks refuse them once the whole value is known.
 		write(map[string]string{"p.yaml": policyHead + "id: p\n" +
 			"extends: core.http.basic\nparameters: { username: \"a\\e[2Jb{{ .user }}\", password: '{{ .p }}', hosts: [a.example.com] }\n"})

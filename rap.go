@@ -52,6 +52,10 @@ type (
 	// Chain, the references from the policy to its core policy; Open, a list of
 	// Variable; Fixed, a list of Parameter; and Unused, a warning for each
 	// variable that the policy declares and does not use.
+	//
+	// In Fixed, an open variable is written as "{{ .name }}", also inside a longer
+	// text. A parameter of the core policy that is not in Fixed is the open
+	// variable of the same name. The same goes for a partial ResolvedBinding.
 	Description = policy.Description
 	// Variable is an open variable of a policy, with the fields Name, Type
 	// ("string", "number", "boolean", "list" or "object"), Secret, Required and

@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"slices"
 
 	"github.com/0xcfff/rap"
 )
@@ -69,24 +68,4 @@ func show(ctx context.Context, inv *Invocation, args []string) error {
 	}
 	_, err = inv.Stdout.Write(out.Bytes())
 	return err
-}
-
-func writeDescription(out *bytes.Buffer, d *rap.Description) {
-	writeChain(out, d.Chain)
-	if d.Chain[len(d.Chain)-1] == rap.RenderSecrets && len(d.Fixed) == 0 {
-		out.WriteString("\nFill in:\n  any names, all secret\n")
-	}
-	writeOpen(out, d.Open)
-	writeFixed(out, d.Fixed)
-}
-
-func writeBinding(out *bytes.Buffer, b *rap.ResolvedBinding) {
-	out.WriteString(b.ID + ": ")
-	writeChain(out, slices.Compact([]string{b.ResolvedFrom, b.Policy}))
-	writeOpen(out, b.Open)
-	fixed := b.Parameters
-	if len(b.Open) > 0 {
-		fixed = b.Fixed
-	}
-	writeFixed(out, fixed)
 }

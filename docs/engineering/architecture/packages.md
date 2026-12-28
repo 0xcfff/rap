@@ -80,6 +80,13 @@ The text `<token>` in a path is the only placeholder in a value. `place.go` in `
 
 `policy.Warnings` compares bindings only by what is known without reading. `Seal` therefore evaluates every binding once more with `SkipSecrets`: a warning cannot show a value that was read, and `validate` and `seal` give the same ones. The defaults of a partial binding do not count, as somebody can still replace them.
 
+## What show prints
+
+`show` builds its rules in `rules.go` of `internal/cli` from what the library gives: `Description` and `ResolvedBinding` have the parameters of the core policy with `{{ .name }}` for each open variable. A parameter that is missing there is the open variable of its own name. There is no public renderer; the layout can change.
+
+- A new core policy, or a new field of one, needs its form in `rules.go`. What is fixed and not visible in the request goes on a line below it.
+- Every line goes through `printable`, as policies and names can come from others.
+
 ## Profiles
 
 - `Unseal`, `CheckProfiles` and `ResolveProfile` are functions, not methods of `Engine`: without one they cannot reach a resolver, a setting or a policy outside the profile. `policy.Filled` carries values that were read before, and nothing looks for pointers in them.
@@ -97,4 +104,4 @@ The text `<token>` in a path is the only placeholder in a value. `place.go` in `
 - `diag.Error` carries file, line, field and reason. `diag.Source` travels with every document, so later stages can report the right field without knowing about YAML. The library exports the type as `rap.Error`.
 - Several problems are joined with `errors.Join`.
 - `policy.Parameter` prints a secret as `<secret>` with every verb of package `fmt`.
-- `show` prints the expression of a secret parameter, such as `{{ .account }}.{{ .key }}`, only while `Parameter.Expression` is set. The evaluator marks what is written under `parameters` in a policy; everything else, such as a default or a value from `--set` or a binding, has no mark and hides the whole parameter. A new way to make a value is therefore hidden until it is marked.
+- `show` prints the expression of a secret parameter, `<account>.<key>` for `{{ .account }}.{{ .key }}`, only while `Parameter.Expression` is set. The evaluator marks what is written under `parameters` in a policy; everything else, such as a default or a value from `--set` or a binding, has no mark and hides the whole parameter. A new way to make a value is therefore hidden until it is marked.

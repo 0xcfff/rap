@@ -54,24 +54,22 @@ So a binding can change only what every policy in the chain has left open. Seali
 
 ```console
 $ rap show ./orders.yaml
-./orders.yaml  ->  core.http.bearer
+Orders API  [orders]
+./orders.yaml -> core.http.bearer
 
-Fill in:
-  account  string, secret, required
-  key      string, secret, required
-  methods  list, default [GET]
-  paths    list, default [/*]
-  region   string, default eu
+Inputs                          r = required, s = secret
+  account  [rs]  string
+  key      [rs]  string
+  methods  [--]  list    (default=GET)
+  paths    [--]  list    (default=/*)
+  region   [--]  string  (default=eu)
 
-Fixed:
-  header   X-Api-Key
-  hosts    {{ .region }}.orders.example.com
-  prefix   ""
-  require  true
-  token    {{ .account }}.{{ .key }}
+Rules
+  1. <methods> https://<region>.orders.example.com<paths>
+       X-Api-Key: <account>.<key>
 ```
 
-`require` is not mentioned in the file, so it is sealed with its default.
+`<name>` stands for an open variable. `require` is not mentioned in the file, so it is sealed with its default. `show` prints it only if it is not `true`. [More about the output](commands.md#show)
 
 ## New variables
 
@@ -109,7 +107,7 @@ Whatever feeds a secret is secret. `token` is secret in the core policy, so `acc
 - A binding must give a [pointer](bindings.md#pointers-and-plain-values) for a secret, not its value.
 - A secret used in a parameter that is not secret makes that parameter secret.
 
-`show` prints `<secret>` for values, but it prints the expression of a secret as the policy has it, such as `{{ .account }}.{{ .key }}`. This includes the text around it. Do not write a part of a real secret there.
+`show` prints no value of a secret, only `<token>` or `<password>`. As long as it has no value, `show` prints its expression as the policy has it, such as `<account>.<key>` for `{{ .account }}.{{ .key }}`. This includes the text around it. Do not write a part of a real secret there.
 
 ## A chain
 
@@ -132,20 +130,16 @@ It passes on the two parts of the key, fixes the paths, and seals the region and
 
 ```console
 $ rap show ./team-orders.yaml
-./team-orders.yaml  ->  ./orders.yaml  ->  core.http.bearer
+Orders API, read only  [orders.team]
+./team-orders.yaml -> ./orders.yaml -> core.http.bearer
 
-Fill in:
-  account  string, secret, required
-  key      string, secret, required
+Inputs                          r = required, s = secret
+  account  [rs]  string
+  key      [rs]  string
 
-Fixed:
-  header   X-Api-Key
-  hosts    eu.orders.example.com
-  methods  GET
-  paths    /v1/orders/*
-  prefix   ""
-  require  true
-  token    {{ .account }}.{{ .key }}
+Rules
+  1. GET https://eu.orders.example.com/v1/orders/*
+       X-Api-Key: <account>.<key>
 ```
 
 A binding cannot reopen the region:
@@ -171,22 +165,18 @@ $ echo $?
 
 ## Check a policy
 
-- `rap show POLICY` checks it and shows what is open and fixed.
+- `rap show POLICY` checks it and shows what is open and which requests it allows.
 - `rap show POLICY --set name=value` fills a string, number or boolean variable for a try. Secrets are allowed here but land in the history of your shell: use made-up ones.
 - `rap validate POLICY...` checks several. It also warns of variables under `vars` that nothing uses. With `--bindings` it looks for them in every policy of the bindings.
 
 ```console
 $ rap show ./team-orders.yaml --set account=made-up --set key=made-up
-./team-orders.yaml  ->  ./orders.yaml  ->  core.http.bearer
+Orders API, read only  [orders.team]
+./team-orders.yaml -> ./orders.yaml -> core.http.bearer
 
-Fixed:
-  header   X-Api-Key
-  hosts    eu.orders.example.com
-  methods  GET
-  paths    /v1/orders/*
-  prefix   ""
-  require  true
-  token    <secret>
+Rules
+  1. GET https://eu.orders.example.com/v1/orders/*
+       X-Api-Key: <token>
 ```
 
 ## Problems you may meet

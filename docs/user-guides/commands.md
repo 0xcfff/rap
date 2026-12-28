@@ -68,7 +68,30 @@ For what it cannot see, read about [pointers](bindings.md#pointers-and-plain-val
 
 `rap show POLICY [--set NAME=VALUE]` or `rap show --bindings PATH`
 
-Shows one policy or all bindings. Secrets are printed as `<secret>`, other values behind pointers as `<env://NAME>`.
+Shows one policy or all bindings: what is still open, and each rule in the form of a request.
+
+```console
+$ rap show ./policies/github-pat.yaml
+GitHub with a personal access token  [github.pat]
+./policies/github-pat.yaml -> core.http.token
+
+Inputs                          r = required, s = secret
+  token  [rs]  string
+
+Rules
+  1. ANY https://api.github.com/*
+       Authorization: Bearer <token>
+
+  2. ANY https://github.com/*
+       Authorization: Basic base64(x-access-token:<token>)
+```
+
+- At the top are the title and the `id` of the policy, then the chain from the policy to its core policy.
+- `Inputs` are the variables that are still open, the required ones first.
+- A rule has the methods, `ANY` for all of them, the address, and the places of the secret below. More addresses of the same rule are aligned below the first.
+- `<name>` is the value of an open variable. A secret with a value is never printed: it is `<token>`, `<password>` or the name of the parameter that it is in. Other values behind pointers are `<env://NAME>`.
+- `or` starts another place where the secret may be. `or no token` means that a request without it is allowed too: `require: false`.
+- A database is a connection URL. `core.render.secrets` has only names.
 
 | Flag | Meaning |
 | --- | --- |
