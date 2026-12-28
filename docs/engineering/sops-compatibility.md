@@ -5,9 +5,9 @@
 ## The guarantee
 
 - `sops` decrypts every kind of file that `rap` writes, to the values that `rap unseal` gives.
-- Exactly the intended fields are encrypted, and no secret can be read in the file.
+- Exactly the intended fields are encrypted, and no secret can be read in the file, unless the caller of `Seal` accepted a `ReadableSecretError`.
 - What SOPS cannot represent, `rap` refuses to write.
-- `rap` opens what `sops` writes, and refuses every changed file that `sops` refuses.
+- `rap` opens the profiles that `sops` writes and can open itself, except for the text `<<` (see [Known limits](#smaller-ones)), and refuses every changed file that `sops` refuses.
 
 The judges are `sops` and the YAML library, never the encryption code of `rap`.
 
@@ -40,15 +40,15 @@ A failure prints the seed of the random files. `-args -ginkgo.seed={seed}` repea
 
 | File | Cases |
 | --- | --- |
-| `files_test.go` | Profiles made with `Engine.Seal`: every core policy, exact places of a token in the path, resolved policies, partial profiles, chains of two and three, carried policies, IDs and titles of policies, metadata, `encoding: yaml`, no, one and several secrets, one and several recipients with ordinary and hybrid keys. |
-| `format_test.go` | No, one and many encrypted elements on every level; names like `secretValue`; about 90 kinds of text as a secret, a value and a name; every character of Unicode's first plane; every YAML type and spelling; block styles, comments, order. |
+| `files_test.go` | Profiles made with `Engine.Seal`: every core policy, exact places of a token in the path, resolved policies, partial profiles, chains of two and three and what `rap unseal` makes of them, carried policies, IDs and titles of policies, metadata of every type, bindings made in code with `rap.Secret`, seals forced with `OnRisk`, `encoding: yaml`, no, one and several secrets, one and several recipients with ordinary and hybrid keys. |
+| `format_test.go` | No, one and many encrypted elements on every level; names like `secretValue`; about 110 kinds of text as a secret, a value and a name; every character of Unicode's first plane (surrogates are none); every YAML type and spelling; block styles, comments, order. |
 | `refused_test.go` | What cannot be sealed. |
-| `reverse_test.go` | Files by `sops`, also after `sops rotate`; changed files, by hand and at random. The table names each difference between `rap` and `sops`. |
+| `reverse_test.go` | The content of every kind of file, chains included, encrypted by `sops`; files by `rap` after `sops rotate`; changed files, by hand and at random. The table names the known differences between `rap` and `sops`. |
 | `random_test.go` | Random documents. |
-| `output_test.go` | The known limit of `sops decrypt` below. |
+| `output_test.go` | The known limits below that are faults of `sops`. |
 | `completeness_test.go` | Fails if the profile document gets a field, `rap` a core policy, or the code a second place that encrypts, without a case here. |
 
-A new kind of file or field needs a case in `kindsOfFiles` in `files_test.go`; a new kind of value needs one in `format_test.go`.
+A new kind of file or field needs a case in `kindsOfFiles` in `files_test.go`; a new kind of value needs one in `format_test.go`. A chain also needs `want`, the result of `rap unseal`. Where `sops` or `rap` cannot open the content in a file by `sops`, the case says so in `bySops`; the spec fails if that is not true, so no case ends early unseen.
 
 ## Known limits
 
@@ -69,9 +69,9 @@ Decided: this limit stays and is documented; the [user guide](../user-guides/pro
 
 - `sops decrypt` writes `1.0` as `1`.
 - `sops` cannot write `.inf` and `.nan` as JSON.
-- `sops` changes some names when it encrypts a file itself, without an error: a name that starts with line breaks followed by `#`, such as `"\n\n#"`, or with spaces and ends with a line break, as the first field of a map in a list. `"\n\n#"` becomes an empty name and a comment. The cause is the one above. The file by `rap` is right, and `sops` reads it correctly.
-- `sops` cannot open its own file if a readable value is `-0.0`, a name is `<<`, or a readable text is one of those above. It opens the files that `rap` writes with them.
-- `rap` cannot open a file that `sops` wrote if a readable text in it, such as a title or an entry of `metadata`, is `<<`: `sops` writes it without quotes, as a merge key. In a file by `rap` it is fine.
+- `sops` changes some names when it encrypts a file itself, without an error: a name that starts with line breaks followed by `#`, such as `"\n\n#"`, or with spaces and ends with a line break, in a map that is an item of a list. `"\n\n#"` becomes an empty name and a comment. The cause is the one above. The file by `rap` is right, and `sops` reads it correctly.
+- `sops` cannot open its own file if a readable value is `-0.0`, a name is `<<`, or a readable text is one of those above: with a tab first anywhere, with a space or a line break first as an item of a list or in a map that is one. It opens the files that `rap` writes with them.
+- `rap` cannot open a file that `sops` wrote if a readable text in it, such as a title or an entry of `metadata`, is `<<`: `sops` writes it as `!!merge <<`, a merge key, and opens that itself. In a file by `rap` it is fine.
 - `rap` seals no field called `secretValue` outside the secrets of a binding, such as in metadata: SOPS goes by the name and would encrypt it.
 - `rap` is stricter than `sops`: it refuses YAML aliases, unknown fields, other key types and other SOPS settings.
 - SOPS protects neither names, types, empty values nor the borders between values. Both programs accept such changes, as far as the profile stays valid.

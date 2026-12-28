@@ -189,3 +189,7 @@ What `validate` compares, what `show` prints for wide `paths`, `fetch` with a mi
 ## [2026-12-28] change | engineering/sops-compatibility.md
 
 How a file is judged: `sops` must make of it what it makes of the document without encryption, no longer what it makes of its own file; the names that `sops` changes in its own files.
+
+## [2026-12-28] change | engineering/sops-compatibility.md
+
+Every sentence compared with the specs: what cannot be opened from files by `sops`, where readable texts break them, and the new cases for code, forced seals and merged chains.
