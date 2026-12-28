@@ -2,6 +2,7 @@ package rap_test
 
 import (
 	"context"
+	"math"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -31,7 +32,6 @@ var _ = Describe("A number behind a pointer", func() {
 		Entry("a decimal", "0.1", "0.1"),
 		Entry("17 digits", "0.30000000000000004", "0.30000000000000004"),
 		Entry("zeros at the end", "1.5000000000000000000000", "1.5"),
-		Entry("zeros at the start", "000000000000000000000001.5", "1.5"),
 		Entry("an exponent", "15e-1", "1.5"),
 		Entry("a large one with an exponent", "1E20", "100000000000000000000"),
 		Entry("zero", "-0.000e5", "-0"),
@@ -53,9 +53,28 @@ var _ = Describe("A number behind a pointer", func() {
 	)
 
 	It("is refused with a value for a try too", func() {
-		write(map[string]string{"p.yaml": policyHead + "id: p\nextends: core.db.postgres\n"})
 		_, err := engine(nil).Describe(context.Background(), "core.db.postgres", map[string]any{"port": "12345678901234567890"})
 		Expect(err).To(MatchError(ContainSubstring("too large or has too many digits")))
+	})
+
+	It("is refused with zeros at the start, which some programs read as octal", func() {
+		for _, text := range []string{"0755", "08", "-01", "00", "000001.5", "01e3"} {
+			_, err := read(text)
+			expectProblem(err, "b.yaml", "parameters.n", "the value starts with a zero, so it may not be meant as a decimal number; leave the zero out, or use a variable of type string")
+		}
+		_, err := engine(nil).Describe(context.Background(), "core.db.postgres", map[string]any{"port": "05432"})
+		expectProblem(err, "Describe(set)", "port", "the value starts with a zero")
+	})
+
+	It("is refused in code if it is infinite or not a number, except in metadata", func() {
+		for _, n := range []float64{math.Inf(1), math.Inf(-1), math.NaN()} {
+			for _, v := range []any{n, rap.Secret(n), rap.Secret(map[string]any{"a": n})} {
+				_, err := engine(nil).Resolve(context.Background(), []rap.Binding{{ID: "a", Policy: "core.render.secrets", Parameters: map[string]any{"n": v}}}, rap.ReadSecrets)
+				expectProblem(err, `binding "a"`, "parameters.n", "is not a finite number")
+			}
+			_, err := engine(nil).Resolve(context.Background(), []rap.Binding{{ID: "a", Policy: "core.render.secrets", Metadata: map[string]any{"n": n}}}, rap.ReadSecrets)
+			Expect(err).NotTo(HaveOccurred(), "files can have it there, for sops")
+		}
 	})
 
 	It("is refused as text that is no number", func() {

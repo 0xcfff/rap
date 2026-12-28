@@ -44,7 +44,9 @@ func parse(name string, data []byte) ([]root, error) {
 		if n.Kind == yaml.ScalarNode && n.ShortTag() == "!!null" {
 			continue
 		}
-		c := converter{src: diag.Source{File: name, Lines: map[string]int{}}, size: &size}
+		written := map[string]string{}
+		src := diag.Source{File: name, Lines: map[string]int{}, Written: func(path string) string { return written[path] }}
+		c := converter{src: src, written: written, size: &size, isOurs: hasKey(n, "apiVersion")}
 		v, err := c.value(n, "", n.Line)
 		if err != nil {
 			return nil, err
@@ -75,8 +77,19 @@ func nearLine(err error) string {
 
 // converter turns YAML nodes into plain Go values and records their lines.
 type converter struct {
-	src  diag.Source
-	size *int // of the whole file so far
+	src     diag.Source
+	written map[string]string // see diag.Source
+	size    *int              // of the whole file so far
+	isOurs  bool              // a document of rap, and not one with values
+}
+
+func hasKey(n *yaml.Node, name string) bool {
+	for i := 0; n.Kind == yaml.MappingNode && i < len(n.Content); i += 2 {
+		if n.Content[i].Value == name {
+			return true
+		}
+	}
+	return false
 }
 
 func (c converter) value(n *yaml.Node, path string, line int) (any, error) {
@@ -150,7 +163,8 @@ func (c converter) mapping(n *yaml.Node, path string) (any, error) {
 	return m, nil
 }
 
-var digits = regexp.MustCompile(`^[-+]?[0-9_]+$`)
+// inMetadata matches the fields inside the metadata of a profile or binding.
+var inMetadata = regexp.MustCompile(`^(bindings\[[0-9]+\]\.)?metadata[.\[]`)
 
 func (c converter) scalar(n *yaml.Node, tag, path string) (any, error) {
 	switch tag {
@@ -167,19 +181,36 @@ func (c converter) scalar(n *yaml.Node, tag, path string) (any, error) {
 		// The message quotes the value.
 		return nil, c.src.Errorf(path, "does not match its YAML tag")
 	}
-	tooLarge := false
-	switch v.(type) {
-	case bool, int:
-	case float64:
-		tooLarge = digits.MatchString(n.Value) && tag == "!!float" && n.Style&yaml.TaggedStyle == 0
-	default: // int64 and uint64: does not fit an int
-		tooLarge = true
+	if _, ok := v.(bool); ok {
+		return v, nil
 	}
-	if tooLarge {
+	if !isPlainDecimal(n.Value) {
+		// The SOPS suite has these in metadata, where they give no access.
+		if c.isOurs && inMetadata.MatchString(path) && hexOrNotFinite.MatchString(n.Value) {
+			c.written[path] = n.Value
+			switch f := v.(type) {
+			case int:
+				return v, nil
+			case float64:
+				if math.IsInf(f, 0) || math.IsNaN(f) {
+					return v, nil
+				}
+			default: // int64 and uint64: does not fit an int
+				return nil, c.src.Errorf(path, "is too large for a number; put text in quotes")
+			}
+		}
+		return nil, c.src.Errorf(path, "is a number that is not in plain decimal form, so it would change; put it in quotes to keep it as text")
+	}
+	exact, err := ParseNumber(n.Value)
+	switch {
+	case err == nil:
+	case integer.MatchString(n.Value):
 		return nil, c.src.Errorf(path, "is too large for a number; put text in quotes")
-	}
-	if f, ok := v.(float64); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && !isExact(n.Value, f) {
+	default:
 		return nil, c.src.Errorf(path, "has too many digits for a number, so it would change; put text in quotes")
+	}
+	if fmt.Sprint(exact) != n.Value {
+		c.written[path] = n.Value
 	}
 	return v, nil
 }

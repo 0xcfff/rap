@@ -93,7 +93,13 @@ type Source struct {
 	// Lines maps full field paths, made with Join and Prefix included, to line
 	// numbers.
 	Lines map[string]int
-	// InCode is set for a binding that is in no file. File is then its name.
+	// Written returns the text of the number at a full field path if it is written
+	// differently from how rap writes the number, and "" otherwise. It can be nil.
+	// It is a function because a number can be a secret, and package fmt prints a
+	// map.
+	Written func(path string) string
+	// InCode is set for a binding that is in no file. File is then its name. It is
+	// also set for options.
 	InCode bool
 }
 
@@ -101,14 +107,27 @@ type Source struct {
 // as "parameters.token"; use Join for names from a user's file. An unknown line falls back to that of the closest
 // enclosing field.
 func (s Source) Errorf(field, format string, args ...any) error {
-	full := field
-	switch {
-	case s.Prefix != "" && field != "":
-		full = s.Prefix + "." + field
-	case s.Prefix != "":
-		full = s.Prefix
-	}
+	full := s.full(field)
 	return &Error{File: s.File, Line: s.line(full), Field: hiddenKey.ReplaceAllString(full, "(hidden)"), Reason: fmt.Sprintf(format, args...)}
+}
+
+// full returns the path of a field from the start of the file.
+func (s Source) full(field string) string {
+	switch {
+	case s.Prefix == "":
+		return field
+	case field == "":
+		return s.Prefix
+	}
+	return s.Prefix + "." + field
+}
+
+// WrittenAt is Written for a field as in Errorf.
+func (s Source) WrittenAt(field string) string {
+	if s.Written == nil {
+		return ""
+	}
+	return s.Written(s.full(field))
 }
 
 // Position returns the file and, if it is known, the line of the document.

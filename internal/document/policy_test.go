@@ -229,6 +229,48 @@ parameters:
 	})
 })
 
+var _ = Describe("A number that is not in plain decimal form", func() {
+	const reason = "is a number that is not in plain decimal form, so it would change; put it in quotes to keep it as text"
+	notations := []string{"0755", "08", "-012", "00", "01.5", "0x1F", "-0x1f", "0o17", "0b11", "1_000", "1_000.5", ".inf", "-.INF", ".nan", "!!int 0755", "!!float 0x10"}
+
+	It("is refused in every kind of file", func() {
+		for _, n := range notations {
+			_, err := document.ReadPolicy("p.yaml", []byte(policyHead+"extends: x\nparameters: { a: [{ b: "+n+" }] }\n"))
+			expectProblems(err, "p.yaml:5: parameters.a[0].b: "+reason)
+			_, err = document.ReadPolicy("p.yaml", []byte(policyHead+"extends: x\nvars: { a: { default: "+n+" } }\n"))
+			expectProblems(err, "p.yaml:5: vars.a.default: "+reason)
+			_, err = document.ReadValues("v.yaml", []byte("metadata: { a: "+n+" }\n"))
+			expectProblems(err, "v.yaml:1: metadata.a: "+reason)
+			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: x\nparameters: { metadata: { a: " + n + " } }\n"})
+			_, err = document.LoadBindings([]string{"b.yaml"}, nil)
+			expectProblems(err, "b.yaml:5: parameters.metadata.a: "+reason)
+			_, err = document.ReadProfile("p", []byte("apiVersion: rap/v1\nkind: ResourceAccessProfile\nbindings:\n  - { id: a, policy: core.x, resolvedFrom: x, parameters: { n: "+n+" } }\n"))
+			expectProblems(err, "p:4: bindings[0].parameters.n: "+reason)
+			_, err = document.ReadProfile("p", []byte("apiVersion: rap/v1\nkind: ResourceAccessProfile\nbindings:\n  - { id: a, policy: core.x, resolvedFrom: x, secrets: [{ name: n, encoding: yaml, secretValue: '"+n+"' }] }\n"))
+			expectProblems(err, "p:4: bindings[0].secrets[0].secretValue: is not valid YAML")
+		}
+	})
+
+	It("is refused in metadata too, except hexadecimal, infinite and not a number, which the SOPS suite has there", func() {
+		for _, n := range notations {
+			write(map[string]string{"b.yaml": "apiVersion: rap/v1\nkind: PolicyBindings\nbindings:\n  - { id: a, policy: x, metadata: { a: [" + n + "] } }\n"})
+			_, err := document.LoadBindings([]string{"b.yaml"}, nil)
+			switch n {
+			case "0x1F", "-0x1f", ".inf", "-.INF", ".nan":
+				Expect(err).NotTo(HaveOccurred(), n)
+			default:
+				expectProblems(err, "b.yaml:4: bindings[0].metadata.a[0]: "+reason)
+			}
+		}
+	})
+
+	It("is a text in quotes, and every decimal form is a number", func() {
+		v, err := document.ReadValues("v.yaml", []byte("a: ['0755', 0, -0, 10, +5, 0.5, .5, 5., 1e3, 1.50, -1.5E-3]\n"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(v.Data["a"]).To(Equal([]any{"0755", 0, 0, 10, 5, 0.5, .5, 5.0, 1000.0, 1.5, -0.0015}))
+	})
+})
+
 var _ = Describe("PolicyIDs", func() {
 	const head = "apiVersion: rap/v1\nkind: ResourceAccessPolicy\n"
 	DescribeTable("reads no more than the IDs of policies", func(in string, want ...string) {

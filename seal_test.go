@@ -517,6 +517,58 @@ parameters:
 			Entry("a text that is a number in the metadata, as YAML writes it", "string", "1.2345678925e+08", "123456789.25"),
 		)
 
+		DescribeTable("is refused if a number in it is the secret in another notation", func(secret, note string) {
+			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://TOKEN, hosts: [a.example.com] }\nmetadata: { note: [" + note + "] }\n"})
+			_, err := sealFiles(engine(map[string]string{"TOKEN": secret}), to(key("key.txt")), "b.yaml")
+			expectProblem(err, "b.yaml", "parameters.token", "also in bindings[0].metadata of the profile")
+		},
+			Entry("an exponent", "12345678e9", "12345678e9"),
+			Entry("hexadecimal", "0xDEADBEEF12", "0xDEADBEEF12"),
+			Entry("a plus", "+4912345678", "+4912345678"),
+			Entry("hexadecimal without its start, as only the source has it", "DEADBEEF12", "0xDEADBEEF12"),
+			Entry("a part of what the source has", "9.12345678e", "9.12345678e9"),
+			Entry("the value of an exponent", "12345678e9", "12345678000000000"),
+			Entry("the value of an exponent, in quotes", "12345678e9", "'12345678000000000'"),
+			Entry("the same in a text", "12345678e9", "'no 12345678000000000!'"),
+			Entry("the value of leading zeros", "0123456701", "123456701"),
+			Entry("the value of underscores", "1_234_567_89", "123456789"),
+			Entry("the value of a hexadecimal number", "0xDEADBEEF12", "956397711122"),
+			Entry("the other way round", "956397711122", "'0xDEADBEEF12'"),
+		)
+
+		It("does not take numbers of less than 8 digits as the same", func() {
+			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://TOKEN, hosts: [a.example.com] }\nmetadata: { note: [80, 443, 1.5] }\n"})
+			for _, secret := range []string{"00000080", "0x000001BB", "1.5000000"} {
+				_, err := sealFiles(engine(map[string]string{"TOKEN": secret}), to(key("key.txt")), "b.yaml")
+				Expect(err).NotTo(HaveOccurred())
+			}
+		})
+
+		It("is refused if a parameter, a carried policy or metadata made in code has the number", func() {
+			policyText := policyHead + "id: p\nextends: core.http.bearer\nvars: { n: { default: 12345678e9 } }\nparameters: { token: '{{ var \"token\" }}', hosts: [a.example.com], prefix: 'x{{ .n }}' }\n"
+			write(map[string]string{"p.yaml": policyText, "b.yaml": bindingHead + "id: a\npolicy: ./p.yaml\nresolve: partial\nparameters: { token: env://TOKEN }\n"})
+			e, o := engine(map[string]string{"TOKEN": "12345678e9"}), to(key("key.txt"))
+			_, err := sealFiles(e, o, "b.yaml")
+			expectProblem(err, "b.yaml", "parameters.token", "also in policies[0].vars of the profile")
+			_, err = e.Seal(context.Background(), []rap.Binding{{ID: "a", Policy: "./p.yaml", Parameters: map[string]any{"token": rap.Secret("12345678e9"), "n": 1}, Metadata: map[string]any{"n": 12345678e9}}}, o)
+			expectProblem(err, `binding "a"`, "parameters.token", "also in bindings[0].metadata of the profile")
+			_, err = e.Seal(context.Background(), []rap.Binding{{ID: "a", Policy: "./p.yaml", Parameters: map[string]any{"token": rap.Secret("12345678e9")}}}, o)
+			expectProblem(err, `binding "a"`, "parameters.token", "also in bindings[0].parameters of the profile")
+		})
+
+		It("is refused if it repeats a secret number of a binding file as it is written there", func() {
+			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.render.secrets\nparameters: { pin: 12345678e9 }\nmetadata: { note: 'pin 12345678e9' }\n"})
+			_, err := sealFiles(engine(nil), to(key("key.txt")), "b.yaml")
+			expectProblem(err, "b.yaml", "parameters.pin", "also in bindings[0].metadata of the profile")
+		})
+
+		It("can have the names inside a map that is a secret", func() {
+			write(nil)
+			_, err := engine(nil).Seal(context.Background(), []rap.Binding{{ID: "a", Policy: "core.render.secrets",
+				Parameters: map[string]any{"password": rap.Secret(map[string]any{"password": "s3cret-x"})}}}, to(key("key.txt")))
+			Expect(err).NotTo(HaveOccurred())
+		})
+
 		It("can have what a secret of less than 8 characters without white space says", func() {
 			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://SHORT, hosts: [a.example.com] }\nmetadata: { note: 1234567 }\n"})
 			seal(engine(map[string]string{"SHORT": "  1234567\n\n"}), to(key("key.txt")), "b.yaml")

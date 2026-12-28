@@ -156,7 +156,7 @@ func load(data []byte) (doc, root *yaml.Node, err error) {
 		return nil, nil, errors.New("holds more than one YAML document")
 	}
 	if at := misplaced(doc.Content[0]); at != "" {
-		return nil, nil, fmt.Errorf("%s of the profile: a field called %s outside the secrets of a binding is not possible, as SOPS would encrypt it too; give it another name", at, document.SecretField)
+		return nil, nil, fmt.Errorf("%s of the profile: %w", at, document.ErrSecretField)
 	}
 	return doc, doc.Content[0], nil
 }

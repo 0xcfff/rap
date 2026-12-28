@@ -24,7 +24,7 @@ type Binding struct {
 	Policy string
 	// Parameters are the values for the open variables of the policy: string,
 	// bool, every integer type, float64, and slices and maps with string keys of
-	// them. A string that starts with the scheme of a resolver, such as "env://",
+	// them. A number must be finite. A string that starts with the scheme of a resolver, such as "env://",
 	// is a pointer, as in a file. A secret is a pointer or made with Secret.
 	Parameters map[string]any
 	// Metadata is for templates and readable by everyone. It takes the same
@@ -46,7 +46,9 @@ type SecretValue = document.SecretValue
 // also if it looks like a pointer, and is accepted only for a variable that is
 // secret in the policy. Package fmt, log/slog, JSON, YAML and the errors of this
 // package show it as "<secret>". It takes the types of Binding.Parameters and
-// copies them.
+// copies them. A number must be finite. The names in a map are encrypted too, but
+// Seal does not look for them in the readable part of a profile, as they are
+// usually words such as "password": do not use a secret as a name.
 //
 // It protects against printing by accident. The secret itself is in memory, and
 // in what Resolve with ReadSecrets, Render and Unseal return.

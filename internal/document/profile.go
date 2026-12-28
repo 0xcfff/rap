@@ -389,7 +389,7 @@ func (m *mapping) addMap(name string, v map[string]any) {
 	}
 	inner := newMapping(m.src)
 	if at := findSecretField(name, v); at != "" {
-		m.errs = append(m.errs, m.src.Errorf(at, "a field called %s outside the secrets of a binding is not possible, as SOPS would encrypt it too; give it another name", SecretField))
+		m.errs = append(m.errs, m.src.Errorf(at, "%v", ErrSecretField))
 		return
 	}
 	for _, k := range slices.Sorted(maps.Keys(v)) {
@@ -397,6 +397,9 @@ func (m *mapping) addMap(name string, v map[string]any) {
 	}
 	m.addNode(name, inner)
 }
+
+// ErrSecretField is the reason for refusing a SecretField in another place.
+var ErrSecretField = errors.New("a field called " + SecretField + " outside the secrets of a binding is not possible, as SOPS would encrypt it too; give it another name")
 
 // findSecretField returns the path of a SecretField inside the value at path, or
 // nothing. SOPS goes by the name alone.
@@ -549,52 +552,53 @@ func node(v any) (*yaml.Node, error) {
 }
 
 // Readable calls f for everything that can be read in the sealed profile, with
-// the field it is in. A name in a map is reported at the map, and a number in
-// every way in which it can be written.
-func (p *Profile) Readable(f func(field, text string)) {
-	walk(f, "metadata", p.Metadata)
+// the field it is in. value is a string, number or boolean. written is how a file
+// has it, if that is another text than the profile gets, and otherwise empty. A
+// name in a map is reported at the map.
+func (p *Profile) Readable(f func(field string, value any, written string)) {
+	text := func(field, value string) { f(field, value, "") }
+	walk(f, "metadata", diag.Source{}, "", p.Metadata)
 	for i, b := range p.Bindings {
 		at := "bindings[" + strconv.Itoa(i) + "]"
-		f(at+".id", b.ID)
-		f(at+".resolvedFrom", b.ResolvedFrom)
-		f(at+".policy", b.Policy)
-		f(at+".policyId", b.PolicyID)
-		f(at+".policyTitle", b.PolicyTitle)
-		walk(f, at+".metadata", b.Metadata)
-		walk(f, at+".parameters", b.Parameters)
+		text(at+".id", b.ID)
+		text(at+".resolvedFrom", b.ResolvedFrom)
+		text(at+".policy", b.Policy)
+		text(at+".policyId", b.PolicyID)
+		text(at+".policyTitle", b.PolicyTitle)
+		walk(f, at+".metadata", b.Source, "metadata", b.Metadata)
+		walk(f, at+".parameters", b.Source, "parameters", b.Parameters)
 		for _, s := range b.Secrets {
-			f(at+".secrets", s.Name)
+			text(at+".secrets", s.Name)
 		}
 	}
 	for i, c := range p.Policies {
 		at := "policies[" + strconv.Itoa(i) + "]"
-		f(at+".address", c.Address)
-		f(at+".id", c.Policy.ID)
-		f(at+".title", c.Policy.Title)
-		f(at+".extends", c.Policy.Extends)
-		walk(f, at+".parameters", c.Policy.Parameters)
+		text(at+".address", c.Address)
+		text(at+".id", c.Policy.ID)
+		text(at+".title", c.Policy.Title)
+		text(at+".extends", c.Policy.Extends)
+		walk(f, at+".parameters", c.Policy.Source, "parameters", c.Policy.Parameters)
 		for _, name := range slices.Sorted(maps.Keys(c.Policy.Vars)) {
-			f(at+".vars", name)
-			walk(f, at+".vars", c.Policy.Vars[name].Default)
+			text(at+".vars", name)
+			walk(f, at+".vars", c.Policy.Source, diag.Join("vars", name)+".default", c.Policy.Vars[name].Default)
 		}
 	}
 }
 
-func walk(f func(field, text string), at string, v any) {
+// walk reports what is in v at the field at. path is where src has it.
+func walk(f func(field string, value any, written string), at string, src diag.Source, path string, v any) {
 	switch v := v.(type) {
 	case []any:
-		for _, item := range v {
-			walk(f, at, item)
+		for i, item := range v {
+			walk(f, at, src, path+"["+strconv.Itoa(i)+"]", item)
 		}
 	case map[string]any:
 		for _, k := range slices.Sorted(maps.Keys(v)) {
-			f(at, k)
-			walk(f, at, v[k])
+			f(at, k, "")
+			walk(f, at, src, diag.Join(path, k), v[k])
 		}
 	case nil:
 	default:
-		for _, text := range ScalarTexts(v) {
-			f(at, text)
-		}
+		f(at, v, src.WrittenAt(path))
 	}
 }

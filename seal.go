@@ -354,7 +354,20 @@ const minSearched = 8
 // checkReadable makes sure that no secret is in the part of the profile that
 // everyone can read, such as metadata, unless the caller accepts it. It warns of
 // secrets that are empty.
+//
+// A number is compared by its value and by how both files have it. The names in a
+// map that is a secret are not looked for, although they are encrypted: they say
+// what a secret is, such as "password", and the readable part has the same words.
 func (s *sealing) checkReadable() error {
+	type readable struct {
+		field   string
+		texts   []string
+		numbers []document.Decimal
+	}
+	var all []readable
+	s.out.Readable(func(field string, value any, written string) {
+		all = append(all, readable{field, append(document.ScalarTexts(value), written), document.ScalarDecimals(value)})
+	})
 	var errs []error
 	type place struct{ file, field, readable string }
 	seen := map[place]bool{}
@@ -364,50 +377,65 @@ func (s *sealing) checkReadable() error {
 			seen[at] = true
 			s.engine.warn(secret.Source.Errorf(secret.Field, "the secret is empty, which everyone can see in the profile").Error())
 		}
-		for _, text := range append(texts(secret.Value), secret.Read) {
-			// A line break at the end is easily lost on the way into another field.
-			text = strings.TrimSpace(text)
-			if len(text) < minSearched {
+		texts, numbers := searched(secret)
+		for _, r := range all {
+			at.readable = r.field
+			if seen[at] || !slices.ContainsFunc(texts, func(secret string) bool {
+				return slices.ContainsFunc(r.texts, func(text string) bool { return strings.Contains(text, secret) })
+			}) && !slices.ContainsFunc(numbers, func(n document.Decimal) bool { return slices.Contains(r.numbers, n) }) {
 				continue
 			}
-			s.out.Readable(func(field, readable string) {
-				at.readable = field
-				if seen[at] || !strings.Contains(readable, text) {
-					return
-				}
-				seen[at] = true
-				err := &ReadableSecretError{Field: field}
-				errors.As(secret.Source.Errorf(secret.Field, "the secret is also in %s of the profile, where everyone can read it", field), &err.Problem)
-				if !s.accepts(err) {
-					errs = append(errs, err)
-				}
-			})
+			seen[at] = true
+			err := &ReadableSecretError{Field: r.field}
+			errors.As(secret.Source.Errorf(secret.Field, "the secret is also in %s of the profile, where everyone can read it", r.field), &err.Problem)
+			if !s.accepts(err) {
+				errs = append(errs, err)
+			}
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// texts returns all strings and numbers inside a value, the latter in every way
-// in which they can be written.
-func texts(v any) []string {
-	switch v := v.(type) {
-	case []any:
-		var r []string
-		for _, item := range v {
-			r = append(r, texts(item)...)
+// searched returns the texts and numbers that must not be readable, without those
+// that are too short.
+func searched(secret policy.Filled) (texts []string, numbers []document.Decimal) {
+	add := func(text string) {
+		// A line break at the end is easily lost on the way into another field.
+		if text = strings.TrimSpace(text); len(text) >= minSearched {
+			texts = append(texts, text)
 		}
-		return r
-	case map[string]any:
-		var r []string
-		for _, item := range v {
-			r = append(r, texts(item)...)
-		}
-		return r
-	case nil, bool:
-		return nil
-	default:
-		return document.ScalarTexts(v)
 	}
+	var walk func(field string, v any)
+	walk = func(field string, v any) {
+		switch v := v.(type) {
+		case []any:
+			for i, item := range v {
+				walk(fmt.Sprintf("%s[%d]", field, i), item)
+			}
+		case map[string]any:
+			for name, item := range v {
+				walk(diag.Join(field, name), item)
+			}
+		case nil, bool:
+		default:
+			for _, text := range document.ScalarTexts(v) {
+				add(text)
+			}
+			add(secret.Source.WrittenAt(field))
+			for _, n := range document.ScalarDecimals(v) {
+				if n.Len() < minSearched {
+					continue
+				}
+				numbers = append(numbers, n)
+				for _, text := range n.Texts() {
+					add(text)
+				}
+			}
+		}
+	}
+	walk(secret.Field, secret.Value)
+	add(secret.Read)
+	return texts, numbers
 }
 
 // carrier collects the policies that go into a profile and gives them

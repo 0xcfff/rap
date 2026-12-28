@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -25,7 +26,7 @@ type SecretValue struct {
 
 // NewSecret returns v, copied, as a secret.
 func NewSecret(v any) SecretValue {
-	plain, problem := toPlain(v)
+	plain, problem := toPlain(v, false)
 	return SecretValue{func() (any, error) {
 		if problem != nil {
 			return nil, errors.New(problem.reason) // without the place: names in it can be secret too
@@ -68,7 +69,7 @@ func Parameters(src diag.Source, m map[string]any) (map[string]any, error) {
 			r[name] = s
 			continue
 		}
-		v, problem := toPlain(m[name])
+		v, problem := toPlain(m[name], false)
 		if problem != nil {
 			errs = append(errs, src.Errorf(field+problem.path, "%s", problem.reason))
 		}
@@ -82,7 +83,7 @@ func Metadata(src diag.Source, m map[string]any) (map[string]any, error) {
 	r := make(map[string]any, len(m))
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(m)) {
-		v, problem := toPlain(m[name])
+		v, problem := toPlain(m[name], true)
 		if problem != nil {
 			errs = append(errs, src.Errorf(diag.Join("metadata", name)+problem.path, "%s", problem.reason))
 		}
@@ -101,25 +102,37 @@ type plainProblem struct {
 // contains itself would never end; maxSize ends one that also grows wide.
 const maxDepth = 1000
 
-func toPlain(v any) (any, *plainProblem) {
-	size := 0
-	return plainValue(v, "", 0, &size)
+// toPlain copies v. anyNumber allows those that are infinite or no number, which
+// metadata from a file can have too.
+func toPlain(v any, anyNumber bool) (any, *plainProblem) {
+	c := plainCopy{anyNumber: anyNumber}
+	return c.value(v, "", 0)
 }
 
-// plainValue converts a Go value. Named types, such as time.Duration, are
+type plainCopy struct {
+	anyNumber bool
+	size      int
+}
+
+// value converts a Go value. Named types, such as time.Duration, are
 // refused: their text or number may not be what the caller means.
-func plainValue(v any, path string, depth int, size *int) (any, *plainProblem) {
+func (c *plainCopy) value(v any, path string, depth int) (any, *plainProblem) {
 	fail := func(format string, args ...any) (any, *plainProblem) {
 		return nil, &plainProblem{path, fmt.Sprintf(format, args...)}
 	}
-	if *size++; depth > maxDepth || *size > maxSize {
+	if c.size++; depth > maxDepth || c.size > maxSize {
 		return nil, &plainProblem{"", "is too large, or contains itself"}
 	}
 	switch v := v.(type) {
-	case nil, bool, int, float64:
+	case nil, bool, int:
+		return v, nil
+	case float64:
+		if !c.anyNumber && (math.IsInf(v, 0) || math.IsNaN(v)) {
+			return fail("is not a finite number")
+		}
 		return v, nil
 	case string:
-		*size += len(v)
+		c.size += len(v)
 		return v, nil
 	case int8:
 		return int(v), nil
@@ -150,7 +163,7 @@ func plainValue(v any, path string, depth int, size *int) (any, *plainProblem) {
 	case r.Kind() == reflect.Slice && r.Type().Elem().Kind() != reflect.Uint8: // []byte can be text or numbers
 		list := make([]any, 0, r.Len())
 		for i := range r.Len() {
-			item, problem := plainValue(r.Index(i).Interface(), path+"["+strconv.Itoa(i)+"]", depth+1, size)
+			item, problem := c.value(r.Index(i).Interface(), path+"["+strconv.Itoa(i)+"]", depth+1)
 			if problem != nil {
 				return nil, problem
 			}
@@ -162,8 +175,8 @@ func plainValue(v any, path string, depth int, size *int) (any, *plainProblem) {
 		keys := r.MapKeys()
 		slices.SortFunc(keys, func(a, b reflect.Value) int { return strings.Compare(a.String(), b.String()) })
 		for _, k := range keys {
-			*size += len(k.String())
-			item, problem := plainValue(r.MapIndex(k).Interface(), path+"."+diag.Join("", k.String()), depth+1, size)
+			c.size += len(k.String())
+			item, problem := c.value(r.MapIndex(k).Interface(), path+"."+diag.Join("", k.String()), depth+1)
 			if problem != nil {
 				return nil, problem
 			}
