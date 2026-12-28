@@ -4,7 +4,7 @@ Policies on top of the core policies, bindings that connect them to their secret
 
 | File | Holds |
 | --- | --- |
-| `policies/telegram.yaml` | Token in the URL path |
+| `policies/telegram.yaml` | Token at an exact place in the URL path, for the API and for files |
 | `policies/openrouter.yaml` | Bearer token for one host and path |
 | `policies/github-pat.yaml` | One token for two hosts: bearer for the API, basic authentication for Git |
 | `bindings.yaml` | Where each token is |

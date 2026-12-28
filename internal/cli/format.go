@@ -138,6 +138,9 @@ func placeText(v any) string {
 	if place["path"] == true {
 		return "URL path"
 	}
+	if path, ok := place["path"]; ok {
+		return "URL path " + inline(path)
+	}
 	return "place " + inline(v)
 }
 

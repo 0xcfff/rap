@@ -67,7 +67,7 @@ Fill in:
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `host` | One host | required |
-| `methods`, `paths`, `require` | As [below](#shared-parameters) | as below |
+| `methods`, `paths`, `require` | As [below](#shared-parameters) | as below; for `paths` see [the exact place](#the-exact-place-in-the-path) |
 | `in` | A list of places where the secret may be | the header `Authorization` after `Bearer ` |
 
 A place is one of these:
@@ -77,10 +77,24 @@ A place is one of these:
 | `{ header: X-Api-Key }` | The value of the header |
 | `{ header: Authorization, prefix: "token " }` | The value of the header after a prefix |
 | `{ query: key }` | The query parameter `key` |
-| `{ path: true }` | A part of the URL path |
+| `{ path: "/bot<token>/*" }` | The part of the URL path where `<token>` stands: [more](#the-exact-place-in-the-path) |
+| `{ path: true }` | Somewhere in the URL path, if the place is not known |
 | `{ basic: { username: x-access-token } }` | The password of basic authentication for this user |
 
 A header without `prefix` has no prefix, also if it is `Authorization`. Only a rule without `in` gets `Bearer `.
+
+#### The exact place in the path
+
+The value of `path` starts with `/` and has the text `<token>` exactly once. Everything else follows the rules for `paths`, so `*` can be the last part. `<token>` stands for one or more characters without a slash. [Expressions](policies.md#expressions) work as in `paths`: `/{{ .tenant }}/<token>/*`. Their values cannot bring in a second `<token>`.
+
+How it works together with the `paths` of the rule:
+
+- Without `paths`, and with an exact path for every place in `in`, the rule allows only these paths.
+- Without `paths`, and with another place in `in` too, such as a header or `path: true`, the rule allows every path, as usual.
+- `paths` limits which requests are allowed. `in` still says where the token is. In such a rule `<token>` in `paths` means the token too: `/bot<token>/sendMessage`.
+- `paths` must be able to match every exact path. It is an error if none of them can, as `/v1/*` for `/bot<token>/*`.
+
+Templates see both as they are, with the text `<token>`: `in: [{ path: "/bot<token>/*" }]` and `paths: ["/bot<token>/*"]`. `toJson` writes `<` as `\u003c`, which means the same in JSON; `toRawJson` does not.
 
 ### Shared parameters
 
@@ -125,7 +139,7 @@ The `std` policies are in the folder [policies/](../../policies/README.md) of th
 
 | Policy | Extends | Fill in | Fixed |
 | --- | --- | --- | --- |
-| `std.telegram.bot` | `core.http.token` | `token` | `api.telegram.org`, token in the URL path |
+| `std.telegram.bot` | `core.http.token` | `token` | `api.telegram.org`, token in the URL path: `/bot<token>/*` and, for files, `/file/bot<token>/*` |
 | `std.openrouter` | `core.http.bearer` | `token` | `openrouter.ai`, paths `/api/v1/*` |
 | `std.github.pat` | `core.http.token` | `token` | `api.github.com` with a bearer header; `github.com` with basic authentication for the user `x-access-token` |
 

@@ -48,7 +48,7 @@ var _ = Describe("examples", func() {
 		Expect(succeed("show", "./policies/"+name)).To(Equal(
 			"./policies/" + name + "  ->  " + core + "\n\nFill in:\n  token   string, secret, required\n\nFixed:\n" + fixed))
 	},
-		Entry("Telegram", "telegram.yaml", "core.http.token", `  rules   api.telegram.org, any method, any path, secret in the URL path
+		Entry("Telegram", "telegram.yaml", "core.http.token", `  rules   api.telegram.org, any method, paths [/bot<token>/*, /file/bot<token>/*], secret in the URL path /bot<token>/* or the URL path /file/bot<token>/*
 `),
 		Entry("OpenRouter", "openrouter.yaml", "core.http.bearer", `  header   Authorization
   hosts    openrouter.ai
@@ -100,7 +100,7 @@ credentials:
     standIn: stand-in-for-telegram
     secret: fake-telegram-token
     parameters:
-      rules: [{ host: api.telegram.org, methods: ["*"], paths: ["/*"], require: true, in: [{ path: true }] }]
+      rules: [{ host: api.telegram.org, methods: ["*"], paths: ["/bot<token>/*", "/file/bot<token>/*"], require: true, in: [{ path: "/bot<token>/*" }, { path: "/file/bot<token>/*" }] }]
   - id: openrouter
     policy: core.http.bearer
     clientVariable: OPENROUTER_API_KEY

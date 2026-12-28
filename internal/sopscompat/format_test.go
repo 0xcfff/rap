@@ -108,6 +108,7 @@ var _ = Describe("The format: elements", func() {
 var texts = []named{
 	{"plain", "made-up"},
 	{"one character", "a"},
+	{"the place of a token in a path", "/bot<token>/*"},
 	{"a space", " "},
 	{"several spaces", "   "},
 	{"spaces around", "  a  "},

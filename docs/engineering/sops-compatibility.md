@@ -29,7 +29,7 @@ A failure prints the seed of the random files. `-args -ginkgo.seed={seed}` repea
 
 | File | Cases |
 | --- | --- |
-| `files_test.go` | Profiles made with `Engine.Seal`: every core policy, resolved policies, partial profiles, chains of two and three, carried policies, IDs and titles of policies, metadata, `encoding: yaml`, no, one and several secrets, one and several recipients with ordinary and hybrid keys. |
+| `files_test.go` | Profiles made with `Engine.Seal`: every core policy, exact places of a token in the path, resolved policies, partial profiles, chains of two and three, carried policies, IDs and titles of policies, metadata, `encoding: yaml`, no, one and several secrets, one and several recipients with ordinary and hybrid keys. |
 | `format_test.go` | No, one and many encrypted elements on every level; names like `secretValue`; about 90 kinds of text as a secret, a value and a name; every character of Unicode's first plane; every YAML type and spelling; block styles, comments, order. |
 | `refused_test.go` | What cannot be sealed. |
 | `reverse_test.go` | Files by `sops`, also after `sops rotate`; changed files, by hand and at random. The table names each difference between `rap` and `sops`. |

@@ -1,5 +1,6 @@
 # What a proxy needs to replace the stand-in that a client sends with the
-# secret. Only bindings for HTTP are used.
+# secret. Only bindings for HTTP are used. In a path, <token> is the place of the
+# secret.
 credentials:
 {{- range .bindings }}{{ if hasPrefix "core.http." .policy }}
   - id: {{ .id }}

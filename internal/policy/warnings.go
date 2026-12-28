@@ -120,7 +120,7 @@ func (l *level) requests(params map[string]*value) []request {
 	if rules := known("rules"); rules != nil {
 		for _, rule := range rules.items {
 			for _, host := range knownTexts(rule.fields["host"]) {
-				r = append(r, request{normalHost(host), knownTexts(rule.fields[methodsVar.name]), knownTexts(rule.fields[pathsVar.name])})
+				r = append(r, request{normalHost(host), knownTexts(rule.fields[methodsVar.name]), tokenPaths(rule)})
 			}
 		}
 	}
@@ -215,7 +215,8 @@ func commonMethod(a, b string) string {
 	return ""
 }
 
-// commonPath returns the narrower one of two paths if it is part of the other.
+// commonPath returns the narrower one of two paths if it is, or with some token
+// can be, part of the other.
 func commonPath(a, b string) string {
 	switch {
 	case covers(b, a):
@@ -224,12 +225,6 @@ func commonPath(a, b string) string {
 		return b
 	}
 	return ""
-}
-
-// covers reports whether everything that path matches is matched by pattern.
-func covers(pattern, path string) bool {
-	folder, isFolder := strings.CutSuffix(pattern, "/*")
-	return pattern == path || isFolder && (path == folder || strings.HasPrefix(path, folder+"/"))
 }
 
 // some lists a few names for a message. all is the one that means every name.

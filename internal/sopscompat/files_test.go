@@ -96,6 +96,20 @@ parameters: { username: bot, password: env://PASSWORD, hosts: [api.example.com] 
 policy: core.http.token
 parameters: { token: env://TOKEN, rules: [{ host: a.example.com, in: [{ header: X-Key, prefix: "" }] }, { host: b.example.com, in: [{ path: true }], methods: [GET] }] }
 `, 1}}},
+	{name: "core.http.token with the exact place in the path", steps: []step{{bindingHead + `id: x
+policy: core.http.token
+parameters: { token: env://TOKEN, rules: [{ host: a.example.com, in: [{ path: "/bot<token>/*" }, { path: "/é/<token>" }] }, { host: b.example.com, paths: ["/x/<token>/a"], in: [{ path: "/x/<token>/*" }, { path: true }] }] }
+`, 1}}},
+	{name: "a chain with a carried policy that has an exact place in the path", policies: map[string]string{"bot.yaml": policyHead + `id: bot
+extends: core.http.token
+vars: { tenant: { default: main } }
+parameters:
+  token: '{{ var "token" }}'
+  rules: [{ host: a.example.com, in: [{ path: "/{{ .tenant }}/<token>/*" }] }]
+`}, parts: []string{"tenant"}, steps: []step{
+		{bindingHead + "id: x\npolicy: ./bot.yaml\nresolve: partial\nparameters: { tenant: eu }\n", 0},
+		{bindingHead + "id: x\npolicy: ./bot.yaml\nparameters: { token: env://TOKEN }\n", 1},
+	}},
 	{name: "core.db.postgres", steps: []step{{bindingHead + `id: x
 policy: core.db.postgres
 parameters: { host: db.example.com, port: 5433, database: crm, username: bot, password: env://PASSWORD, sslmode: require }

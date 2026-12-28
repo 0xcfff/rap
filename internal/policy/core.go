@@ -127,7 +127,6 @@ func completeRules(v *value) *value {
 	return completeItems(v, func(rule *value) *value {
 		rule = withFields(rule, map[string]any{
 			methodsVar.name: methodsVar.def,
-			pathsVar.name:   pathsVar.def,
 			requireVar.name: requireVar.def,
 			"in":            []any{map[string]any{"header": defaultHeader, "prefix": defaultPrefix}},
 		})
@@ -137,7 +136,10 @@ func completeRules(v *value) *value {
 			}
 			return withFields(place, map[string]any{"prefix": ""})
 		})
-		return rule
+		if exact := exactPlaces(rule); exact != nil && rule.fields[pathsVar.name] == nil {
+			rule.fields[pathsVar.name] = &value{origin: rule.key(pathsVar.name), kind: array, items: exact, written: true}
+		}
+		return withFields(rule, map[string]any{pathsVar.name: pathsVar.def})
 	})
 }
 
@@ -322,7 +324,7 @@ func checkLabel(v *value) error { return firstError(checkNotEmpty(v), checkOneLi
 
 func checkRules(v *value) error {
 	return checkItems(v, document.Object, func(rule *value) error {
-		return checkFields(rule, []field{
+		err := checkFields(rule, []field{
 			{name: "host", typ: document.String, required: true, check: checkHost},
 			{name: "methods", typ: document.List, check: checkMethods},
 			{name: "paths", typ: document.List, check: checkPaths},
@@ -331,6 +333,10 @@ func checkRules(v *value) error {
 				return checkItems(in, document.Object, checkPlace)
 			}},
 		})
+		if err != nil {
+			return err
+		}
+		return checkPlacesInPaths(rule)
 	})
 }
 
@@ -340,12 +346,7 @@ func checkPlace(v *value) error {
 		{name: "header", typ: document.String, check: checkHeader},
 		{name: "prefix", typ: document.String, check: checkOneLine},
 		{name: "query", typ: document.String, check: checkLabel},
-		{name: "path", typ: document.Boolean, check: func(p *value) error {
-			if p.scalar != true {
-				return p.errorf("must be true; leave it out otherwise")
-			}
-			return nil
-		}},
+		{name: "path", check: checkPathPlace},
 		{name: "basic", typ: document.Object, check: func(b *value) error {
 			return checkFields(b, []field{{name: "username", typ: document.String, required: true, check: checkUsername}})
 		}},
@@ -371,7 +372,7 @@ func checkPlace(v *value) error {
 // field is a field of an object inside a parameter.
 type field struct {
 	name     string
-	typ      document.Type
+	typ      document.Type // empty if check looks at the type
 	required bool
 	check    func(*value) error
 }
@@ -416,8 +417,10 @@ func checkKnown(v *value, typ document.Type, check func(*value) error) error {
 	if !v.canCheck() {
 		return nil
 	}
-	if err := v.checkType(typ, nil); err != nil || check == nil {
-		return err
+	if typ != "" {
+		if err := v.checkType(typ, nil); err != nil || check == nil {
+			return err
+		}
 	}
 	return check(v)
 }

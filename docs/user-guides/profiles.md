@@ -150,7 +150,7 @@ One file alone cannot be opened:
 
 ```console
 $ rap unseal --profile first.profile.yaml --private-key agent.key --output both.yaml
-rap unseal: first.profile.yaml:26: bindings[1].parameters.password: required, but has no value
+rap unseal: first.profile.yaml:28: bindings[1].parameters.password: required, but has no value
 ```
 
 ### Rules

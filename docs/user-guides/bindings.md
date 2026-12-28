@@ -73,7 +73,7 @@ rap validate: warning: reports.yaml:8: bindings[1]: binding "admin" and binding 
 valid: 2 bindings
 ```
 
-The same host with other methods or paths is fine. Hosts are compared without upper case, and without a port they have port 443. A value that only a pointer tells, a secret, and a variable that is still open are not compared.
+The same host with other methods or paths is fine. For a token with an [exact place in the path](policy-reference.md#the-exact-place-in-the-path) only the paths with the token count. Hosts are compared without upper case, and without a port they have port 443. A value that only a pointer tells, a secret, and a variable that is still open are not compared.
 
 ## Pointers and plain values
 

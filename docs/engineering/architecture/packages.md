@@ -76,6 +76,8 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 
 `validate`, `show` and `--fake-secrets` read no pointer. The evaluator marks what a stand-in feeds, also as part of a text, and leaves it out of every check of content. A new check has to do this too: in `internal/policy/core.go`, use `checkKnown` or `canCheck`. A run that reads the values checks all of them.
 
+The text `<token>` in a path is the only placeholder in a value. `place.go` in `internal/policy` holds everything about it: the check of `in[].path`, its relation to `paths`, and the comparison of paths for `Warnings`. No other package fills it in; that is up to the reader of a rendered file.
+
 `policy.Warnings` compares bindings only by what is known without reading. `Seal` therefore evaluates every binding once more with `SkipSecrets`: a warning cannot show a value that was read, and `validate` and `seal` give the same ones. The defaults of a partial binding do not count, as somebody can still replace them.
 
 ## Profiles

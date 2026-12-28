@@ -9,6 +9,7 @@ A policy says how a system is accessed. The Telegram bot API expects its token i
 ```console
 $ cat policies/telegram.yaml
 # The Telegram bot API has the token in the URL path: /bot<token>/sendMessage.
+# Files that a bot receives are below /file/bot<token>/.
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
 id: telegram.bot
@@ -18,7 +19,7 @@ parameters:
   token: '{{ var "token" }}'
   rules:
     - host: api.telegram.org
-      in: [{ path: true }]
+      in: [{ path: "/bot<token>/*" }, { path: "/file/bot<token>/*" }]
 ```
 
 `id` and `title` say which policy this is, for programs and for people. `extends` names the parent. `core.http.token` is built in and covers requests with one secret. This policy fixes the rules and leaves the token open. `rap show` says the same:
@@ -31,7 +32,7 @@ Fill in:
   token   string, secret, required
 
 Fixed:
-  rules   api.telegram.org, any method, any path, secret in the URL path
+  rules   api.telegram.org, any method, paths [/bot<token>/*, /file/bot<token>/*], secret in the URL path /bot<token>/* or the URL path /file/bot<token>/*
 ```
 
 The first line is the chain from the policy to its core policy. "Fill in" lists what a binding has to give, "Fixed" what it cannot change.
@@ -68,7 +69,7 @@ credentials:
   - name: {{ .id }}
     replace: stand-in-for-{{ .id }}
     with: {{ .secrets.token | quote }}
-    rules: {{ .parameters.rules | toJson }}
+    rules: {{ .parameters.rules | toRawJson }}
 {{- end }}
 ```
 
@@ -81,10 +82,10 @@ credentials:
   - name: telegram
     replace: stand-in-for-telegram
     with: "fake-telegram-token"
-    rules: [{"host":"api.telegram.org","in":[{"path":true}],"methods":["*"],"paths":["/*"],"require":true}]
+    rules: [{"host":"api.telegram.org","in":[{"path":"/bot<token>/*"},{"path":"/file/bot<token>/*"}],"methods":["*"],"paths":["/bot<token>/*","/file/bot<token>/*"],"require":true}]
 ```
 
-The rules are complete: `rap` has added the defaults for methods, paths and `require`.
+The rules are complete: `rap` has added the defaults for methods and `require`, and the [paths](policy-reference.md#the-exact-place-in-the-path) that follow from the places of the token.
 
 ## 4. Render for real
 

@@ -85,6 +85,13 @@ var _ = Describe("core policies", func() {
 			object{"in": list{object{"header": "Authorization", "prefix": ""}, object{"query": "k"}}}),
 		Entry("not over a given prefix", object{"in": list{object{"header": "X-Key", "prefix": "Token "}}},
 			object{"in": list{object{"header": "X-Key", "prefix": "Token "}}}),
+		Entry("paths, where every place is an exact one", object{"in": list{object{"path": "/bot<token>/*"}, object{"path": "/file/bot<token>/*"}}},
+			object{"paths": list{"/bot<token>/*", "/file/bot<token>/*"}, "in": list{object{"path": "/bot<token>/*"}, object{"path": "/file/bot<token>/*"}}}),
+		Entry("paths, where the token can also be elsewhere", object{"in": list{object{"path": "/bot<token>/*"}, object{"query": "k"}}},
+			object{"in": list{object{"path": "/bot<token>/*"}, object{"query": "k"}}}),
+		Entry("paths, where the place is not known", object{"in": list{object{"path": true}}}, object{"in": list{object{"path": true}}}),
+		Entry("not over given paths", object{"paths": list{"/bot<token>/getMe"}, "in": list{object{"path": "/bot<token>/*"}}},
+			object{"paths": list{"/bot<token>/getMe"}, "in": list{object{"path": "/bot<token>/*"}}}),
 	)
 
 	It("fill the defaults of a rule that is still open in parts", func() {
@@ -172,6 +179,93 @@ var _ = Describe("core policies", func() {
 		Entry("in basic without username", ruleWith("in", list{object{"basic": object{}}}), "parameters.rules[0].in[0].basic.username", "required"),
 		Entry("in basic unknown", ruleWith("in", list{object{"basic": object{"username": "u", "password": "s3cret"}}}), "parameters.rules[0].in[0].basic.password", "unknown"),
 	)
+
+	DescribeTable("check the exact place of a token in the path", func(path any, reason string) {
+		_, err := evaluate(nil, ruleWith("in", list{object{"path": path}}))
+		if reason == "" {
+			Expect(err).NotTo(HaveOccurred())
+			return
+		}
+		expectError(err, "b.yaml", "parameters.rules[0].in[0].path", reason)
+	},
+		Entry(nil, "/bot<token>/*", ""),
+		Entry(nil, "/<token>", ""),
+		Entry(nil, "/<token>/*", ""),
+		Entry(nil, "/a/x<token>y/b", ""),
+		Entry(nil, "bot<token>/*", "start with /"),
+		Entry(nil, "", "start with /"),
+		Entry(nil, "/s3cret/*", "<token> exactly once"),
+		Entry(nil, "/<TOKEN>/*", "<token> exactly once"),
+		Entry(nil, "/<token>/<token>", "<token> exactly once"),
+		Entry(nil, "/<token>/../x", ".."),
+		Entry(nil, "/<token>*", "last part"),
+		Entry(nil, "/<token>?x=1", "?"),
+		Entry(nil, "/<token>//x", "//"),
+		Entry(nil, false, "must be true or a path"),
+		Entry(nil, 1, "must be true or a path"),
+		Entry(nil, nil, "must be true or a path"),
+		Entry(nil, list{"/<token>"}, "must be true or a path"),
+		Entry(nil, object{"s3cret": 1}, "must be true or a path"),
+	)
+
+	DescribeTable("check an exact place that a binding completes", func(tenant, reason string) {
+		p := telegram()
+		p.Parameters["rules"] = list{object{"host": "a.example.com", "in": list{object{"path": "/{{ .tenant }}/<token>/*"}}}}
+		r, err := evaluate(fakeLoader{"p.yaml": p}, binding("./p.yaml", object{"token": "env://T", "tenant": tenant}))
+		if reason != "" {
+			expectError(err, "p.yaml", "parameters.rules[0].in[0].path", reason)
+			return
+		}
+		Expect(err).NotTo(HaveOccurred())
+		path := "/" + tenant + "/<token>/*"
+		Expect(values(r.Parameters)["rules"]).To(Equal(list{rule(object{"host": "a.example.com", "paths": list{path}, "in": list{object{"path": path}}})}))
+	},
+		Entry(nil, "eu", ""),
+		Entry(nil, "<token>", "exactly once"),
+		Entry(nil, "..", ".."),
+		Entry(nil, "*", "last part"),
+	)
+
+	It("leave an exact place open that depends on an open variable", func() {
+		p := telegram()
+		p.Parameters["rules"] = list{object{"host": "a.example.com", "in": list{object{"path": "/{{ .tenant }}/<token>/*"}}}}
+		d, err := describe(fakeLoader{"p.yaml": p}, nil)
+		Expect(err).NotTo(HaveOccurred())
+		path := "/{{ .tenant }}/<token>/*"
+		Expect(values(d.Fixed)["rules"]).To(Equal(list{rule(object{"host": "a.example.com", "paths": list{path}, "in": list{object{"path": path}}})}))
+	})
+
+	DescribeTable("compare the exact place of a token with paths", func(place string, paths list, canMatch bool) {
+		_, err := evaluate(nil, binding("core.http.token", object{"token": "env://T",
+			"rules": list{object{"host": "a.example.com", "paths": paths, "in": list{object{"header": "X-Key"}, object{"path": place}}}}}))
+		if canMatch {
+			Expect(err).NotTo(HaveOccurred())
+			return
+		}
+		expectError(err, "b.yaml", "parameters.rules[0].paths", "none can match in[1].path")
+	},
+		Entry(nil, "/bot<token>/*", list{"/*"}, true),
+		Entry(nil, "/bot<token>/*", list{"/bot<token>/*"}, true),
+		Entry(nil, "/bot<token>/*", list{"/bot<token>/getMe", "/other"}, true),
+		Entry(nil, "/bot<token>/*", list{"/bot123/*"}, true),
+		Entry(nil, "/a/<token>/b", list{"/a/*"}, true),
+		Entry(nil, "/bot<token>/*", list{"/bot/*"}, false),
+		Entry(nil, "/bot<token>/*", list{"/file/*", "/x"}, false),
+		Entry(nil, "/bot<token>/x", list{"/bot<token>/y"}, false),
+		Entry(nil, "/bot<token>", list{"/bot<token>/*"}, true),
+		Entry(nil, "/bot<token>", list{"/bot<token>/x"}, false),
+		Entry(nil, "/<token>.json", list{"/<token>.xml"}, false),
+	)
+
+	It("do not compare the exact place with paths that are not known", func() {
+		p := telegram()
+		p.Parameters["rules"] = list{object{"host": "a.example.com", "paths": list{"/x", "{{ .path }}"}, "in": list{object{"path": "/bot<token>/*"}}}}
+		l := fakeLoader{"p.yaml": p}
+		_, err := describe(l, nil)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = describe(l, object{"path": "/y"})
+		expectError(err, "p.yaml", "parameters.rules[0].paths", "none can match in[0].path")
+	})
 
 	// The value comes from a binding and is put into the path of a policy.
 	DescribeTable("check a path that a binding completes", func(sub, reason string) {
