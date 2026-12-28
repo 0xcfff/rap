@@ -15,7 +15,10 @@ import (
 	"github.com/0xcfff/rap/internal/document"
 )
 
-// corePolicy is a built-in policy. To add one, add it to corePolicies.
+// corePolicy is a built-in policy. To add one, add it to corePolicies, and look
+// at what knows the parameters of the others: checkFills for hosts and paths,
+// hostVars and target in target.go for where secrets go, requests in warnings.go,
+// and rules.go of internal/cli for what show prints.
 type corePolicy struct {
 	name    string
 	vars    []coreVariable
@@ -102,6 +105,9 @@ func (c *corePolicy) level() *level {
 
 // check looks at all parameters, as far as they are known.
 func (c *corePolicy) check(params map[string]*value) error {
+	if err := checkFills(params); err != nil {
+		return err
+	}
 	var errs []error
 	for _, v := range c.vars {
 		if p := params[v.name]; v.check != nil && p.canCheck() {

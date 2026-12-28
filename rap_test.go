@@ -137,7 +137,7 @@ parameters:
   token: '{{ var "token" }}'
   rules:
     - host: '{{ .sub }}.example.com:{{ .port }}'
-      paths: ['{{ .path }}', '/v1{{ .path }}']
+      paths: ['{{ .path }}', '/v1/{{ .method }}']
       methods: ['{{ .method }}']
       in: [{ path: '{{ .inPath }}' }]
 `
@@ -165,7 +165,7 @@ parameters:
 			Expect(err.Error()).To(And(ContainSubstring(field), ContainSubstring(reason), Not(ContainSubstring("s3cret"))))
 		},
 			Entry("path", "PATH_", "s3cret", "b.yaml:7: parameters.path", "must start with /"),
-			Entry("part of a host", "SUB", "s3cret/", "p.yaml:14: parameters.rules[0].host", "not a valid host"),
+			Entry("part of a host", "SUB", "s3cret/", "p.yaml:14: parameters.rules[0].host", "sub fills only a part of this host"),
 			Entry("number", "PORT", "s3cret", "b.yaml:9: parameters.port", "not a number"),
 			Entry("port", "PORT", "99999999", "p.yaml:14: parameters.rules[0].host", "not a valid host"),
 			Entry("method", "METHOD", "s3cret value", "b.yaml:10: parameters.method", "not a valid HTTP method"),

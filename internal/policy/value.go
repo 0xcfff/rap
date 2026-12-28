@@ -79,6 +79,9 @@ type value struct {
 	// values from bindings, pointers and --set do not have it, and a text or list
 	// only if all its parts do.
 	written bool
+	// fills are the parts of a scalar that variables gave. It is empty if one
+	// variable is the whole value.
+	fills []fill
 }
 
 // newValue converts a plain Go value. parse, if not nil, reads each string.
@@ -209,7 +212,11 @@ func (v *value) substitute(get func(name string) *value) *value {
 	case text:
 		var parts []*value
 		for _, c := range v.items {
-			parts = append(parts, c.substitute(get))
+			part := c.substitute(get)
+			if c.kind == reference {
+				part = part.filling(c.name)
+			}
+			parts = append(parts, part)
 		}
 		return joinText(&value{origin: v.origin, secret: v.secret, standIn: v.standIn, written: v.written}, parts)
 	}
@@ -235,9 +242,10 @@ func joinText(from *value, parts []*value) *value {
 			case p.kind == reference:
 				r.items = append(r.items, p)
 			case last >= 0 && r.items[last].kind == scalar:
-				r.items[last] = &value{origin: o, scalar: r.items[last].scalar.(string) + formatScalar(p.scalar), written: r.items[last].written && p.written}
+				r.items[last] = &value{origin: o, scalar: r.items[last].scalar.(string) + formatScalar(p.scalar), written: r.items[last].written && p.written,
+					fills: slices.Concat(r.items[last].fills, p.fills)}
 			default:
-				r.items = append(r.items, &value{origin: o, scalar: formatScalar(p.scalar), written: p.written})
+				r.items = append(r.items, &value{origin: o, scalar: formatScalar(p.scalar), written: p.written, fills: p.fills})
 			}
 		}
 	}
@@ -246,7 +254,7 @@ func joinText(from *value, parts []*value) *value {
 	case len(r.items) == 0:
 		return &value{origin: o, scalar: "", secret: r.secret, standIn: r.standIn, written: r.written}
 	case len(r.items) == 1 && r.items[0].kind == scalar:
-		return &value{origin: o, scalar: r.items[0].scalar, secret: r.secret, standIn: r.standIn, written: r.written}
+		return &value{origin: o, scalar: r.items[0].scalar, secret: r.secret, standIn: r.standIn, written: r.written, fills: r.items[0].fills}
 	}
 	return r
 }

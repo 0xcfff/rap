@@ -221,9 +221,9 @@ var _ = Describe("core policies", func() {
 		Expect(values(r.Parameters)["rules"]).To(Equal(list{rule(object{"host": "a.example.com", "paths": list{path}, "in": list{object{"path": path}}})}))
 	},
 		Entry(nil, "eu", ""),
-		Entry(nil, "<token>", "exactly once"),
+		Entry(nil, "<token>", "only a part"),
 		Entry(nil, "..", ".."),
-		Entry(nil, "*", "last part"),
+		Entry(nil, "*", "only a part"),
 	)
 
 	It("leave an exact place open that depends on an open variable", func() {
@@ -267,15 +267,15 @@ var _ = Describe("core policies", func() {
 		expectError(err, "p.yaml", "parameters.rules[0].paths", "none can match in[0].path")
 	})
 
-	// The value comes from a binding and is put into the path of a policy.
+	// The value is the whole path; for one that fills a part see fill_test.go.
 	DescribeTable("check a path that a binding completes", func(sub, reason string) {
-		l := fakeLoader{"p.yaml": bearer(nil, object{"paths": list{"/api/v1/{{ .sub }}"}})}
-		_, err := evaluate(l, binding("./p.yaml", object{"token": "env://T", "sub": sub}))
+		l := fakeLoader{"p.yaml": bearer(nil, object{"paths": list{"{{ .sub }}"}})}
+		_, err := evaluate(l, binding("./p.yaml", object{"token": "env://T", "sub": "/api/v1/" + sub}))
 		if reason == "" {
 			Expect(err).NotTo(HaveOccurred())
 			return
 		}
-		expectError(err, "p.yaml", "parameters.paths[0]", reason)
+		expectError(err, "b.yaml", "parameters.sub", reason)
 		Expect(err.Error()).NotTo(ContainSubstring("/api/v1/"))
 	},
 		func(sub, _ string) string { return fmt.Sprintf("%q", sub) },
