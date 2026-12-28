@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
@@ -36,6 +37,9 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 			continue
 		}
 		if !merged[i].partial {
+			if err := s.warnOfComplete(ctx, c, merged[i], b); err != nil {
+				return err
+			}
 			continue
 		}
 		a, err := s.add(ctx, c, merged[i], b)
@@ -55,6 +59,49 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 		return fmt.Errorf("nothing is left to add to %s: what the bindings give is there already, or not in it", first)
 	}
 	return s.finish(errs, resolved, checked)
+}
+
+// warnOfComplete warns if b, which is left out as m is complete, would send its
+// secrets to other hosts. It says nothing if that is not known: nothing is read for
+// it, and b may be meant for others and name a policy that this party lacks. The
+// error is only that of ctx.
+func (s *sealing) warnOfComplete(ctx context.Context, c chain, m mergedBinding, b document.Binding) error {
+	theirs, err := c.evaluator().Outline(ctx, m.binding, m.filled)
+	if err != nil {
+		return ctx.Err()
+	}
+	mine, err := s.engine.evaluator.Outline(ctx, b, s.unread(b))
+	if err != nil {
+		return ctx.Err()
+	}
+	if hostsDiffer(mine.Default.Hosts, theirs.Default.Hosts) {
+		s.engine.warn(b.Source.Errorf("id", "is complete in %s, so yours is not used, but the hosts differ: %s there, %s in yours",
+			c[0].name, hostList(theirs.Default.Hosts), hostList(mine.Default.Hosts)).Error())
+	}
+	return nil
+}
+
+// hostsDiffer reports whether one of two lists has a host that the other cannot
+// have. An expression in a list can be any host.
+func hostsDiffer(a, b []string) bool {
+	isOpen := func(host string) bool { return strings.Contains(host, "{{") }
+	lacks := func(a, b []string) bool {
+		return !slices.ContainsFunc(b, isOpen) && slices.ContainsFunc(a, func(host string) bool { return !isOpen(host) && !slices.Contains(b, host) })
+	}
+	return lacks(a, b) || lacks(b, a)
+}
+
+// unread returns the parameters of b with a stand-in for each that is behind a
+// pointer or a secret.
+func (s *sealing) unread(b document.Binding) []policy.Filled {
+	var r []policy.Filled
+	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
+		v := b.Parameters[name]
+		r = append(r, policy.Filled{
+			Name: name, Value: v, StandIn: !s.isReadable(v), Source: b.Source, Field: diag.Join("parameters", name),
+		})
+	}
+	return r
 }
 
 // addition is what one binding adds to a partial one.

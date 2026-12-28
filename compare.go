@@ -42,13 +42,7 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, giv
 		return nil
 	}
 
-	values := slices.Clone(m.filled)
-	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
-		v := b.Parameters[name]
-		values = append(values, policy.Filled{
-			Name: name, Value: v, StandIn: !s.isReadable(v), Source: b.Source, Field: diag.Join("parameters", name),
-		})
-	}
+	values := slices.Concat(m.filled, s.unread(b))
 	mine, err := s.engine.evaluator.Outline(ctx, b, values)
 	if err != nil {
 		return err

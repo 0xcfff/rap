@@ -32,6 +32,10 @@ type Outline struct {
 	HostVars map[string]bool
 	// SSLModeVars are those that are a part of Target.SSLMode.
 	SSLModeVars map[string]bool
+	// UseVars are those that decide what the secrets are used for at a host: the
+	// variables in each path and query name of an HTTP policy, and in the database
+	// of PostgreSQL. The keys are fields such as "rules[0].in[1].path".
+	UseVars map[string]map[string]bool
 	// Secret says for each variable of the policy whether it is secret.
 	Secret map[string]bool
 }
@@ -44,7 +48,7 @@ func (e *Evaluator) Outline(ctx context.Context, b document.Binding, filled []Fi
 	if err != nil {
 		return nil, err
 	}
-	o := &Outline{Core: l.core.name, HostVars: l.hostVars(), SSLModeVars: map[string]bool{}, Secret: map[string]bool{}}
+	o := &Outline{Core: l.core.name, HostVars: l.hostVars(), UseVars: l.useVars(), SSLModeVars: map[string]bool{}, Secret: map[string]bool{}}
 	if l.core.anyName {
 		return o, nil
 	}
@@ -100,6 +104,50 @@ func (l *level) hostVars() map[string]bool {
 	for _, rule := range entries(l.params["rules"]) {
 		add(hostOf(rule))
 	}
+	return r
+}
+
+// useVars returns Outline.UseVars.
+func (l *level) useVars() map[string]map[string]bool {
+	r := map[string]map[string]bool{}
+	add := func(field string, v *value) {
+		if v == nil {
+			return
+		}
+		v.references(func(ref *value) {
+			if r[field] == nil {
+				r[field] = map[string]bool{}
+			}
+			r[field][ref.name] = true
+		})
+	}
+	// each calls f for the items of a list, or adds the expression in its place.
+	each := func(field string, v *value, f func(field string, item *value)) {
+		if v == nil || v.kind != array {
+			add(field, v)
+			return
+		}
+		for i, item := range v.items {
+			f(fmt.Sprintf("%s[%d]", field, i), item)
+		}
+	}
+	add("database", l.params["database"])
+	each(pathsVar.name, l.params[pathsVar.name], add)
+	each("rules", l.params["rules"], func(field string, rule *value) {
+		if rule.kind != object {
+			add(field, rule)
+			return
+		}
+		each(field+"."+pathsVar.name, rule.fields[pathsVar.name], add)
+		each(field+".in", rule.fields["in"], func(field string, place *value) {
+			if place.kind != object {
+				add(field, place)
+				return
+			}
+			add(field+".query", place.fields["query"])
+			add(field+".path", place.fields["path"])
+		})
+	})
 	return r
 }
 

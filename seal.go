@@ -282,6 +282,7 @@ func (s *sealing) openHosts(b, given document.Binding, earlier, filled []policy.
 		ask(name, f.Source.File, "is a secret in %s, so nobody but the recipient can check %s%s", f.Source.File, decides, yours)
 		return true
 	}
+	s.warnOfHiddenUse(given, earlier, result)
 	hosts := hostList(result.Given.Hosts)
 	for _, name := range slices.Sorted(maps.Keys(result.HostVars)) {
 		if !hidden(name, fmt.Sprintf("where the secrets of binding %q go: to %s", b.ID, hosts)) && find(filled, name) == nil {
@@ -295,6 +296,30 @@ func (s *sealing) openHosts(b, given document.Binding, earlier, filled []policy.
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// warnOfHiddenUse warns if an earlier profile has as a secret what a path, a query
+// name or a database is made of. The host is known then, or openHosts says that it
+// is not, but not what the secrets that given adds can be used for there.
+func (s *sealing) warnOfHiddenUse(given document.Binding, earlier []policy.Filled, result *policy.Outline) {
+	var fields, files []string
+	for _, field := range slices.Sorted(maps.Keys(result.UseVars)) {
+		for _, f := range earlier {
+			if !f.Secret || !result.UseVars[field][f.Name] {
+				continue
+			}
+			if !slices.Contains(fields, field) {
+				fields = append(fields, field)
+			}
+			if !slices.Contains(files, f.Source.File) {
+				files = append(files, f.Source.File)
+			}
+		}
+	}
+	if len(fields) > 0 {
+		s.engine.warn(given.Source.Errorf("policy", "secrets of %s decide about %s for the secrets that this binding adds, so nobody but the recipient can check them",
+			strings.Join(files, ", "), strings.Join(fields, ", ")).Error())
+	}
 }
 
 func hasSecret(filled []policy.Filled) bool {

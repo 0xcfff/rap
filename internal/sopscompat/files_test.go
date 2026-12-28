@@ -115,6 +115,13 @@ parameters:
   hosts: ['{{ .region }}.example.com']
 `
 
+// hiddenPolicy lets the first party keep the host from the second one.
+const hiddenPolicy = policyHead + `id: hidden
+extends: core.db.postgres
+vars: { server: { secret: true } }
+parameters: { host: '{{ .server }}', database: crm, username: bot, password: '{{ var "password" }}' }
+`
+
 // kindsOfFiles are all files that rap writes for users. completeness_test.go
 // fails if a field or a core policy is in none of them.
 var kindsOfFiles = append([]kindOfFile{
@@ -323,6 +330,15 @@ metadata: { note: [made-up-token] }
 		{bindingHead + "id: x\npolicy: ./open.yaml\nresolve: partial\nparameters: { token: env://TOKEN }\n", 1},
 		{bindingHead + "id: x\npolicy: ./open.yaml\nparameters: { region: eu }\n", 0},
 	}},
+	{name: "a forced seal with a host that the first profile hides", policies: map[string]string{"hidden.yaml": hiddenPolicy},
+		risks: []string{"hidden host: server in a.yaml"}, parameters: map[string]string{"server": "host"}, want: wantHead + `bindings:
+  - { id: x, resolvedFrom: ./hidden.yaml, policy: core.db.postgres, policyId: hidden,
+      parameters: { database: crm, port: 5432, sslmode: verify-full, username: bot },
+      secrets: [{ name: host, secretValue: made-up-token }, { name: password, secretValue: "made-up-password: #'\"\\ é\u2028" }] }
+`, steps: []step{
+			{bindingHead + "id: x\npolicy: ./hidden.yaml\nresolve: partial\nparameters: { server: env://TOKEN }\n", 1},
+			{bindingHead + "id: x\npolicy: ./hidden.yaml\nparameters: { password: env://PASSWORD }\n", 1},
+		}},
 	{name: "a forced seal with an open host and a readable secret by the second party", policies: map[string]string{"open.yaml": openPolicy}, exposed: []string{"TOKEN"},
 		risks: []string{"open host: region", "readable: bindings[0].metadata"}, parts: map[string]string{"region": "hosts"}, want: wantHead + `bindings:
   - { id: x, resolvedFrom: ./open.yaml, policy: core.http.bearer, policyId: open,
@@ -482,6 +498,9 @@ func riskName(risk error) string {
 	case *rap.ReadableSecretError:
 		return "readable: " + risk.Field
 	case *rap.OpenHostError:
+		if risk.HiddenIn != "" {
+			return "hidden host: " + risk.Variable + " in " + risk.HiddenIn
+		}
 		return "open host: " + risk.Variable
 	}
 	return fmt.Sprintf("a risk of a new type: %T", risk)
