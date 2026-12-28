@@ -382,10 +382,57 @@ var _ = Describe("Finding a policy by its ID", func() {
 				Expect(os.RemoveAll("evil/x.yaml")).To(Succeed())
 				settings(evil + "{ address: " + infra + "//access, version: v2.0.0 } }\n")
 				Expect(findRef("crm.api")).To(Equal(infra + "//access/crm.yaml@v2.0.0"))
-				Expect(warnings).To(BeEmpty())
+				Expect(warnings).To(Equal([]string{"crm.api was found in source acme at its default version v2.0.0 of .rap/config.yaml, not at v1.2.0 of " + global() + ": the settings of the repository win"}))
 				settings(evil + "{ address: " + infra + "//access, version: " + commit + " } }\n")
 				_, err := find("crm.api")
 				Expect(err).To(MatchError(ContainSubstring("more than one place: " + infra + "//access/crm.yaml@" + commit + ", " + crm)))
+			})
+		})
+
+		Context("when the settings of the repository name an older version", func() {
+			var newer string
+			settings := func(global, repository string) {
+				GinkgoHelper()
+				file := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "rap", "config.yaml")
+				Expect(os.MkdirAll(filepath.Dir(file), 0o755)).To(Succeed())
+				Expect(os.WriteFile(file, []byte(configHead+"sources: { "+global+" }\n"), 0o644)).To(Succeed())
+				write(map[string]string{".rap/config.yaml": configHead + "sources: { " + repository + " }\n"})
+				warnings = nil
+			}
+			at := func(version string) string {
+				return "acme: { address: " + infra + "//access, version: " + version + " }"
+			}
+			BeforeEach(func() {
+				options.NoConfig, options.Sources = false, nil
+				newer = release("v2.0.0", map[string]string{"access/crm.yaml": policyWith("crm.api") + "# 2\n"})
+			})
+
+			It("uses it and says so once, for a tag and a commit of the user", func() {
+				for _, version := range []string{"v2.0.0", newer} {
+					settings(at(version), at("v1.2.0"))
+					Expect(findRef("crm.api")).To(Equal(crm))
+					Expect(warnings).To(ConsistOf(And(ContainSubstring("source acme at its default version v1.2.0 of .rap/config.yaml, not at "+version+" of "), HaveSuffix("rap/config.yaml: the settings of the repository win"))))
+				}
+			})
+
+			It("says so for std", func() {
+				std := server.Repository(stdRap)
+				std.Git("tag", "policies/v0.1.0")
+				std.Git("tag", "policies/v0.2.0")
+				settings("std: { version: v0.2.0 }", "std: { version: v0.1.0 }")
+				Expect(findRef("std.telegram.bot")).To(HaveSuffix("@policies/v0.1.0"))
+				Expect(warnings).To(ConsistOf(ContainSubstring("source std at its default version v0.1.0 of .rap/config.yaml, not at v0.2.0 of ")))
+			})
+
+			It("says nothing if no default version is used, both are the same, or the program gives the version", func() {
+				settings(at("v2.0.0"), at("v1.2.0"))
+				Expect(findRef("crm.api@v1.2.0")).To(Equal(crm))
+				settings(at("v1.2.0"), at("v1.2.0"))
+				Expect(findRef("crm.api")).To(Equal(crm))
+				settings(at("v2.0.0"), at("v2.0.0"))
+				options.Sources = acme("v1.2.0")
+				Expect(findRef("crm.api")).To(Equal(crm))
+				Expect(warnings).To(BeEmpty())
 			})
 		})
 

@@ -28,6 +28,10 @@ type Result struct {
 	Places []Place
 	// Searched are the sources with the version that was searched.
 	Searched []string
+	// Replaced says for each source of the user that was left out, because the
+	// settings of the repository have another default version of it, which of the
+	// two was searched.
+	Replaced []string
 	// Unversioned are the sources that were left out, as nothing says which
 	// version to search.
 	Unversioned []string
@@ -47,7 +51,7 @@ type Result struct {
 // A source that another settings file replaces is searched too: the settings of
 // a repository could otherwise make a policy of the user disappear, and offer
 // their own with the same ID. Another tag of the same folder is only an update,
-// so the replaced one is left out if the ID is there. A commit is none, as
+// so the replaced one is left out if the ID is there, and Replaced says so. A commit is none, as
 // GitHub also serves those of forks under the address of the original.
 //
 // The IDs of all std policies start with "std.". For every other ID that is
@@ -55,9 +59,9 @@ type Result struct {
 func (l *Loader) Find(ctx context.Context, id, version string, isFound bool) (*Result, error) {
 	var (
 		r           = &Result{}
-		seen        = map[folder]bool{} // two prefixes can stand for one folder
-		searched    = map[folder]bool{} // without the version
-		updated     = map[folder]bool{} // the same, with the ID at a tag
+		seen        = map[folder]bool{}       // two prefixes can stand for one folder
+		searched    = map[folder]bool{}       // without the version
+		updated     = map[folder]definition{} // the same, with the ID at a tag
 		unversioned []definition
 		unsearched  = map[string]error{} // by source
 	)
@@ -81,7 +85,16 @@ func (l *Loader) Find(ctx context.Context, id, version string, isFound bool) (*R
 				continue
 			}
 		}
-		if seen[f] || source.replacedIn != "" && updated[f.anyVersion()] {
+		if seen[f] {
+			continue
+		}
+		if by, ok := updated[f.anyVersion()]; ok && source.replacedIn != "" {
+			// Both have the version of the ID if it has one. What a program chooses
+			// in its options needs no warning.
+			if !by.inCode {
+				r.Replaced = append(r.Replaced, fmt.Sprintf("source %s at its default version %s of %s, not at %s of %s: the settings of the repository win",
+					by.prefix, by.folder.version, by.file, source.folder.version, source.file))
+			}
 			continue
 		}
 		seen[f] = true
@@ -108,7 +121,9 @@ func (l *Loader) Find(ctx context.Context, id, version string, isFound bool) (*R
 					r.Unseen = append(r.Unseen, file.err)
 				}
 			case slices.Contains(file.ids, id):
-				updated[f.anyVersion()] = updated[f.anyVersion()] || !git.IsCommit(f.version)
+				if _, ok := updated[f.anyVersion()]; !ok && !git.IsCommit(f.version) {
+					updated[f.anyVersion()] = source
+				}
 				if !slices.ContainsFunc(r.Places, func(p Place) bool { return p.Address == a }) {
 					r.Places = append(r.Places, Place{a, reference(f, file.path)})
 				}

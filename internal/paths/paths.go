@@ -38,7 +38,9 @@ func Abs(path string) (string, error) {
 	return strings.TrimSuffix(here, string(filepath.Separator)) + string(filepath.Separator) + path, nil
 }
 
-// Rel returns the path of a file from the current folder.
+// Rel returns the path of a file from the current folder, for messages and
+// references. Unlike Abs it cleans the path, as filepath.Rel does: use it only for
+// a path that has no ".." after a link, such as one that is clean already.
 func Rel(path string) (string, error) {
 	here, err := Here()
 	if err != nil {

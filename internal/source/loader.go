@@ -30,6 +30,8 @@ type Loader struct {
 type definition struct {
 	prefix string
 	folder folder
+	file   string // that it is from; empty for std without a default version
+	inCode bool   // it is from the options and not from a file
 	// replacedIn is the file, if another one has replaced the source.
 	replacedIn string
 }
@@ -51,6 +53,7 @@ func NewLoader(s *git.Store, places string, configs ...*document.Config) (*Loade
 	l := &Loader{store: s, folders: map[string]folder{}, places: places}
 	var (
 		replaced []definition
+		first    = map[string]definition{} // by prefix
 		errs     []error
 	)
 	for _, c := range configs {
@@ -58,21 +61,21 @@ func NewLoader(s *git.Store, places string, configs ...*document.Config) (*Loade
 		errs = append(errs, err)
 		for _, prefix := range slices.Sorted(maps.Keys(defined)) {
 			if _, ok := l.folders[prefix]; ok {
-				replaced = append(replaced, definition{prefix, defined[prefix], c.Source.File})
+				replaced = append(replaced, definition{prefix: prefix, folder: defined[prefix], file: c.Source.File, replacedIn: c.Source.File})
 				continue
 			}
+			first[prefix] = definition{prefix: prefix, folder: defined[prefix], file: c.Source.File, inCode: c.Source.InCode}
 			l.folders[prefix] = defined[prefix]
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	all := maps.Clone(l.folders)
-	if _, ok := all[stdPrefix]; !ok {
-		all[stdPrefix] = std // without a default version
+	if _, ok := first[stdPrefix]; !ok {
+		first[stdPrefix] = definition{prefix: stdPrefix, folder: std} // without a default version
 	}
-	for _, prefix := range slices.Sorted(maps.Keys(all)) {
-		l.sources = append(l.sources, definition{prefix: prefix, folder: all[prefix]})
+	for _, prefix := range slices.Sorted(maps.Keys(first)) {
+		l.sources = append(l.sources, first[prefix])
 	}
 	l.sources = append(l.sources, replaced...)
 	return l, nil

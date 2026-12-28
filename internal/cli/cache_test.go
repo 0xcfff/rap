@@ -67,7 +67,7 @@ var _ = Describe("the cache folder", func() {
 	It("cannot come from the settings of a repository", func() {
 		Expect(os.Mkdir(".rap", 0o755)).To(Succeed())
 		Expect(os.WriteFile(".rap/config.yaml", []byte(configHead+"cacheDir: "+settings+"\n"), 0o644)).To(Succeed())
-		Expect(fail(1, "validate", policy)).To(ContainSubstring(".rap/config.yaml:3: cacheDir: is possible only in your own settings file"))
+		Expect(fail(1, "validate", policy)).To(ContainSubstring(".rap/config.yaml:3: cacheDir: is possible only in your own settings file, not in one that can be part of a repository; use --cache-dir\n"))
 		Expect(fail(1, "validate", policy, "--config", ".rap/config.yaml")).To(ContainSubstring("cacheDir: is possible only"))
 	})
 

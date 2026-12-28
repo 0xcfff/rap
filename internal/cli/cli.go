@@ -54,6 +54,7 @@ func commands() []command {
 var flagNames = strings.NewReplacer(
 	"SealOptions: ", "--meta: ", // it has no other option with fields
 	"Describe(set): ", "--set: ",
+	"Options.CacheDir", "--cache-dir",
 	"UnsealOptions.PrivateKeyFile or PrivateKey", "--private-key",
 )
 

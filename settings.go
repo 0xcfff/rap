@@ -110,7 +110,7 @@ func (s *settings) read(file string, optional bool) error {
 		// A repository could bring a cache with false policies and name it.
 		global := globalSettingsFile()
 		if global == "" || file != global && !sameFile(file, global) {
-			return config.Source.Errorf("cacheDir", "is possible only in your own settings file, not in one that can be part of a repository; use --cache-dir or Options.CacheDir")
+			return config.Source.Errorf("cacheDir", "is possible only in your own settings file, not in one that can be part of a repository; use Options.CacheDir")
 		}
 		s.cacheDir = config.CacheDir
 	}
@@ -119,7 +119,9 @@ func (s *settings) read(file string, optional bool) error {
 }
 
 // addLookup adds the lookup paths of a file. A relative one starts at the folder
-// of the file, as a command does.
+// of the file, as a command does. Unlike paths.Abs this cleans the path: in a
+// settings file "link/.." is taken as text and means the folder that holds the
+// link, for commands too. That is on purpose, and paths.Rel shows it so.
 func (s *settings) addLookup(c *document.Config, folder string) error {
 	for _, p := range c.LookupPaths {
 		relative := !filepath.IsAbs(p)
@@ -139,7 +141,7 @@ const optionsName = "Options"
 
 // config checks the options and returns those that a settings file can have too.
 func (o Options) config() (*document.Config, error) {
-	src := diag.Source{File: optionsName}
+	src := diag.Source{File: optionsName, InCode: true}
 	c := &document.Config{Source: src, LookupPaths: o.LookupPaths, Sources: map[string]document.Source{}}
 	var errs []error
 	fail := func(field, format string, args ...any) { errs = append(errs, src.Errorf(field, format, args...)) }

@@ -34,7 +34,8 @@ import (
 // were not searched, as they have no default version or cannot be reached, and
 // for each file whose ID cannot be read; if nothing is found, these are part of
 // the error. A source that the settings of a repository replace in those of the
-// user is searched too.
+// user is searched too. If both only have another default version of the same
+// folder, that of the repository is used, and a warning names both.
 func (e *Engine) FindPolicy(ctx context.Context, id string) (*Description, error) {
 	name, version, hasVersion := strings.Cut(id, "@")
 	switch {
@@ -85,6 +86,9 @@ func (e *Engine) FindPolicy(ctx context.Context, id string) (*Description, error
 		return nil, fmt.Errorf("the ID %s is in more than one place: %s; use the reference of the one you mean instead of the ID", name, strings.Join(found, ", "))
 	case ref == "":
 		return nil, &diag.Error{File: found[0], Reason: "has the ID " + name + ", but no reference can name it, as its path has a special character"}
+	}
+	for _, text := range remote.Replaced {
+		e.warn(fmt.Sprintf("%s was found in %s", name, text))
 	}
 	var reasons, unseen []string
 	for _, err := range remote.Unsearched {
