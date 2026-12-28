@@ -127,12 +127,6 @@ func (e *Evaluator) load(ctx context.Context, ref string, at origin, from Addres
 	}
 }
 
-// Load loads the policy that ref names, which is not a core policy, and none of
-// those it extends. from is the file that contains ref.
-func (e *Evaluator) Load(ctx context.Context, ref string, from Address) (*Loaded, error) {
-	return e.loader.Load(ctx, ref, from)
-}
-
 // Follow loads the chain of a policy and evaluates nothing. ref is relative to
 // the current folder. Chain does the same for a binding.
 func (e *Evaluator) Follow(ctx context.Context, ref string) error {

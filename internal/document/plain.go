@@ -13,7 +13,8 @@ import (
 	"github.com/0xcfff/rap/internal/diag"
 )
 
-const hiddenSecret = "<secret>"
+// HiddenSecret is written in place of a secret.
+const HiddenSecret = "<secret>"
 
 // SecretValue is a secret that was given in code. Package fmt, log/slog, JSON
 // and YAML write it as "<secret>". It holds a function and not the value,
@@ -42,12 +43,12 @@ func (s SecretValue) Reveal() (any, error) {
 }
 
 // Format implements fmt.Formatter for every verb.
-func (s SecretValue) Format(f fmt.State, _ rune) { io.WriteString(f, hiddenSecret) }
+func (s SecretValue) Format(f fmt.State, _ rune) { io.WriteString(f, HiddenSecret) }
 
-func (s SecretValue) String() string { return hiddenSecret }
+func (s SecretValue) String() string { return HiddenSecret }
 
 // MarshalText implements encoding.TextMarshaler, which JSON and YAML use.
-func (s SecretValue) MarshalText() ([]byte, error) { return []byte(hiddenSecret), nil }
+func (s SecretValue) MarshalText() ([]byte, error) { return []byte(HiddenSecret), nil }
 
 // Parameters copies the parameters of a binding made in code and turns them
 // into plain Go values. A SecretValue stays as it is; it must be a whole

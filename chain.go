@@ -167,7 +167,7 @@ func filledIn(b document.ProfileBinding, sealed bool) []policy.Filled {
 			Source: b.Source, Field: fmt.Sprintf("secrets[%d].%s", i, document.SecretField),
 		}
 		if sealed {
-			f.Value = secretText
+			f.Value = document.HiddenSecret
 		}
 		r = append(r, f)
 	}

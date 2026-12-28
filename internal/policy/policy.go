@@ -120,7 +120,7 @@ type Parameter struct {
 // Format implements fmt.Formatter for every verb.
 func (p Parameter) Format(f fmt.State, _ rune) {
 	if p.Secret {
-		io.WriteString(f, p.Name+"=<secret>")
+		io.WriteString(f, p.Name+"="+document.HiddenSecret)
 		return
 	}
 	fmt.Fprintf(f, "%s=%v", p.Name, p.Value)

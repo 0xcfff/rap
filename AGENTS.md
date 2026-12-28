@@ -7,7 +7,7 @@
 | Path | Holds |
 | --- | --- |
 | `rap.go`, `bindings.go`, `settings.go`, `find.go`, `fetch.go`, `version.go` | Public package `rap`, the library. `bindings.go` has bindings made in code and those from files; `settings.go` checks the options and merges them with the settings files; `find.go` searches a policy by its ID. |
-| `seal.go`, `chain.go`, `compare.go` | Its part for profiles: sealing and opening; linking and merging profiles that belong together; comparing the policies in a profile with those at hand. |
+| `seal.go`, `complete.go`, `chain.go`, `compare.go` | Its part for profiles: sealing and opening; what a second party adds to a first profile; linking and merging profiles that belong together; comparing the policies and values in a profile with those at hand. |
 | `cmd/rap/` | The command's `main`; only connects the process to `internal/cli`. |
 | `internal/cli/` | Commands, flags, exit codes. |
 | `internal/document/` | Reads and checks single YAML files. |

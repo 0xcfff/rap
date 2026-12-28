@@ -381,7 +381,7 @@ func (p pointers) Value(ctx context.Context, ptr policy.Pointer) (any, error) {
 		case FakeSecrets: // a list or map keeps its form
 			return policy.StandIn{Value: fake(ptr.Given.Value, fakeText(ptr.Binding, ptr.Name))}, nil
 		}
-		return policy.StandIn{Value: secretText}, nil
+		return policy.StandIn{Value: document.HiddenSecret}, nil
 	}
 	if name, ok := p.registry.File(ptr.Text, ptr.File); ok {
 		p.files.add(name)
@@ -396,7 +396,7 @@ func (p pointers) Value(ctx context.Context, ptr policy.Pointer) (any, error) {
 func (s Secrets) standIn(ptr policy.Pointer) any {
 	switch {
 	case s == SkipSecrets && ptr.Secret:
-		return secretText
+		return document.HiddenSecret
 	case s == SkipSecrets:
 		return "<" + ptr.Text + ">"
 	case ptr.Type == document.Number:
@@ -410,8 +410,6 @@ func (s Secrets) standIn(ptr policy.Pointer) any {
 
 func fakeText(binding, name string) string { return fmt.Sprintf("fake-%s-%s", binding, name) }
 
-const secretText = "<secret>"
-
 // hide replaces the secrets that a binding has as they are, and not as
 // stand-ins, because they never passed through pointers.
 func hide(b *ResolvedBinding, s Secrets) {
@@ -421,7 +419,7 @@ func hide(b *ResolvedBinding, s Secrets) {
 		case !p.Secret || p.StandIn:
 			continue
 		case s == SkipSecrets:
-			p.Value = secretText
+			p.Value = document.HiddenSecret
 		default:
 			p.Value = fake(p.Value, fakeText(b.ID, p.Name))
 		}

@@ -199,8 +199,10 @@ func readProfileBinding(f fields, sealed bool) ProfileBinding {
 		Source: f.src, ID: f.text("id"), ResolvedFrom: f.text("resolvedFrom"), Policy: f.text("policy"),
 		Parameters: f.object("parameters"), Metadata: f.object("metadata"),
 	}
-	if b.ID != "" && !bindingID.MatchString(b.ID) {
-		f.add("id", "must be lowercase letters, digits and hyphens, starting with a letter")
+	if b.ID != "" { // otherwise reported already
+		if err := CheckBindingID(b.ID); err != nil {
+			f.add("id", "%v", err)
+		}
 	}
 	if v, ok := f.data["resolved"]; ok {
 		resolved, isBool := v.(bool)
