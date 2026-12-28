@@ -31,6 +31,43 @@ result, err := engine.Render(ctx, "examples/database.env.tmpl", bindings, nil)
 
 `madeUp` stands in for the environment in the example. Leave `LookupEnv` out to use the real one.
 
+## Configure the engine
+
+`Options` can say everything that the [settings files](references.md#settings) can, and more:
+
+```go
+engine, err := rap.New(rap.Options{
+	NoConfig:    true,
+	LookupPaths: []string{"examples/policies"},
+	Sources: map[string]rap.Source{
+		"acme": {Address: "github.com/acme/infra//access/policies"},
+	},
+	Resolvers: map[string]rap.Resolver{
+		"vault": func(ctx context.Context, pointer string) (string, error) {
+			value, ok := store[pointer]
+			if !ok {
+				return "", errors.New("the store has no such entry")
+			}
+			return value, nil
+		},
+	},
+})
+```
+
+- For the same prefix or scheme the options win over the repository's settings, and those over the user's own. Lookup paths add up.
+- With `NoConfig` no settings file is read. Without it, the folder in which your program runs can add sources and resolver commands.
+- A resolver function gets the whole pointer. Its value is used as it is. Its error is shown, like the error output of a resolver command: do not put a secret into it.
+- `core`, `std`, `env` and `file` are built in. To redefine one is an error of `New`, as is every other wrong option.
+- `RAP_CACHE_DIR` is only for the command. Set `CacheDir`; a program that others can influence should not use a folder that they can write to.
+
+## Find a policy by its ID
+
+```go
+policy, err := engine.FindPolicy(context.Background(), "crm.database")
+```
+
+It returns what `Describe` returns. `policy.Reference` is what a binding needs as its `Policy`: a path from the current folder, or a full address with the version. Set `Source.Version` to search a source also for an ID without a version. What is searched, and when an ID is ambiguous: [search by ID](references.md#search-by-id).
+
 ## Make bindings in code
 
 `LoadBindings` returns a list of `rap.Binding`. You can make such a list yourself, with the same fields as [in a file](bindings.md#a-binding). `Resolve`, `Seal` and `Fetch` take both kinds, also mixed.
@@ -120,7 +157,7 @@ If it returns false for one, `Seal` fails with the error of each refused case. `
 
 | To | Use | Command |
 | --- | --- | --- |
-| Find a policy by its ID in folders | `Engine.FindPolicy` | |
+| Find a policy by its ID and describe it | `Engine.FindPolicy` | |
 | Describe a policy: ID, title, what is open and fixed | `Engine.Describe` | `show`, `validate` |
 | Read bindings from files | `Engine.LoadBindings` | every command with `--bindings` |
 | Check bindings without reading secrets | `Engine.Resolve` with `SkipSecrets` | `show`, `validate` |
@@ -135,7 +172,7 @@ If it returns false for one, `Seal` fails with the error of each refused case. `
 ## What to know
 
 - Make a new `Engine` for each run. It reads every pointer once and keeps the value.
-- `New` looks for the [settings](references.md#settings) of the repository and of the user if `Options.ConfigFile` is empty, as the command does. Name a file to read only that.
+- `New` looks for the [settings](references.md#settings) of the repository and of the user if `Options.ConfigFile` is empty, as the command does. Name a file to read only that, or set `NoConfig` to read none.
 - `Options.DownloadTimeout` limits each download of a version. Default: 5 minutes.
 - Warnings of an `Engine`, such as that for [a pointer without a resolver](bindings.md#pointers-and-plain-values), are dropped unless you set `Options.Warn`. `Resolve` does not call `Warnings`; `Seal` does.
 - Errors in files are of type `*rap.Error` with file, line, field and reason. Several are joined: `errors.As` gives the first.

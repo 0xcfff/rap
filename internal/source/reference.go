@@ -5,6 +5,7 @@ package source
 import (
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 	"unicode"
@@ -29,10 +30,11 @@ type address struct {
 	version    string // a tag or a full commit ID
 }
 
-// folder is what a short name's prefix stands for.
+// folder is what a prefix stands for.
 type folder struct {
 	repository string
 	path       string // clean; "." for the whole repository
+	version    string // for the search by ID; empty if there is none
 }
 
 // parseAddress reads repository//path@version. Errors do not quote ref, which
@@ -97,19 +99,47 @@ func checkPath(s string) error {
 func folders(c *document.Config) (map[string]folder, error) {
 	r := map[string]folder{}
 	var errs []error
-	for prefix, text := range c.Sources {
-		repository, dir, _ := strings.Cut(text, "//")
-		repository, err := checkRepository(repository)
-		dir = strings.TrimSuffix(dir, "/")
-		if err == nil && dir != "." {
-			err = checkPath(dir)
-		}
+	for prefix, s := range c.Sources {
+		f, err := readFolder(s.Address)
 		if err != nil {
 			errs = append(errs, c.Source.Errorf(diag.Join("sources", prefix), "%v", err))
 		}
-		r[prefix] = folder{repository, dir}
+		if err := CheckVersion(s.Version); err != nil {
+			errs = append(errs, c.Source.Errorf(diag.Join("sources", prefix)+".version", "%v", err))
+		}
+		f.version = s.Version
+		r[prefix] = f
 	}
 	return r, errors.Join(errs...)
+}
+
+func readFolder(address string) (folder, error) {
+	repository, dir, _ := strings.Cut(address, "//")
+	repository, err := checkRepository(repository)
+	dir = strings.TrimSuffix(dir, "/")
+	if err == nil && dir != "." {
+		err = checkPath(dir)
+	}
+	return folder{repository: repository, path: dir}, err
+}
+
+// CheckAddress says what is wrong with the address of a source. It does not
+// quote it, as it may hold credentials by mistake.
+func CheckAddress(address string) error {
+	if err := document.CheckFolderAddress(address); err != nil {
+		return err
+	}
+	_, err := readFolder(address)
+	return err
+}
+
+// CheckVersion says what is wrong with the default version of a source, which
+// can be empty.
+func CheckVersion(version string) error {
+	if version != "" && git.CheckVersion(version) != nil {
+		return errors.New("must be the name of a tag or a full commit ID")
+	}
+	return nil
 }
 
 var shortName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$`)
@@ -139,7 +169,7 @@ func (l *Loader) expand(ref string, inRepository bool) (address, error) {
 	from, known := l.folders[prefix]
 	switch {
 	case prefix == stdPrefix:
-		from = folder{stdRepository, stdFolder}
+		from = std
 	case inRepository:
 		return address{}, fmt.Errorf("a policy in a repository cannot use the prefix %s, as only your settings define it: use a full address", prefix)
 	case !known:
@@ -151,15 +181,25 @@ func (l *Loader) expand(ref string, inRepository bool) (address, error) {
 	if err := git.CheckVersion(version); err != nil {
 		return address{}, err
 	}
-	if prefix == stdPrefix && !git.IsCommit(version) {
-		if !stdVersion.MatchString(version) {
+	if prefix == stdPrefix {
+		var ok bool
+		if version, ok = stdTag(version); !ok {
 			return address{}, errors.New("a std policy needs a version such as v1.0.0 or a full commit ID; branches and short commit IDs are not accepted")
 		}
-		version = stdTags + version
 	}
-	file := fileName(name)
-	if from.path != "." {
-		file = from.path + "/" + file
+	return address{from.repository, path.Join(from.path, fileName(name)), version}, nil
+}
+
+var std = folder{repository: stdRepository, path: stdFolder}
+
+// stdTag returns the tag of a version of the std policies; a commit ID stays as
+// it is.
+func stdTag(version string) (tag string, ok bool) {
+	switch {
+	case git.IsCommit(version):
+		return version, true
+	case stdVersion.MatchString(version):
+		return stdTags + version, true
 	}
-	return address{from.repository, file, version}, nil
+	return "", false
 }

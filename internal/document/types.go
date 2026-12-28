@@ -63,9 +63,18 @@ type Binding struct {
 
 // Config is a settings file.
 type Config struct {
-	Source    diag.Source
-	Sources   map[string]string           // prefix to repository and folder
-	Resolvers map[string]ExternalResolver // by scheme, without "://"
+	Source diag.Source
+	// LookupPaths are folders with policies, for the search by ID.
+	LookupPaths []string
+	Sources     map[string]Source           // by prefix
+	Resolvers   map[string]ExternalResolver // by scheme, without "://"
+	CacheDir    string                      // an absolute path; empty if not given
+}
+
+// Source is what a prefix stands for.
+type Source struct {
+	Address string // repository and folder
+	Version string // for the search by ID; empty if not given
 }
 
 // ExternalResolver is a command that reads pointers of one scheme.

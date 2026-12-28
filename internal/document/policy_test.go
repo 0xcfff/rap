@@ -228,6 +228,31 @@ parameters:
 	})
 })
 
+var _ = Describe("PolicyIDs", func() {
+	const head = "apiVersion: rap/v1\nkind: ResourceAccessPolicy\n"
+	DescribeTable("reads no more than the IDs of policies", func(in string, want ...string) {
+		Expect(document.PolicyIDs("f.yaml", []byte(in))).To(Equal(want))
+	},
+		Entry("a broken policy", head+"id: a.b\nwrong: 1\n", "a.b"),
+		Entry("an invalid ID", head+"id: A b\n", "A b"),
+		Entry("two policies", head+"id: a\n---\n"+head+"id: b\n", "a", "b"),
+		Entry("another version of the format", "apiVersion: rap/v9\nkind: ResourceAccessPolicy\nid: a\n", "a"),
+		Entry("a mistake in the kind", "apiVersion: rap/v1\nkind: Policy\nid: a\n", "a"),
+		Entry("an escape", head+"id: \"a\\x2eb\"\n", "a.b"),
+	)
+	DescribeTable("finds none in other files", func(in string) {
+		Expect(document.PolicyIDs("f.yaml", []byte(in))).To(BeEmpty())
+	},
+		Entry("a binding", "apiVersion: rap/v1\nkind: PolicyBinding\nid: a\n"),
+		Entry("a file of another program", "id: a\n"),
+		Entry("a policy without an ID", head),
+	)
+	It("says that it cannot tell", func() {
+		_, err := document.PolicyIDs("f.yaml", []byte("id: a\nid: "+secret+"\n"))
+		expectProblems(err, "f.yaml:2: id: is given twice")
+	})
+})
+
 // What the functions that read one file have in common.
 var _ = Describe("Reading any file", func() {
 	for _, reader := range []struct {

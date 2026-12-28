@@ -1,5 +1,5 @@
-// Package resolve reads the values behind pointers: env://, file:// and the
-// external commands of the settings.
+// Package resolve reads the values behind pointers: env://, file://, the
+// external commands of the settings and functions of the program.
 package resolve
 
 import (
@@ -22,10 +22,14 @@ const (
 	schemeFile = "file"
 )
 
+// Function is a resolver in Go. It gets the whole pointer, as a command does.
+type Function = func(ctx context.Context, pointer string) (string, error)
+
 // Registry knows all resolvers of a run and remembers what it has read, so
 // each pointer is read once. It is safe for concurrent use.
 type Registry struct {
 	external  map[string]document.ExternalResolver
+	functions map[string]Function
 	lookupEnv func(string) (string, bool)
 
 	mu    sync.Mutex
@@ -45,13 +49,14 @@ type read struct {
 	abandoned bool // its caller was cancelled: says nothing about the pointer
 }
 
-// New returns a registry with the built-in resolvers and the external ones,
-// given by scheme. A nil lookupEnv means os.LookupEnv.
-func New(external map[string]document.ExternalResolver, lookupEnv func(string) (string, bool)) *Registry {
+// New returns a registry with the built-in resolvers, the external ones and
+// functions, both given by scheme; a function wins over a command. A nil
+// lookupEnv means os.LookupEnv.
+func New(external map[string]document.ExternalResolver, functions map[string]Function, lookupEnv func(string) (string, bool)) *Registry {
 	if lookupEnv == nil {
 		lookupEnv = os.LookupEnv
 	}
-	return &Registry{external: external, lookupEnv: lookupEnv, reads: map[target]*read{}}
+	return &Registry{external: external, functions: functions, lookupEnv: lookupEnv, reads: map[target]*read{}}
 }
 
 // IsPointer reports whether value starts with the scheme of a known resolver.
@@ -100,7 +105,8 @@ func (r *Registry) parse(value string) (target, bool) {
 		return target{}, false
 	}
 	_, external := r.external[scheme]
-	return target{scheme, rest}, external || scheme == schemeEnv || scheme == schemeFile
+	_, function := r.functions[scheme]
+	return target{scheme, rest}, external || function || scheme == schemeEnv || scheme == schemeFile
 }
 
 // locate is parse with the path of a file made relative to the current folder.
@@ -183,9 +189,27 @@ func (r *Registry) load(ctx context.Context, t target) (string, error) {
 		return r.readEnv(t.rest)
 	case schemeFile:
 		return readFile(t.rest)
-	default:
-		return runCommand(ctx, r.external[t.scheme], t.scheme+"://"+t.rest)
 	}
+	pointer := t.scheme + "://" + t.rest
+	if f := r.functions[t.scheme]; f != nil {
+		return callFunction(ctx, f, pointer)
+	}
+	return runCommand(ctx, r.external[t.scheme], pointer)
+}
+
+// callFunction treats a function as a command: what it returns as the value is
+// never part of an error, and its error is shown, because the user needs it.
+func callFunction(ctx context.Context, f Function, pointer string) (string, error) {
+	value, err := f(ctx, pointer)
+	switch {
+	case err == nil:
+		return value, nil
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case value != "" && strings.Contains(err.Error(), value):
+		return "", errors.New("the resolver function failed; its error is not shown, as it has the value in it")
+	}
+	return "", fmt.Errorf("the resolver function failed: %w", err)
 }
 
 func (r *Registry) readEnv(name string) (string, error) {

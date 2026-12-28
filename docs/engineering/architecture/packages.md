@@ -33,11 +33,11 @@ flowchart TD
 
 | Package | Decides | Leaves to others |
 | --- | --- | --- |
-| `rap` | How the parts are connected; whether secrets are read, made up or skipped (`Secrets`); which settings files count and where a relative resolver command starts; checks across all bindings of a run. | The work itself. |
+| `rap` | How the parts are connected; whether secrets are read, made up or skipped (`Secrets`); which options and settings files count and where a relative path in them starts; whether an ID is found, missing or ambiguous (`find.go`); checks across all bindings of a run. | The work itself. |
 | `internal/cli` | Arguments, the text that `show` prints, how output files are written, exit codes. | Process streams and terminal detection: `cmd/rap` passes them in. |
 | `internal/document` | What can be checked by looking at one file. | Anything that needs the parent policy: `internal/policy`. |
 | `internal/policy` | What a chain of policies fixes, seals and passes on; core policies. | Finding policy files (`Loader`) and reading secrets (`Pointers`). |
-| `internal/source` | What a reference means: local, full address or short name, and what a policy in a repository may refer to. The only place that reads names from other people's files as addresses, so it checks every part. | Downloads and versions: `internal/git`. |
+| `internal/source` | What a reference means: local, full address or short name, and what a policy in a repository may refer to; which files of the sources have an ID (`search.go`). The only place that reads names from other people's files as addresses, so it checks every part. | Downloads and versions: `internal/git`. |
 | `internal/git` | How `git` is run, what is a valid version, what is in the cache. | Which file is asked for. |
 | `internal/resolve` | How a pointer is read. | When it is read: package `rap`. |
 | `internal/render` | What a template can see and call. | Reading files: package `rap`. |
@@ -51,6 +51,8 @@ flowchart TD
 | `policy.Loader` | Finds policies that are not built in. `source.Loader` is the implementation for every form of reference; it leaves local paths to `LocalLoader`. `CarriedLoader` finds only the policies inside a profile. |
 | `policy.Pointers` | Gives the evaluator the values behind pointers. Package `rap` implements it on top of `resolve.Registry`; the implementation decides whether anything is read. For a value that is not read it returns a `policy.StandIn`. |
 | `rap.Options.LookupEnv` | Replaces the process environment for `env://` pointers. |
+| `rap.Options.Resolvers` | Functions that read pointers, next to the commands of the settings. |
+| `rap.Options.NoConfig` | No settings file is read. |
 | `rap.Options.CacheDir`, `GitEnv` | Another cache folder and more environment variables for `git`. Specs redirect `https://` to temporary repositories with them; `internal/gittest` makes both. Specs of the command set the process environment instead. |
 | `rap.Options.Warn` | Receives what is not an error but may be a mistake, such as an empty secret in a profile, a folder without bindings or a secret that looks like a pointer without a resolver. `rap.Warnings` and `CheckProfiles` return theirs instead. The command prints it to stderr. |
 | `rap.SealOptions.OnRisk` | Decides about each secret that is also in a readable field (`ReadableSecretError`) and each host that is open while a secret for it is added (`OpenHostError`). Without it, `Seal` fails. `--force` accepts all and prints them. |
@@ -65,6 +67,13 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - The commit of a tag is stored beside it and asked for again only by `Fetch`.
 - A download has a time limit. `git` runs in a session of its own, so its children end with it; on Windows only `git` itself is ended.
 - `git` runs without a terminal and with a list of allowed transports. Its error output is shown without URLs, as a redirect in the user's setup can hold credentials.
+
+## Search by ID
+
+- The search never hides a possible second policy with the ID. `source.Loader.Find` reports what it has not seen in `Result.Unseen`, and `FindPolicy` makes a warning or a part of the error of it. A new reason to skip something belongs there too.
+- `document.PolicyIDs` reads only the IDs in files of other people, so a mistake elsewhere in a file matters only if it is the one looked for.
+- `git.NoVersionError` tells "the repository does not have this tag" from "nobody knows". Only the first lets a search skip a source without a word.
+- The cache is trusted. `cacheDir` is therefore refused in every settings file except the user's own.
 
 ## Bindings in code
 

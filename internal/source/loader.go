@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/0xcfff/rap/internal/document"
 	"github.com/0xcfff/rap/internal/git"
@@ -19,6 +20,9 @@ type Loader struct {
 	store   *git.Store
 	folders map[string]folder // by prefix, from the settings
 	places  string            // where settings are looked for
+
+	mu     sync.Mutex
+	listed map[listing][]listed
 }
 
 // NewLoader returns a loader with the sources of the settings files. If several

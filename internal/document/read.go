@@ -1,7 +1,11 @@
 package document
 
 import (
+	"errors"
+	"fmt"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -23,6 +27,8 @@ const (
 	kindProfile       = "ResourceAccessProfile"
 	kindConfig        = "Config"
 )
+
+var otherKinds = []string{kindRenderSecrets, kindBinding, kindBindings, kindProfile, kindConfig}
 
 // ReadPolicy reads a file that holds exactly one ResourceAccessPolicy.
 func ReadPolicy(name string, data []byte) (*Policy, error) {
@@ -144,6 +150,30 @@ func (f fields) policyID(name string) string {
 	return id
 }
 
+// IsPolicyID reports whether s has the form of the ID of a policy or the name of
+// a core policy.
+func IsPolicyID(s string) bool { return policyID.MatchString(s) }
+
+// PolicyIDs returns the IDs of the policies in a file of somebody else, which may
+// be broken: it reads no more than the IDs. A file for something else has none.
+// With an error it is not known whether the file has one.
+func PolicyIDs(name string, data []byte) ([]string, error) {
+	roots, err := parse(name, data)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, r := range roots {
+		kind, _ := r.data["kind"].(string)
+		// Also with a mistake in the kind it was meant as something of rap.
+		isPolicy := kind == kindPolicy || r.data["apiVersion"] == APIVersion && !slices.Contains(otherKinds, kind)
+		if id, ok := r.data["id"].(string); ok && isPolicy {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
 var policyID = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`)
 
 // maxTitle is the length of a title in characters.
@@ -218,32 +248,27 @@ func (t Type) accepts(v any) bool {
 }
 
 func readConfig(f fields) *Config {
-	f.only("sources", "resolvers")
-	c := &Config{Source: f.src, Sources: map[string]string{}, Resolvers: map[string]ExternalResolver{}}
+	f.only("lookupPaths", "sources", "resolvers", "cacheDir")
+	c := &Config{Source: f.src, Sources: map[string]Source{}, Resolvers: map[string]ExternalResolver{}}
+	c.LookupPaths = readLookupPaths(f)
+	if f.data["cacheDir"] != nil {
+		c.CacheDir = f.text("cacheDir")
+		if c.CacheDir != "" && !filepath.IsAbs(c.CacheDir) {
+			f.add("cacheDir", "must be an absolute path; ~ and variables are not replaced")
+		}
+	}
 	sources, _ := f.sub("sources")
 	for _, prefix := range sources.names() {
-		switch {
-		case prefix == "core" || prefix == "std":
-			sources.add(prefix, "is built in and cannot be redefined")
-			continue
-		case !diag.IsName(prefix):
-			sources.addName(prefix, "")
+		if err := CheckPrefix(prefix); err != nil {
+			sources.addName(prefix, err.Error())
 			continue
 		}
-		address := sources.text(prefix)
-		if address != "" && !isFolderAddress(address) {
-			sources.add(prefix, "must be a repository and a folder, such as github.com/acme/infra//policies, without a version")
-		}
-		c.Sources[prefix] = address
+		c.Sources[prefix] = readSource(sources, prefix)
 	}
 	resolvers, _ := f.sub("resolvers")
 	for _, scheme := range resolvers.names() {
-		switch {
-		case scheme == "env" || scheme == "file":
-			resolvers.add(scheme, "is built in and cannot be redefined")
-			continue
-		case !schemeName.MatchString(scheme):
-			resolvers.addName(scheme, "must be the scheme alone, such as kpx: lowercase letters, digits, '+', '-' and '.', starting with a letter")
+		if err := CheckScheme(scheme); err != nil {
+			resolvers.addName(scheme, err.Error())
 			continue
 		}
 		if r, ok := resolvers.sub(scheme); ok {
@@ -253,13 +278,79 @@ func readConfig(f fields) *Config {
 	return c
 }
 
+func readLookupPaths(f fields) []string {
+	list, ok := f.data["lookupPaths"].([]any)
+	if !ok && f.data["lookupPaths"] != nil {
+		f.add("lookupPaths", "must be a list of folders")
+	}
+	var paths []string
+	for i, v := range list {
+		folder, _ := v.(string)
+		if folder == "" {
+			*f.problems = append(*f.problems, f.problem(fmt.Sprintf("lookupPaths[%d]", i), "must be the path of a folder"))
+		}
+		paths = append(paths, folder)
+	}
+	return paths
+}
+
+// readSource reads an address alone, or a map with address and version.
+func readSource(sources fields, prefix string) Source {
+	var s Source
+	at, name := sources, prefix
+	if _, ok := sources.data[prefix].(map[string]any); ok {
+		at, _ = sources.sub(prefix)
+		name = "address"
+		at.only("address", "version")
+		if at.data["version"] != nil {
+			s.Version = at.text("version")
+		}
+	}
+	if s.Address = at.text(name); s.Address != "" {
+		if err := CheckFolderAddress(s.Address); err != nil {
+			at.add(name, "%v", err)
+		}
+	}
+	return s
+}
+
+// The names of what is built in, in settings and in code. The errors of these
+// functions do not quote their argument.
+
+var errBuiltIn = errors.New("is built in and cannot be redefined")
+
+// CheckPrefix says what is wrong with the prefix of a source.
+func CheckPrefix(prefix string) error {
+	switch {
+	case prefix == "core" || prefix == "std":
+		return errBuiltIn
+	case !diag.IsName(prefix):
+		return errors.New("must be a name of letters, digits, '_' and '-'")
+	}
+	return nil
+}
+
 var schemeName = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
-// isFolderAddress reports whether s has the form repository//folder.
-func isFolderAddress(s string) bool {
+// CheckScheme says what is wrong with the scheme of a resolver.
+func CheckScheme(scheme string) error {
+	switch {
+	case scheme == "env" || scheme == "file":
+		return errBuiltIn
+	case !schemeName.MatchString(scheme):
+		return errors.New("must be the scheme alone, such as kpx: lowercase letters, digits, '+', '-' and '.', starting with a letter")
+	}
+	return nil
+}
+
+// CheckFolderAddress says whether s has the form repository//folder.
+func CheckFolderAddress(s string) error {
 	repository, folder, _ := strings.Cut(s, "//")
-	return repository != "" && !strings.HasSuffix(repository, ":") &&
-		folder != "" && !strings.Contains(folder, "//") && !strings.Contains(s, "@")
+	if repository == "" || strings.HasSuffix(repository, ":") ||
+		folder == "" || strings.Contains(folder, "//") || strings.Contains(s, "@") {
+		return errors.New("must be a repository and a folder, such as github.com/acme/infra//policies, without a version")
+	}
+	return nil
 }
 
 func readResolver(f fields) ExternalResolver {

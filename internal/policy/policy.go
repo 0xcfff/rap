@@ -129,8 +129,11 @@ type Description struct {
 	// name. Title is empty if there is none.
 	ID    string
 	Title string
-	Chain []string // references from the given policy to its core policy
-	Open  []Variable
+	// Reference is the reference that was described, relative to the current
+	// folder if it is a path.
+	Reference string
+	Chain     []string // references from the given policy to its core policy
+	Open      []Variable
 	// Fixed are the parameters of the core policy as the policies set them.
 	// What depends on open variables or the binding's ID is a text with an
 	// expression for each, always written as "{{ .name }}". A parameter that is

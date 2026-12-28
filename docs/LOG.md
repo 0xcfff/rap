@@ -161,3 +161,7 @@ A place in the path can be exact, such as `/bot<token>/*`; how it relates to `pa
 ## [2026-12-28] change | user-guides/{commands,policies,policy-reference,bindings,references,getting-started}.md, engineering/architecture/packages.md
 
 `rap show` prints inputs with flags and each rule as a request.
+
+## [2026-12-28] change | user-guides/{library-overview,library,references,commands}.md, engineering/architecture/packages.md
+
+Options for lookup paths, sources and resolver functions; `FindPolicy` searches all of them; the cache folder can be set.

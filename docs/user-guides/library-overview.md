@@ -25,30 +25,31 @@ code ─────────────────┘        │          
 | Step | Function |
 | --- | --- |
 | Start | `New(Options)` returns an `Engine` |
+| Configure | `Options`: `LookupPaths`, `Sources`, `Resolvers`, `CacheDir`, `Offline`; `NoConfig` ignores all settings files |
 | Read bindings | `Engine.LoadBindings(paths)` |
 | Fill them in | `Engine.Resolve(ctx, bindings, mode)`; the mode is `ReadSecrets`, `FakeSecrets` or `SkipSecrets` |
 | Write a file | `Engine.Render(ctx, template, resolved, valuesFiles)` |
 | Send to another party | `Engine.Seal(ctx, bindings, SealOptions)`; with `Completes` it adds to a first profile |
 | Open | `Unseal(ctx, files, UnsealOptions)`, then `ResolveProfile(ctx, file, mode)` |
-| Find a policy | `Engine.FindPolicy(id, folders...)` returns its reference |
+| Find a policy | `Engine.FindPolicy(ctx, id)` searches everything configured, downloads if needed, and describes it |
 | See what it expects | `Engine.Describe(ctx, reference, nil)`: name, type, secret, required and default of each parameter |
 | Check | `Warnings` for resolved bindings, `CheckProfiles` for profiles |
 | Download ahead | `Engine.Fetch(ctx, policies, bindings, templates)` |
 
 ## Examples
 
-What a policy expects. `Describe` also takes a path or a reference such as `std.telegram.bot@v1.0.0` directly:
+What a policy expects. For a path or a reference such as `std.telegram.bot@v1.0.0` use `Describe`:
 
 ```go
-ref, err := engine.FindPolicy("crm.database", "examples/policies")
+engine, err := rap.New(rap.Options{LookupPaths: []string{"examples/policies"}})
 if err != nil {
 	log.Fatal(err)
 }
-policy, err := engine.Describe(context.Background(), ref, nil)
+policy, err := engine.FindPolicy(context.Background(), "crm.database")
 if err != nil {
 	log.Fatal(err)
 }
-fmt.Println(policy.Title, "in", ref)
+fmt.Println(policy.Title, "in", policy.Reference)
 for _, v := range policy.Open {
 	fmt.Println(v.Name, v.Type, "secret:", v.Secret, "required:", v.Required, "default:", v.Default)
 }

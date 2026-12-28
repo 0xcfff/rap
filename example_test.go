@@ -333,22 +333,18 @@ func Example_overview() {
 }
 
 // Find a policy by its ID and see what it expects, for example to ask for the
-// values in a form. A reference or path instead of an ID goes to Describe
-// directly.
+// values in a form. A path or another reference instead of an ID goes to
+// Describe.
 func ExampleEngine_FindPolicy() {
-	engine, err := rap.New(rap.Options{})
+	engine, err := rap.New(rap.Options{LookupPaths: []string{"examples/policies"}})
 	if err != nil {
 		log.Fatal(err)
 	}
-	ref, err := engine.FindPolicy("crm.database", "examples/policies")
+	policy, err := engine.FindPolicy(context.Background(), "crm.database")
 	if err != nil {
 		log.Fatal(err)
 	}
-	policy, err := engine.Describe(context.Background(), ref, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println(policy.Title, "in", ref)
+	fmt.Println(policy.Title, "in", policy.Reference)
 	for _, v := range policy.Open {
 		fmt.Println(v.Name, v.Type, "secret:", v.Secret, "required:", v.Required, "default:", v.Default)
 	}
@@ -356,4 +352,43 @@ func ExampleEngine_FindPolicy() {
 	// CRM database in ./examples/policies/crm-database.yaml
 	// password string secret: true required: true default: <nil>
 	// username string secret: false required: true default: <nil>
+}
+
+// Say in code where policies and secrets come from, without any settings file.
+func ExampleOptions() {
+	store := map[string]string{"vault://crm/password": "made-up-password"} // your own secret store
+	engine, err := rap.New(rap.Options{
+		NoConfig:    true,
+		LookupPaths: []string{"examples/policies"},
+		Sources: map[string]rap.Source{
+			"acme": {Address: "github.com/acme/infra//access/policies"},
+		},
+		Resolvers: map[string]rap.Resolver{
+			"vault": func(ctx context.Context, pointer string) (string, error) {
+				value, ok := store[pointer]
+				if !ok {
+					return "", errors.New("the store has no such entry")
+				}
+				return value, nil
+			},
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	policy, err := engine.FindPolicy(context.Background(), "crm.database")
+	if err != nil {
+		log.Fatal(err)
+	}
+	bindings, err := engine.Resolve(context.Background(), []rap.Binding{{
+		ID:         "crm",
+		Policy:     policy.Reference,
+		Parameters: map[string]any{"username": "agent", "password": "vault://crm/password"},
+	}}, rap.ReadSecrets)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(bindings[0].Parameters)
+	// Output:
+	// [database=crm host=db.example.com password=<secret> port=5432 sslmode=verify-full username=agent]
 }

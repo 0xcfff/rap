@@ -5,7 +5,8 @@
 // A Binding is made in code, where Secret marks a secret, or read from files with
 // Engine.LoadBindings.
 //
-// New returns an Engine. Its method Resolve returns bindings with their values,
+// New returns an Engine. Options say where policies come from, and
+// Engine.FindPolicy finds one by its ID. The method Resolve returns bindings with their values,
 // Render fills a template with them, and Seal writes them to
 // an encrypted profile for another party. Unseal opens a profile, and
 // ResolveProfile returns its bindings for Render. Describe, Resolve with
@@ -14,7 +15,7 @@
 //
 // Problems in files are of type *Error, several of them joined. No error or
 // warning contains a secret that was read; the error output of a resolver
-// command is shown as it is. The values in a ResolvedBinding and what Render
+// command and the error of a Resolver are shown as they are. The values in a ResolvedBinding and what Render
 // and Unseal return do contain secrets.
 //
 // The rap command is a thin layer over this package. The guides for policies,
@@ -23,6 +24,7 @@
 package rap
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,7 +51,7 @@ type (
 	Error = diag.Error
 	// Description says what a policy needs and what it fixes. Its fields are ID
 	// and Title, those of the policy, where a core policy has its name as ID;
-	// Chain, the references from the policy to its core policy; Open, a list of
+	// Reference, for Binding.Policy with an empty Dir; Chain, the references from the policy to its core policy; Open, a list of
 	// Variable; Fixed, a list of Parameter; and Unused, a warning for each
 	// variable that the policy declares and does not use.
 	//
@@ -90,11 +92,28 @@ type Options struct {
 	// user's folder for settings. Both are optional; for a name that both define
 	// the repository's counts.
 	ConfigFile string
+	// NoConfig reads no settings files at all, so that neither the current
+	// folder nor the user changes what the program does. It excludes ConfigFile.
+	NoConfig bool
+	// LookupPaths are folders with policies for FindPolicy, on top of those in the
+	// settings files. A relative one starts at the folder that is current when
+	// New is called. Folders in them are not read.
+	LookupPaths []string
+	// Sources are the prefixes of short names such as "acme.crm@v1.2.0", and
+	// what FindPolicy searches. One replaces that of the settings files with the
+	// same prefix, as a whole. "core" and "std" are built in.
+	Sources map[string]Source
+	// Resolvers read the pointers of further schemes, by scheme without "://".
+	// One replaces the command of the settings files for the same scheme. "env"
+	// and "file" are built in; for env use LookupEnv.
+	Resolvers map[string]Resolver
 	// Warn, if set, is called with what is not an error but may be a mistake.
 	Warn func(message string)
 	// LookupEnv serves env:// pointers. Default: os.LookupEnv.
 	LookupEnv func(name string) (string, bool)
-	// CacheDir holds what is downloaded. Default: rap in the user cache folder.
+	// CacheDir holds what is downloaded. What is in it is trusted, so nobody else
+	// should be able to write there. Default: cacheDir of the user's own settings
+	// file, then rap in the user cache folder.
 	CacheDir string
 	// Offline forbids downloads: only what is in the cache can be used.
 	Offline bool
@@ -105,6 +124,25 @@ type Options struct {
 	// of the process.
 	GitEnv []string
 }
+
+// Source is a folder with policies in a Git repository.
+type Source struct {
+	// Address is the repository and the folder, without a version, such as
+	// "github.com/acme/infra//access/policies"; the folder "." is the top.
+	Address string
+	// Version is the tag or full commit ID in which FindPolicy searches for an ID
+	// without a version. Without it, FindPolicy leaves the source out then. A
+	// reference always needs its own version.
+	Version string
+}
+
+// Resolver reads the value behind a pointer, which it gets as a whole, such as
+// "vault://crm/token". It is called once for each pointer, possibly from several
+// goroutines, and should stop when ctx ends. The value is used as it is.
+//
+// Its error is shown, so it must not contain a secret, just as the error output
+// of a resolver command. An error that has the returned value in it is replaced.
+type Resolver = func(ctx context.Context, pointer string) (string, error)
 
 // Secrets says what Resolve does with pointers.
 type Secrets int
@@ -130,6 +168,7 @@ type Engine struct {
 	warn      func(string)
 	inputs    *fileSet
 	places    string // where settings are looked for
+	lookup    []lookupPath
 }
 
 // fileSet collects the names of files. It is safe for concurrent use.
@@ -171,17 +210,18 @@ func (e *Engine) InputFiles() []string {
 	return slices.Sorted(maps.Keys(e.inputs.names))
 }
 
-// New returns an Engine.
+// New returns an Engine. A wrong option is an *Error with "Options" as its File
+// and the option as its Field.
 func New(o Options) (*Engine, error) {
 	warn := o.Warn
 	if warn == nil {
 		warn = func(string) {}
 	}
-	settings, err := readSettings(o.ConfigFile, warn)
+	settings, err := readSettings(o, warn)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := cacheDir(o.CacheDir)
+	dir, err := cacheDir(cmp.Or(o.CacheDir, settings.cacheDir))
 	if err != nil {
 		return nil, err
 	}
@@ -196,12 +236,13 @@ func New(o Options) (*Engine, error) {
 	}
 	return &Engine{
 		evaluator: policy.NewEvaluator(noteLocal{loader, inputs}),
-		registry:  resolve.New(settings.resolvers(), o.LookupEnv),
+		registry:  resolve.New(settings.resolvers(), o.Resolvers, o.LookupEnv),
 		loader:    loader,
 		store:     store,
 		warn:      warn,
 		inputs:    inputs,
 		places:    settings.places,
+		lookup:    settings.lookup,
 	}, nil
 }
 

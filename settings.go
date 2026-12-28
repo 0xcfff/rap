@@ -2,6 +2,7 @@ package rap
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
+	"github.com/0xcfff/rap/internal/source"
 )
 
 const (
@@ -30,14 +32,51 @@ type settings struct {
 	configs []*document.Config // of files; for the same name the first one counts
 	// places says for messages where settings are looked for.
 	places string
+	lookup []lookupPath
+	// cacheDir is that of the user's own settings, or empty.
+	cacheDir string
 }
 
-// readSettings reads the given file, or else those of the repository and of the
-// user, both optional.
-func readSettings(given string, warn func(string)) (*settings, error) {
-	if given != "" {
-		s := &settings{places: given}
-		return s, s.read(given, false)
+// lookupPath is a folder with policies.
+type lookupPath struct {
+	path     string // absolute, as the current folder can change
+	relative bool   // it was given so, and messages show it so
+}
+
+// shown returns the path for messages.
+func (p lookupPath) shown() string {
+	if p.relative {
+		if here, err := os.Getwd(); err == nil {
+			if path, err := filepath.Rel(here, p.path); err == nil {
+				return path
+			}
+		}
+	}
+	return p.path
+}
+
+// readSettings reads the options, which come first, and then the given file, or
+// else those of the repository and of the user, both optional.
+func readSettings(o Options, warn func(string)) (*settings, error) {
+	config, err := o.config()
+	if err != nil {
+		return nil, err
+	}
+	s := &settings{configs: []*document.Config{config}}
+	if err := s.addLookup(config, ""); err != nil {
+		return nil, err
+	}
+	inCode := ""
+	if len(o.Sources)+len(o.Resolvers) > 0 {
+		inCode = optionsName + ", "
+	}
+	switch {
+	case o.NoConfig:
+		s.places = optionsName + " only"
+		return s, nil
+	case o.ConfigFile != "":
+		s.places = inCode + o.ConfigFile
+		return s, s.read(o.ConfigFile, false)
 	}
 	places := []string{repositorySettingsFile()}
 	if global := globalSettingsFile(); global != "" {
@@ -47,7 +86,7 @@ func readSettings(given string, warn func(string)) (*settings, error) {
 		warn(oldSettings + " is not read any more: move it to " + places[0] +
 			"; a relative command in it then starts at the folder .rap")
 	}
-	s := &settings{places: strings.Join(places, " and ")}
+	s.places = inCode + strings.Join(places, " and ")
 	var errs []error
 	for _, file := range places {
 		errs = append(errs, s.read(file, true))
@@ -68,8 +107,81 @@ func (s *settings) read(file string, optional bool) error {
 	if err != nil {
 		return err
 	}
+	if config.CacheDir != "" {
+		// A repository could bring a cache with false policies and name it.
+		global := globalSettingsFile()
+		if global == "" || file != global && !sameFile(file, global) {
+			return config.Source.Errorf("cacheDir", "is possible only in your own settings file, not in one that can be part of a repository; use --cache-dir or Options.CacheDir")
+		}
+		s.cacheDir = config.CacheDir
+	}
 	s.files, s.configs = append(s.files, file), append(s.configs, config)
-	return locateCommands(config, file)
+	return errors.Join(locateCommands(config, file), s.addLookup(config, filepath.Dir(file)))
+}
+
+// addLookup adds the lookup paths of a file. A relative one starts at the folder
+// of the file, as a command does.
+func (s *settings) addLookup(c *document.Config, folder string) error {
+	for _, p := range c.LookupPaths {
+		relative := !filepath.IsAbs(p)
+		if relative {
+			p = filepath.Join(folder, p)
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return err
+		}
+		s.lookup = append(s.lookup, lookupPath{abs, relative})
+	}
+	return nil
+}
+
+const optionsName = "Options"
+
+// config checks the options and returns those that a settings file can have too.
+func (o Options) config() (*document.Config, error) {
+	src := diag.Source{File: optionsName}
+	c := &document.Config{Source: src, LookupPaths: o.LookupPaths, Sources: map[string]document.Source{}}
+	var errs []error
+	fail := func(field, format string, args ...any) { errs = append(errs, src.Errorf(field, format, args...)) }
+	if o.NoConfig && o.ConfigFile != "" {
+		fail("NoConfig", "cannot be used together with ConfigFile")
+	}
+	for i, p := range o.LookupPaths {
+		if p == "" {
+			fail(fmt.Sprintf("LookupPaths[%d]", i), "must not be empty")
+		}
+	}
+	for _, prefix := range slices.Sorted(maps.Keys(o.Sources)) {
+		s := o.Sources[prefix]
+		if err := document.CheckPrefix(prefix); err != nil {
+			errs = append(errs, src.NameErrorf("Sources", prefix, "%v", err))
+			continue
+		}
+		if err := source.CheckAddress(s.Address); err != nil {
+			fail(diag.Join("Sources", prefix)+".Address", "%v", err)
+		}
+		if err := source.CheckVersion(s.Version); err != nil {
+			fail(diag.Join("Sources", prefix)+".Version", "%v", err)
+		}
+		c.Sources[prefix] = document.Source{Address: s.Address, Version: s.Version}
+	}
+	for _, scheme := range slices.Sorted(maps.Keys(o.Resolvers)) {
+		if err := document.CheckScheme(scheme); err != nil {
+			errs = append(errs, src.NameErrorf("Resolvers", scheme, "%v", err))
+		} else if o.Resolvers[scheme] == nil {
+			fail(diag.Join("Resolvers", scheme), "must not be nil")
+		}
+	}
+	if o.DownloadTimeout < 0 {
+		fail("DownloadTimeout", "must not be negative")
+	}
+	for i, v := range o.GitEnv {
+		if name, _, ok := strings.Cut(v, "="); !ok || name == "" {
+			fail(fmt.Sprintf("GitEnv[%d]", i), "must have the form NAME=value")
+		}
+	}
+	return c, errors.Join(errs...)
 }
 
 // resolvers returns those of all files.

@@ -41,7 +41,7 @@ func expectError(err error, secret string, parts ...string) {
 var _ = Describe("Registry", func() {
 	DescribeTable("names the scheme of what may be a mistyped pointer",
 		func(value, want string) {
-			r := resolve.New(map[string]document.ExternalResolver{"kpx": {Command: "resolve-kpx"}}, nil)
+			r := resolve.New(map[string]document.ExternalResolver{"kpx": {Command: "resolve-kpx"}}, nil, nil)
 			Expect(r.UnknownScheme(value)).To(Equal(want))
 		},
 		EntryDescription("%q: %q"),
@@ -61,7 +61,7 @@ var _ = Describe("Registry", func() {
 
 	DescribeTable("recognizes a pointer by its scheme",
 		func(value string, want bool) {
-			r := resolve.New(map[string]document.ExternalResolver{"kpx": {Command: "resolve-kpx"}}, nil)
+			r := resolve.New(map[string]document.ExternalResolver{"kpx": {Command: "resolve-kpx"}}, nil, nil)
 			Expect(r.IsPointer(value)).To(Equal(want))
 		},
 		EntryDescription("%q: %v"),
@@ -82,7 +82,7 @@ var _ = Describe("Registry", func() {
 	)
 
 	It("does not quote a literal, which may be a secret", func() {
-		_, err := resolve.New(nil, nil).Read(context.Background(), "s3cret", "b.yaml")
+		_, err := resolve.New(nil, nil, nil).Read(context.Background(), "s3cret", "b.yaml")
 		expectError(err, "s3cret", "not a pointer")
 	})
 
@@ -90,16 +90,16 @@ var _ = Describe("Registry", func() {
 		vars := env(map[string]string{"TOKEN": "s3cret\n", "EMPTY": ""})
 
 		It("takes a variable as it is, line break included", func() {
-			Expect(resolve.New(nil, vars).Read(context.Background(), "env://TOKEN", "b.yaml")).To(Equal("s3cret\n"))
+			Expect(resolve.New(nil, nil, vars).Read(context.Background(), "env://TOKEN", "b.yaml")).To(Equal("s3cret\n"))
 		})
 
 		It("takes an empty variable as an empty value", func() {
-			Expect(resolve.New(nil, vars).Read(context.Background(), "env://EMPTY", "b.yaml")).To(BeEmpty())
+			Expect(resolve.New(nil, nil, vars).Read(context.Background(), "env://EMPTY", "b.yaml")).To(BeEmpty())
 		})
 
 		DescribeTable("refuses a variable that is",
 			func(pointer, reason string) {
-				_, err := resolve.New(nil, vars).Read(context.Background(), pointer, "b.yaml")
+				_, err := resolve.New(nil, nil, vars).Read(context.Background(), pointer, "b.yaml")
 				expectError(err, "", pointer, reason)
 			},
 			Entry("missing", "env://MISSING", "not set"),
@@ -108,7 +108,7 @@ var _ = Describe("Registry", func() {
 
 		It("reads the environment of the process by default", func() {
 			GinkgoT().Setenv("RAP_TEST_TOKEN", "s3cret")
-			Expect(resolve.New(nil, nil).Read(context.Background(), "env://RAP_TEST_TOKEN", "b.yaml")).To(Equal("s3cret"))
+			Expect(resolve.New(nil, nil, nil).Read(context.Background(), "env://RAP_TEST_TOKEN", "b.yaml")).To(Equal("s3cret"))
 		})
 	})
 
@@ -132,7 +132,7 @@ var _ = Describe("Registry", func() {
 
 			DescribeTable("reads",
 				func(pointer, want string) {
-					Expect(resolve.New(nil, nil).Read(context.Background(), inDir(pointer), binding)).To(Equal(want))
+					Expect(resolve.New(nil, nil, nil).Read(context.Background(), inDir(pointer), binding)).To(Equal(want))
 				},
 				Entry("a file next to the binding", "file://token", "near"),
 				Entry("a path that starts with a dot", "file://./token", "near"),
@@ -146,7 +146,7 @@ var _ = Describe("Registry", func() {
 
 			DescribeTable("refuses",
 				func(pointer, reason string) {
-					_, err := resolve.New(nil, nil).Read(context.Background(), pointer, binding)
+					_, err := resolve.New(nil, nil, nil).Read(context.Background(), pointer, binding)
 					expectError(err, "", pointer, inDir(reason))
 				},
 				Entry("a missing file", "file://missing", filepath.Join("{dir}", "bindings", "missing")),
@@ -157,7 +157,7 @@ var _ = Describe("Registry", func() {
 
 		It("tells equal relative pointers in two folders apart", func() {
 			dir := GinkgoT().TempDir()
-			r := resolve.New(nil, nil)
+			r := resolve.New(nil, nil, nil)
 			for _, name := range []string{"one", "two"} {
 				write(filepath.Join(dir, name, "token"), name)
 				Expect(r.Read(context.Background(), "file://token", filepath.Join(dir, name, "b.yaml"))).To(Equal(name))
@@ -166,7 +166,7 @@ var _ = Describe("Registry", func() {
 
 		It("reads a file once", func() {
 			path := filepath.Join(GinkgoT().TempDir(), "token")
-			r := resolve.New(nil, nil)
+			r := resolve.New(nil, nil, nil)
 			for _, content := range []string{"first", "second"} {
 				write(path, content)
 				Expect(r.Read(context.Background(), "file://token", path)).To(Equal("first"))
@@ -179,7 +179,7 @@ var _ = Describe("Registry", func() {
 			path := filepath.Join(GinkgoT().TempDir(), "token")
 			write(path, "from file")
 			other := document.ExternalResolver{Command: "/nonexistent/other"}
-			r := resolve.New(map[string]document.ExternalResolver{"env": other, "file": other}, env(map[string]string{"A": "from env"}))
+			r := resolve.New(map[string]document.ExternalResolver{"env": other, "file": other}, nil, env(map[string]string{"A": "from env"}))
 			Expect(r.Read(context.Background(), strings.ReplaceAll(pointer, "{path}", path), "b.yaml")).To(Equal(want))
 		},
 		Entry("env", "env://A", "from env"),

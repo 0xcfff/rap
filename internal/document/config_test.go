@@ -15,6 +15,10 @@ var _ = Describe("ReadConfig", func() {
 	It("reads sources and resolvers with their positions", func() {
 		c, err := document.ReadConfig("config.yaml", []byte(configHead+`sources:
   acme: github.com/acme/infra//access/policies
+  long: { address: github.com/acme/other//., version: v1.2.0 }
+  none: { address: github.com/acme/other//a }
+lookupPaths: [../policies, /srv/policies]
+cacheDir: /var/cache/rap
 resolvers:
   kpx:
     command: /usr/local/bin/resolve-kpx
@@ -22,12 +26,18 @@ resolvers:
   op: { command: resolve-op }
 `))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(c.Sources).To(Equal(map[string]string{"acme": "github.com/acme/infra//access/policies"}))
+		Expect(c.LookupPaths).To(Equal([]string{"../policies", "/srv/policies"}))
+		Expect(c.CacheDir).To(Equal("/var/cache/rap"))
+		Expect(c.Sources).To(Equal(map[string]document.Source{
+			"acme": {Address: "github.com/acme/infra//access/policies"},
+			"long": {Address: "github.com/acme/other//.", Version: "v1.2.0"},
+			"none": {Address: "github.com/acme/other//a"},
+		}))
 		Expect(c.Resolvers).To(Equal(map[string]document.ExternalResolver{
 			"kpx": {Command: "/usr/local/bin/resolve-kpx", Timeout: 15 * time.Second},
 			"op":  {Command: "resolve-op"},
 		}))
-		Expect(c.Source.Errorf("resolvers.kpx.command", "bad")).To(MatchError("config.yaml:7: resolvers.kpx.command: bad"))
+		Expect(c.Source.Errorf("resolvers.kpx.command", "bad")).To(MatchError("config.yaml:11: resolvers.kpx.command: bad"))
 	})
 
 	It("accepts sources and resolvers without entries", func() {
@@ -55,7 +65,15 @@ resolvers:
 			Entry("core", configHead+"sources:\n  core: github.com/a/b//c\n", "config.yaml:4: sources.core: is built in and cannot be redefined"),
 			Entry("std", configHead+"sources:\n  std: github.com/a/b//c\n", "config.yaml:4: sources.std: is built in and cannot be redefined"),
 			Entry("dotted prefix", configHead+"sources:\n  a.b: github.com/a/b//c\n", "config.yaml:4: sources: has a field with a wrong name"),
-			Entry("source type", configHead+"sources:\n  a: { url: x }\n", "config.yaml:4: sources.a: must be a string"),
+			Entry("source type", configHead+"sources:\n  a: { url: x }\n", "config.yaml:4: sources.a.url: unknown field", "config.yaml:4: sources.a.address: is required"),
+			Entry("source list", configHead+"sources:\n  a: [x]\n", "config.yaml:4: sources.a: must be a string"),
+			Entry("source version type", configHead+"sources:\n  a: { address: github.com/a/b//c, version: 1.0 }\n", "config.yaml:4: sources.a.version: must be a string"),
+			Entry("source address in a map", configHead+"sources:\n  a: { address: u:"+secret+"@github.com/a/b//c }\n", "config.yaml:4: sources.a.address: "+source),
+			Entry("lookup paths type", configHead+"lookupPaths: "+secret+"\n", "config.yaml:3: lookupPaths: must be a list of folders"),
+			Entry("lookup path type", configHead+"lookupPaths:\n  - a\n  - 1\n", "config.yaml:5: lookupPaths[1]: must be the path of a folder"),
+			Entry("empty lookup path", configHead+"lookupPaths: ['']\n", "config.yaml:3: lookupPaths[0]: must be the path of a folder"),
+			Entry("relative cache", configHead+"cacheDir: ~/"+secret+"\n", "config.yaml:3: cacheDir: must be an absolute path; ~ and variables are not replaced"),
+			Entry("cache type", configHead+"cacheDir: [a]\n", "config.yaml:3: cacheDir: must be a string"),
 			Entry("source null", configHead+"sources:\n  a:\n", "config.yaml:4: sources.a: is required"),
 			Entry("source, no folder", configHead+"sources:\n  a: github.com/a/"+secret+"\n", "config.yaml:4: sources.a: "+source),
 			Entry("source, URL", configHead+"sources:\n  a: https://github.com/a/b\n", "config.yaml:4: sources.a: "+source),

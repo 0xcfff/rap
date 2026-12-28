@@ -31,7 +31,11 @@ func policyText(extends string) string {
 }
 
 func config(sources map[string]string) *document.Config {
-	return &document.Config{Source: diag.Source{File: "config.yaml"}, Sources: sources}
+	c := &document.Config{Source: diag.Source{File: "config.yaml"}, Sources: map[string]document.Source{}}
+	for prefix, address := range sources {
+		c.Sources[prefix] = document.Source{Address: address}
+	}
+	return c
 }
 
 var _ = Describe("Loader", func() {

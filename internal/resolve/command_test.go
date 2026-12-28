@@ -34,7 +34,7 @@ const (
 
 // withCommand returns a registry whose scheme "x" runs the command.
 func withCommand(command string, timeout time.Duration) *resolve.Registry {
-	return resolve.New(map[string]document.ExternalResolver{"x": {Command: command, Timeout: timeout}}, nil)
+	return resolve.New(map[string]document.ExternalResolver{"x": {Command: command, Timeout: timeout}}, nil, nil)
 }
 
 // withScript is withCommand for a script of testdata.

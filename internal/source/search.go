@@ -1,0 +1,164 @@
+package source
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+
+	"github.com/0xcfff/rap/internal/diag"
+	"github.com/0xcfff/rap/internal/document"
+	"github.com/0xcfff/rap/internal/git"
+	"github.com/0xcfff/rap/internal/policy"
+)
+
+// Place is a file in a repository that has the ID of a search.
+type Place struct {
+	Address policy.Address
+	// Reference names the file from everywhere. It is empty if the path has a
+	// character that a reference cannot have.
+	Reference string
+}
+
+// Result is what a search in the sources has found and what it has not seen.
+type Result struct {
+	Places []Place
+	// Searched are the prefixes with the version that was searched.
+	Searched []string
+	// Unversioned are the prefixes that were left out, as nothing says which
+	// version to search.
+	Unversioned []string
+	// Absent says for each repository without the wanted version that it has none.
+	Absent []error
+	// Unseen are reasons why there may be another place: a source that cannot be
+	// searched, and a file whose ID cannot be read.
+	Unseen []error
+}
+
+// Find looks for the policies with an ID in the folder of every source, std
+// included, at version or, if it is empty, at the default version of the source.
+// With cachedOnly nothing is downloaded. The ID and the version are checked by
+// the caller. The error is only that of ctx.
+func (l *Loader) Find(ctx context.Context, id, version string, cachedOnly bool) (*Result, error) {
+	all := maps.Clone(l.folders)
+	all[stdPrefix] = std
+	var (
+		r    = &Result{}
+		seen = map[folder]bool{} // two prefixes can stand for one folder
+	)
+	for _, prefix := range slices.Sorted(maps.Keys(all)) {
+		f := all[prefix]
+		wanted := version
+		if wanted == "" {
+			wanted = f.version
+		}
+		if wanted == "" {
+			r.Unversioned = append(r.Unversioned, prefix)
+			continue
+		}
+		f.version = wanted
+		if prefix == stdPrefix {
+			var ok bool
+			if f.version, ok = stdTag(wanted); !ok {
+				r.Absent = append(r.Absent, fmt.Errorf("%s has only versions such as v1.0.0", stdPrefix))
+				continue
+			}
+		}
+		if seen[f] {
+			continue
+		}
+		seen[f] = true
+		files, commit, err := l.list(ctx, f, cachedOnly)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			// A default version that does not exist is a mistake in the source.
+			if none, ok := errors.AsType[*git.NoVersionError](err); ok && version != "" {
+				r.Absent = append(r.Absent, none)
+			} else {
+				r.Unseen = append(r.Unseen, fmt.Errorf("source %s: %w", prefix, err))
+			}
+			continue
+		}
+		r.Searched = append(r.Searched, prefix+"@"+wanted)
+		for _, file := range files {
+			a := policy.Address{Repository: f.repository, Commit: commit, Path: file.path}
+			switch {
+			case file.err != nil:
+				if !slices.ContainsFunc(r.Unseen, func(err error) bool { return errors.Is(err, file.err) }) {
+					r.Unseen = append(r.Unseen, file.err)
+				}
+			case slices.Contains(file.ids, id) && !slices.ContainsFunc(r.Places, func(p Place) bool { return p.Address == a }):
+				r.Places = append(r.Places, Place{a, reference(f, file.path)})
+			}
+		}
+	}
+	return r, nil
+}
+
+// reference returns the full address of a file, or "" if it would mean another.
+func reference(f folder, file string) string {
+	ref := f.repository + "//" + file + "@" + f.version
+	if a, err := parseAddress(ref); err != nil || a != (address{f.repository, file, f.version}) {
+		return ""
+	}
+	return ref
+}
+
+// listing is a folder of a commit, and listed a file in it.
+type (
+	listing struct{ repository, commit, path string }
+	listed  struct {
+		path string
+		ids  []string
+		err  error // the IDs cannot be read
+	}
+)
+
+// list reads the IDs in the *.yaml and *.yml files of a folder, once for each
+// commit.
+func (l *Loader) list(ctx context.Context, f folder, cachedOnly bool) (files []listed, commit string, err error) {
+	if cachedOnly {
+		var ok bool
+		if commit, ok = l.store.Cached(f.repository, f.version); !ok {
+			return nil, "", fmt.Errorf("%s@%s is not in the cache", f.repository, f.version)
+		}
+	} else if commit, err = l.store.Commit(ctx, f.repository, f.version); err != nil {
+		return nil, "", err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := listing{f.repository, commit, f.path}
+	if files, ok := l.listed[key]; ok {
+		return files, commit, nil
+	}
+	names, err := l.store.List(ctx, f.repository, commit, f.path)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, name := range names {
+		if ext := path.Ext(name); ext != ".yaml" && ext != ".yml" {
+			continue
+		}
+		file := listed{path: path.Join(f.path, name)}
+		shown := diag.Printable(policy.Address{Repository: f.repository, Commit: commit, Path: file.path}.String())
+		data, err := l.store.ReadFile(ctx, f.repository, commit, file.path)
+		if err == nil {
+			file.ids, file.err = document.PolicyIDs(shown, data)
+		} else {
+			file.err = &diag.Error{File: shown, Reason: err.Error()}
+		}
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		files = append(files, file)
+	}
+	if l.listed == nil {
+		l.listed = map[listing][]listed{}
+	}
+	l.listed[key] = files
+	return files, commit, nil
+}
