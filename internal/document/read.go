@@ -304,7 +304,7 @@ func readSource(sources fields, prefix string) Source {
 	var s Source
 	if prefix == Std {
 		if _, ok := sources.data[prefix].(map[string]any); !ok {
-			sources.add(prefix, "%v, as { version: v1.0.0 }", ErrStdAddress)
+			sources.add(prefix, "%v, as { version: v0.0.1 }", ErrStdAddress)
 			return s
 		}
 		at, _ := sources.sub(prefix)

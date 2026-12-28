@@ -101,7 +101,7 @@ The address of `std` cannot be changed, but it can get a default version, `vX.Y.
 
 ```yaml
 sources:
-  std: { version: v1.0.0 }
+  std: { version: v0.0.1 }
 ```
 
 The settings of a repository win here too, so they can choose another version of `std` than your own. The reference that is found shows which one it is.

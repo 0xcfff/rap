@@ -38,7 +38,7 @@ code ─────────────────┘        │          
 
 ## Examples
 
-What a policy expects. For a path or a reference such as `std.telegram.bot@v1.0.0` use `Describe`:
+What a policy expects. For a path or a reference such as `std.telegram.bot@v0.0.1` use `Describe`:
 
 ```go
 engine, err := rap.New(rap.Options{LookupPaths: []string{"examples/policies"}})

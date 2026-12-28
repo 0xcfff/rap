@@ -57,7 +57,7 @@ engine, err := rap.New(rap.Options{
 - For the same prefix or scheme the options win over the repository's settings, and those over the user's own. Lookup paths add up.
 - With `NoConfig` no settings file is read. Without it, the folder in which your program runs can add sources and resolver commands.
 - A resolver function gets the whole pointer. Its value is used as it is. Its error is shown, like the error output of a resolver command: do not put a secret into it.
-- `core`, `std`, `env` and `file` are built in. To redefine one is an error of `New`, as is every other wrong option. Only a default version is possible for `std`: `"std": {Version: "v1.0.0"}`.
+- `core`, `std`, `env` and `file` are built in. To redefine one is an error of `New`, as is every other wrong option. Only a default version is possible for `std`: `"std": {Version: "v0.0.1"}`.
 - `RAP_CACHE_DIR` is only for the command. Set `CacheDir`; a program that others can influence should not use a folder that they can write to.
 
 ## Find a policy by its ID

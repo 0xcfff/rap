@@ -20,7 +20,7 @@ type Binding struct {
 	// letter. It is unique in a list.
 	ID string
 	// Policy is a reference as in a file, such as "./policies/crm.yaml" or
-	// "std.telegram.bot@v1.0.0". Required.
+	// "std.telegram.bot@v0.0.1". Required.
 	Policy string
 	// Parameters are the values for the open variables of the policy: string,
 	// bool, every integer type, float64, and slices and maps with string keys of

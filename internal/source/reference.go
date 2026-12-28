@@ -165,7 +165,7 @@ func isShortName(s string) bool {
 	return diag.IsName(prefix) && shortName.MatchString(name)
 }
 
-var errUnknownForm = errors.New("not a known reference: a local file starts with ./ or ../, a full address contains //, and a short name looks like std.telegram.bot@v1.0.0")
+var errUnknownForm = errors.New("not a known reference: a local file starts with ./ or ../, a full address contains //, and a short name looks like std.telegram.bot@v0.0.1")
 
 // fileName returns the file of a short name without its prefix.
 func fileName(name string) string { return strings.ReplaceAll(name, ".", "-") + ".yaml" }

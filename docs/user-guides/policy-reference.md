@@ -160,7 +160,7 @@ The `std` policies are in the folder [policies/](../../policies/README.md) of th
 | `std.openrouter` | `core.http.bearer` | `token` | `openrouter.ai`, paths `/api/v1/*` |
 | `std.github.pat` | `core.http.token` | `token` | `api.github.com` with a bearer header; `github.com` with basic authentication for the user `x-access-token` |
 
-No version has been published yet, so a reference such as `std.telegram.bot@v1.0.0` does not work today. Until then use the files in a clone of the repository, or copy them. From `examples/`:
+No version has been published yet, so a reference such as `std.telegram.bot@v0.0.1` does not work today. Until then use the files in a clone of the repository, or copy them. From `examples/`:
 
 ```console
 $ rap show ../policies/github-pat.yaml
