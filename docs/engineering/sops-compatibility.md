@@ -11,6 +11,17 @@
 
 The judges are `sops` and the YAML library, never the encryption code of `rap`.
 
+## How a file is judged
+
+Decided by the user: `sops` must read our file correctly and convert it to the same file we would have without encryption. `expectSame` in `sops_test.go` checks for every file:
+
+1. The YAML library: exactly the intended fields are encrypted, all others have the same value, type and order.
+2. `sops decrypt --output-type json`, and `sops decrypt` where the library writes right YAML, give the sealed names, values and order.
+3. `sops decrypt` gives, byte by byte, what `sops` writes for the document without encryption. `sops encrypt` with a rule that matches no name makes that text; the field `sops` is cut off. It passes the same reader and writer once, so the bytes also show what 2 does not: comments, a time that became a text, and changes in texts that the library writes wrongly.
+4. `rap` reads the sealed values in its own file and in the one that `sops` encrypts. Where `sops` changes the document in its own file, `rap` must read the same as `sops` in it. Such a change without a known reason is a failure.
+
+`sops` drops the styles and quotes of the input, with and without encryption, so a change in these is not found.
+
 ## Run it
 
 ```sh
@@ -58,6 +69,7 @@ Decided: this limit stays and is documented; the [user guide](../user-guides/pro
 
 - `sops decrypt` writes `1.0` as `1`.
 - `sops` cannot write `.inf` and `.nan` as JSON.
+- `sops` changes some names when it encrypts a file itself, without an error: a name that starts with line breaks followed by `#`, such as `"\n\n#"`, or with spaces and ends with a line break, as the first field of a map in a list. `"\n\n#"` becomes an empty name and a comment. The cause is the one above. The file by `rap` is right, and `sops` reads it correctly.
 - `sops` cannot open its own file if a readable value is `-0.0`, a name is `<<`, or a readable text is one of those above. It opens the files that `rap` writes with them.
 - `rap` cannot open a file that `sops` wrote if a readable text in it, such as a title or an entry of `metadata`, is `<<`: `sops` writes it without quotes, as a merge key. In a file by `rap` it is fine.
 - `rap` seals no field called `secretValue` outside the secrets of a binding, such as in metadata: SOPS goes by the name and would encrypt it.
@@ -71,11 +83,14 @@ Report it to the user: the case, what `sops` said, the version, the reason, and 
 | Sign | Usual cause | Fix |
 | --- | --- | --- |
 | Many cases fail with a new `sops`, none with the old one | SOPS changed the format | Read its release notes and compare `aes/cipher.go`, `sops.go` and `stores/yaml/store.go` with `format.go`. Follow the change, or stay with the old version and tell users which versions work. |
+| "a value has another type in the sealed file" | `walkNode` changed the tag of a value | Correct `walkNode`: only secrets change. |
 | "MAC mismatch" for one kind of value | `readable` in `format.go` hashes it differently from `ToBytes` in SOPS, or the YAML library wrote it differently from how it was read | Correct `readable`, or `keepText` for texts. |
 | "Could not decrypt value" | The path in `walkNode`, the nonce or the tag | Compare with `walkBranch` and `Encrypt` in SOPS. |
 | "other fields are encrypted than intended" | A field was renamed, or has the name `secretValue` | Correct the document; `EncryptedRegex` and `walkNode` must agree. |
 | "sops decrypt and rap unseal give different values" | `Unseal` leaves something out or changes it | Correct `Unseal` in package `rap`. |
-| "sops writes other YAML…", or `output_test.go` fails | `sops` has another YAML library | If its output is right now, correct `survives` and this page with the user's consent. |
+| "sops makes another file of a file by rap than of the document without encryption" | `rap` lost or moved a comment, or changed a text; the output shows both files | Correct `walkNode` or `keepText`. |
+| "sops changes a document when it encrypts it" or "sops cannot decrypt its own file", for a reason that is not known | A fault of `sops` in its own file that `survives` does not predict | Find the reason. Add it to this page and the specs with the user's consent. |
+| `output_test.go` fails | `sops` has another YAML library | If its output is right now, correct `survives` and this page with the user's consent. |
 | `completeness_test.go` fails | The profile document changed | Add a case, then the entry in the test. |
 
 ## Update the sops version

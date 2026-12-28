@@ -185,3 +185,7 @@ The search by ID covers replaced sources and names those that were not searched;
 ## [2026-12-28] change | user-guides/{commands,bindings,policies,library,library-overview}.md, engineering/architecture/packages.md
 
 What `validate` compares, what `show` prints for wide `paths`, `fetch` with a missing local template; the package `internal/paths`; who knows `<token>`.
+
+## [2026-12-28] change | engineering/sops-compatibility.md
+
+How a file is judged: `sops` must make of it what it makes of the document without encryption, no longer what it makes of its own file; the names that `sops` changes in its own files.
