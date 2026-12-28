@@ -98,13 +98,13 @@ A header without `prefix` has no prefix, also if it is `Authorization`. Only a r
 
 #### The exact place in the path
 
-The value of `path` starts with `/` and has the text `<token>` exactly once. Everything else follows the rules for `paths`, so `*` can be the last part. `<token>` stands for one or more characters without a slash. [Expressions](policies.md#expressions) work as in `paths`: `/{{ .tenant }}/<token>/*`. Their values cannot bring in a second `<token>`.
+The value of `path` starts with `/` and has the text `<token>` exactly once. Everything else follows the rules for `paths`, so `*` can be the last part. `<token>` stands for one or more characters without a slash. [Expressions](policies.md#expressions) work as in `paths`: `/{{ .tenant }}/<token>/*`. Their values cannot bring in a second `<token>`, a slash or a `*`: [the rule](policies.md#a-value-in-a-part-of-a-host-or-path).
 
 How it works together with the `paths` of the rule:
 
 - Without `paths`, and with an exact path for every place in `in`, the rule allows only these paths.
 - Without `paths`, and with another place in `in` too, such as a header or `path: true`, the rule allows every path, as usual.
-- `paths` limits which requests are allowed. `in` still says where the token is. In such a rule `<token>` in `paths` means the token too: `/bot<token>/sendMessage`.
+- `paths` limits which requests are allowed, so `paths: ["/*"]` allows every path. `in` still says where the token is. In such a rule `<token>` in `paths` means the token too: `/bot<token>/sendMessage`.
 - `paths` must be able to match every exact path. It is an error if none of them can, as `/v1/*` for `/bot<token>/*`.
 
 Templates see both as they are, with the text `<token>`: `in: [{ path: "/bot<token>/*" }]` and `paths: ["/bot<token>/*"]`. `toJson` writes `<` as `\u003c`, which means the same in JSON; `toRawJson` does not.
@@ -139,7 +139,7 @@ Rules
        sslmode: <sslmode>
 ```
 
-- `host` is whatever PostgreSQL supports: a name, an IP address, the folder of a socket such as `/var/run/postgresql`, or a list such as `db1,db2`. `rap` does not check it.
+- `host` is whatever PostgreSQL supports: a name, an IP address, the folder of a socket such as `/var/run/postgresql`, or a list such as `db1,db2`. `rap` does not check it, except for a variable that fills [only a part of it](policies.md#a-value-in-a-part-of-a-host-or-path).
 - `port` is one number for all hosts. To give a host its own, write it in `host`: `db1:5433,db2` or `[2001:db8::1]:5433`.
 - `sslmode` is one of `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. Only the last checks both the certificate and the host name.
 - The program that connects gets the password itself. [database.env.tmpl](../../examples/database.env.tmpl) renders a [connection string](templates.md#postgresql-connection-strings) for every kind of host.

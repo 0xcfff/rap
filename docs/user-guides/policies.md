@@ -34,7 +34,7 @@ parameters:
 
 - A file holds exactly one policy. Unknown fields are errors, as in all files of `rap`.
 - Bindings and policies find a policy by its [address, file or short name](references.md), never by its ID. The ID does not have to match the file name.
-- Two policies of one chain cannot have the same ID. If different bindings use two different policies with the same ID, `validate` and `seal` warn.
+- Two policies of one chain cannot have the same ID. If different bindings use two different policies with the same ID, `validate` and `seal` warn. `validate` also compares the policies that are given to it.
 - Templates get [both](templates.md#data). They are readable for everyone in a [profile](profiles.md).
 - Put expressions in quotes. YAML reads `{{` without them as the start of a map.
 
@@ -98,6 +98,17 @@ There are no functions, conditions, environment variables or resolvers. A policy
 - An expression that is the whole value keeps its type: `'{{ .methods }}'` is a list.
 - Inside other text it becomes text: `'{{ .region }}.orders.example.com'`. A list or object cannot be used there.
 - A default can use only `{{ .id }}` and `{{ (var "name").default }}`.
+
+### A value in a part of a host or path
+
+A policy that writes `{{ .region }}.orders.example.com` leaves the region open, not the host. So a value that fills only a part of a host or path must stay inside that part:
+
+| Part of | The value cannot have |
+| --- | --- |
+| a host, also of a database | anything but letters, digits, `-`, `_` and `.`; no `..` |
+| a path in `paths` or `in` | `/`, `\`, `*`, `?`, `#`, `<` or `>`, not even encoded; it cannot make the parts `.` and `..` |
+
+This holds for a value from a binding, a default, another policy and a profile. To leave more open, make the variable the whole value: `hosts: ['{{ .host }}']` takes any host, and `paths: '{{ .paths }}'` any list of paths. For two parts of a path use two variables: `/{{ .group }}/{{ .project }}/*`.
 
 ## Secrecy
 
@@ -167,7 +178,7 @@ $ echo $?
 
 - `rap show POLICY` checks it and shows what is open and which requests it allows.
 - `rap show POLICY --set name=value` fills a string, number or boolean variable for a try. Secrets are allowed here but land in the history of your shell: use made-up ones.
-- `rap validate POLICY...` checks several. It also warns of variables under `vars` that nothing uses. With `--bindings` it looks for them in every policy of the bindings.
+- `rap validate POLICY...` checks several. It also warns of variables under `vars` that nothing uses, in these policies and in those they extend, and of different policies with the same ID. With `--bindings` it looks at the policies of the bindings too.
 
 ```console
 $ rap show ./team-orders.yaml --set account=made-up --set key=made-up
@@ -187,5 +198,6 @@ Rules
 | `is sealed by {file} and cannot be changed`, `is fixed by ...` | An earlier policy has decided. Change that policy, or use another. |
 | `unknown variable; the open ones are ...` | A wrong name under `parameters`. |
 | `not a valid expression` | Something other than the four expressions above. |
+| `{name} fills only a part of this host`, `... of this path` | The value of the variable has a character that would lead [out of its part](#a-value-in-a-part-of-a-host-or-path). |
 | `is also the ID of {file}, which this policy extends` | Two policies of the chain have the same `id`, often after copying a file. |
 | `cycle: ...` | A policy extends itself through others. |

@@ -161,7 +161,7 @@ If it returns false for one, `Seal` fails with the error of each refused case. `
 | Describe a policy: ID, title, what is open and fixed | `Engine.Describe` | `show`, `validate` |
 | Read bindings from files | `Engine.LoadBindings` | every command with `--bindings` |
 | Check bindings without reading secrets | `Engine.Resolve` with `SkipSecrets` | `show`, `validate` |
-| Find what is valid but likely wrong | `Warnings`; `Description.Unused` for a policy | `validate` |
+| Find what is valid but likely wrong | `Warnings`, for resolved bindings and for what `Describe` returns | `validate` |
 | Get the values of bindings | `Engine.Resolve` with `ReadSecrets` or `FakeSecrets` | `render` |
 | Fill a template | `Engine.Render` | `render` |
 | Fill the cache | `Engine.Fetch` | `fetch` |

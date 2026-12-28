@@ -67,7 +67,7 @@ rap validate: warning: reports.yaml:8: bindings[1]: binding "admin" and binding 
 valid: 2 bindings
 ```
 
-The same host with other methods or paths is fine. For a token with an [exact place in the path](policy-reference.md#the-exact-place-in-the-path) only the paths with the token count. Hosts are compared without upper case, and without a port they have port 443. A value that only a pointer tells, a secret, and a variable that is still open are not compared.
+The same host with other methods or paths is fine. For a token with an [exact place in the path](policy-reference.md#the-exact-place-in-the-path) only the paths with the token count. Hosts are compared without upper case, and without a port they have port 443. In paths, `%61` is the same as `a`. A value that only a pointer tells, a secret, and a variable that is still open are not compared.
 
 ## Pointers and plain values
 
@@ -78,7 +78,7 @@ A value that starts with the scheme of a known resolver, such as `env://`, is a 
 - For a number or boolean variable the text behind the pointer is converted.
 - Each pointer is read once in a run, even if several bindings use it.
 
-In `core.render.secrets` a mistyped scheme makes a plain value of a pointer, and that value becomes the secret. `rap` warns if the scheme has no resolver:
+In `core.render.secrets` a mistyped scheme makes a plain value of a pointer, and that value becomes the secret. `rap` warns if the scheme has no resolver, also for `ENV://`, as schemes are in lower case:
 
 ```yaml
 # signing.yaml

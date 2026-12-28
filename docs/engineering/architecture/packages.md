@@ -4,7 +4,7 @@ Where a piece of code belongs, which package may import which, and where a part 
 
 ## Dependencies
 
-An arrow means "imports". `internal/diag` is left out: `rap` and every package in `internal/` except `internal/git` and `internal/sopsfile` import it, and it imports none of them. `internal/gittest` and `internal/sopscompat` are only for specs.
+An arrow means "imports". `internal/diag` is left out: `rap` and every package in `internal/` except `internal/git` and `internal/sopsfile` import it, and it imports none of them. So is `internal/paths`, for `rap`, `internal/cli`, `internal/document` and `internal/source`. `internal/gittest` and `internal/sopscompat` are only for specs.
 
 ```mermaid
 flowchart TD
@@ -27,7 +27,7 @@ flowchart TD
   resolve --> document
 ```
 
-`internal/policy` and `internal/resolve` do not know each other; package `rap` connects them. Apart from `internal/diag`, `internal/cli` reaches the other packages only through `rap`, so everything the command does is available to users of the library.
+`internal/policy` and `internal/resolve` do not know each other; package `rap` connects them. Apart from `internal/diag` and `internal/paths`, `internal/cli` reaches the other packages only through `rap`, so everything the command does is available to users of the library.
 
 ## Responsibilities
 
@@ -42,6 +42,7 @@ flowchart TD
 | `internal/resolve` | How a pointer is read. | When it is read: package `rap`. |
 | `internal/render` | What a template can see and call. | Reading files: package `rap`. |
 | `internal/sopsfile` | The SOPS form of a profile: what is encrypted, for which kinds of keys. | Age keys: the SOPS library. What a profile means: package `rap`. |
+| `internal/paths` | What a relative path means: always from the real current folder, never from `$PWD`, which can lead through links. Use it in place of `filepath.Abs` and `os.Getwd`. Which names count as YAML files. | What the path is for. |
 | `internal/diag` | The form of errors about users' files. | — |
 
 ## Seams
@@ -70,9 +71,11 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 
 ## Search by ID
 
-- The search never hides a possible second policy with the ID. `source.Loader.Find` reports what it has not seen in `Result.Unseen`, and `FindPolicy` makes a warning or a part of the error of it. A new reason to skip something belongs there too.
+- The search never hides a possible second policy with the ID. `source.Loader.Find` reports what it has not seen in `Result.Unsearched`, `Unversioned` and `Unseen`, and `FindPolicy` makes a warning or a part of the error of it. A new reason to skip something belongs there too.
 - `document.PolicyIDs` reads only the IDs in files of other people, so a mistake elsewhere in a file matters only if it is the one looked for.
 - The address of `std` is only in `internal/source`. Settings and options can give it a default version, and `document.Std` marks the one prefix without an address. `expand` never looks at default versions: a reference without a version stays an error.
+- `Find` also searches a source that another settings file has replaced. Otherwise the settings of a repository could make a policy of the user disappear and offer one with the same ID. The doc comment has the exceptions.
+- `std` is left out of the warnings for an ID that does not start with `std.`. `go test ./policies` makes sure that the ID of each of its policies does, and its default version is a tag, which nobody else can make. Keep both.
 - `git.NoVersionError` tells "the repository does not have this tag" from "nobody knows". Only the first lets a search skip a source without a word.
 - The cache is trusted. `cacheDir` is therefore refused in every settings file except the user's own.
 
@@ -82,11 +85,15 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - `document.SecretValue` holds a secret given in code behind a function, because `fmt` prints the unexported fields of a struct that contains it. The evaluator takes it as a pointer that is resolved already: it asks `policy.Pointers` whether to use the value or a stand-in.
 - `diag.Source.InCode` marks a binding without a file. Its `File` is then `binding "{id}"`; a message that says where a binding is has to look at the mark.
 
+## Values in a part of a host or path
+
+`fill.go` in `internal/policy` limits what a variable can put into a part of a host or path. `value.substitute` notes the name and the text of each such value, and `corePolicy.check` looks at them wherever a binding is evaluated, so also for a profile. A new parameter with a host or path needs its line in `checkFills`. The error names the variable and never the value.
+
 ## Values that are not read
 
 `validate`, `show` and `--fake-secrets` read no pointer. The evaluator marks what a stand-in feeds, also as part of a text, and leaves it out of every check of content. A new check has to do this too: in `internal/policy/core.go`, use `checkKnown` or `canCheck`. A run that reads the values checks all of them.
 
-The text `<token>` in a path is the only placeholder in a value. `place.go` in `internal/policy` holds everything about it: the check of `in[].path`, its relation to `paths`, and the comparison of paths for `Warnings`. No other package fills it in; that is up to the reader of a rendered file.
+The text `<token>` in a path is the only placeholder in a value. `place.go` in `internal/policy` holds everything about it: the check of `in[].path`, its relation to `paths`, and the comparison of paths for `Warnings`. No package puts the token there; that is up to the reader of a rendered file. `rules.go` in `internal/cli` knows the text too, but only replaces it with the name of the token for what `show` prints.
 
 `policy.Warnings` compares bindings only by what is known without reading. `Seal` therefore evaluates every binding once more with `SkipSecrets`: a warning cannot show a value that was read, and `validate` and `seal` give the same ones. The defaults of a partial binding do not count, as somebody can still replace them.
 
@@ -95,6 +102,7 @@ The text `<token>` in a path is the only placeholder in a value. `place.go` in `
 `show` builds its rules in `rules.go` of `internal/cli` from what the library gives: `Description` and `ResolvedBinding` have the parameters of the core policy with `{{ .name }}` for each open variable. A parameter that is missing there is the open variable of its own name. There is no public renderer; the layout can change.
 
 - A new core policy, or a new field of one, needs its form in `rules.go`. What is fixed and not visible in the request goes on a line below it.
+- The addresses must not be narrower than `paths`, which is what a template gets.
 - Every line goes through `printable`, as policies and names can come from others.
 
 ## Profiles

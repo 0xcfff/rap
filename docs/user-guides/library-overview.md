@@ -1,6 +1,6 @@
 # Library at a glance
 
-Package `github.com/0xcfff/rap`. The command `rap` is a thin layer over it. Details: [library.md](library.md).
+The public API of `rap` on one page, for programmers who want to know which type or function they need. Package `github.com/0xcfff/rap`. The command `rap` is a thin layer over it. Details: [library.md](library.md).
 
 ## Concepts
 

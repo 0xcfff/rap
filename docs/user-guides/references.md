@@ -19,7 +19,7 @@ They work in `policy` of a binding, in `extends` of a policy, and as arguments o
 
 ## Versions
 
-A version is a tag or a full commit ID. A branch or a short commit ID is an error. The owner of a repository can move a tag; a commit never changes. Use a commit if you do not trust the owner to leave the tags alone.
+A version is a tag or a full commit ID. A branch or a short commit ID is an error. The owner of a repository can move a tag; a commit never changes. Use a commit if you do not trust the owner to leave the tags alone. But check where a commit ID that somebody gives you comes from: GitHub serves the commits of every fork under the address of the original repository too.
 
 `rap` has no lock file.
 
@@ -97,7 +97,7 @@ github.com/acme/infra//access/policies/crm-database.yaml@v1.2.0 -> core.db.postg
 
 `core` cannot be redefined. `std` stands for the [standard policies](policy-reference.md#standard-policies) of `rap`. Their tags are named `policies/vX.Y.Z`, but a reference has only `vX.Y.Z`. No such tag exists yet.
 
-The address of `std` cannot be changed, but it can get a default version, `vX.Y.Z` or a full commit ID. `rap` brings none of its own:
+The address of `std` cannot be changed, but it can get a default version, `vX.Y.Z`. A commit ID is an error here: it could be from a fork, and the settings of a repository could pass off any policy as one of `std`. `rap` brings no version of its own:
 
 ```yaml
 sources:
@@ -118,8 +118,10 @@ The settings of a repository win here too, so they can choose another version of
 - Only the folder itself is searched, not those in it. No version is guessed, and a branch is an error.
 - What is missing in the cache is downloaded. If a lookup path has the ID, only what is in the cache already is searched too.
 - An ID in several places is an error that names them all: otherwise a repository could replace a policy by using its ID. The same file, or the same path in the same commit, is one place.
-- If the ID is found, a warning names each place that may have it too: a source that cannot be reached or is not in the cache, a file whose ID cannot be read, and the source `acme` without a default version for an ID that starts with `acme.`. If it is not found, the error names them.
-- A broken file in a lookup path is an error. In a source it is one only if it has the ID.
+- If the settings of a repository define a source that your own have too, both are searched. If they only name another tag of the same folder and the ID is there, that one counts. With a commit ID in place of the tag, both count.
+- If the ID is found, one warning names all sources that were not searched: those without a default version, and those that cannot be reached or are not in the cache. Another one names each file whose ID cannot be read. If the ID is not found, the error names them.
+- The IDs of all `std` policies start with `std.`, so for another ID there is no warning about `std`.
+- A broken policy in a lookup path is an error, and so is a file that is not valid YAML. Bindings and other files there are not checked. In a source a broken file is an error only if it has the ID.
 
 ## Policies in repositories
 

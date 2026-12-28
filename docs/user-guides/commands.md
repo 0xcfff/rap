@@ -54,9 +54,9 @@ valid: 3 bindings, 2 policies
 
 What is valid but likely wrong is a warning; the exit code stays 0:
 
-- a variable that a policy declares and never uses, in the given policies and in every policy that a binding uses, also through `extends`
+- a variable that a policy declares and never uses, in every policy that is given or that a binding uses, also through `extends`
 - two bindings that can match [the same request](bindings.md#two-bindings-for-one-request)
-- two different policies with [the same `id`](policies.md#a-policy-file) that different bindings use; two versions of one file in Git are not different
+- two different policies with [the same `id`](policies.md#a-policy-file) that are given or that different bindings use, also through `extends`; two versions of one file in Git are not different
 - a binding to `core.render.secrets` without parameters
 - a folder or a list [without bindings](bindings.md#several-bindings)
 - a secret in `core.render.secrets` that looks like [a pointer without a resolver](bindings.md#pointers-and-plain-values)
@@ -91,6 +91,7 @@ Rules
 - `Inputs` are the variables that are still open, the required ones first.
 - A rule has the methods, `ANY` for all of them, the address, and the places of the secret below. More addresses of the same rule are aligned below the first.
 - `<name>` is the value of an open variable. A secret with a value is never printed: it is `<token>`, `<password>` or the name of the parameter that it is in. Other values behind pointers are `<env://NAME>`.
+- The addresses are all that the rule allows. If they are wider than the exact place of a token in the path, that place is on a line below.
 - `or` starts another place where the secret may be. `or no token` means that a request without it is allowed too: `require: false`.
 - A database is a connection URL. `core.render.secrets` has only names.
 
@@ -152,7 +153,7 @@ Refuses to print to a terminal.
 
 `rap fetch [POLICY...] [--bindings PATH] [--template ADDRESS]`
 
-Downloads what is named, with everything it extends, and checks whether tags have moved. At least one of the three is required. `--template` can be repeated. It refuses `--offline`; `rap validate --offline` checks policies and bindings against the cache. [More](references.md#downloads-and-the-cache)
+Downloads what is named, with everything it extends, and checks whether tags have moved. At least one of the three is required. `--template` can be repeated. A local file must exist, also as a template: an address without `//` looks like one. It refuses `--offline`; `rap validate --offline` checks policies and bindings against the cache. [More](references.md#downloads-and-the-cache)
 
 ## version
 

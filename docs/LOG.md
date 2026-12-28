@@ -173,3 +173,15 @@ Options for lookup paths, sources and resolver functions; `FindPolicy` searches 
 ## [2026-12-28] change | user-guides/{references,commands,library}.md
 
 `rap show --id` searches a policy by its ID, so lookup paths and default versions serve the command too.
+
+## [2026-12-28] change | user-guides/{policies,policy-reference}.md, engineering/architecture/packages.md
+
+A variable that fills only a part of a host or path cannot add another host, port, part of a path or wildcard.
+
+## [2026-12-28] change | user-guides/references.md, engineering/architecture/packages.md
+
+The search by ID covers replaced sources and names those that were not searched; the default version of `std` is a tag; commits can come from forks.
+
+## [2026-12-28] change | user-guides/{commands,bindings,policies,library,library-overview}.md, engineering/architecture/packages.md
+
+What `validate` compares, what `show` prints for wide `paths`, `fetch` with a missing local template; the package `internal/paths`; who knows `<token>`.
