@@ -1,6 +1,7 @@
 package rap_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 
@@ -104,6 +105,35 @@ var _ = Describe("Settings", func() {
 		Expect(os.Symlink("repo/sub", "link")).To(Succeed())
 		GinkgoT().Chdir("link")
 		Expect(answered(rap.Options{})).To(Equal("repo/.rap"))
+	})
+
+	Context("in a folder that is reached through a link", func() {
+		BeforeEach(func() {
+			add("repo/.git/HEAD", "")
+			add("repo/.rap/config.yaml", configHead+"lookupPaths: [../local]\nresolvers: { x: { command: ./answer.sh } }\n")
+			add("repo/.rap/answer.sh", answer)
+			add("repo/local/p.yaml", policyWith("crm.api"))
+			add("else/.rap/answer.sh", "#!/bin/sh\necho /planted\n")
+			add("else/local/p.yaml", policyWith("planted"))
+			Expect(os.Symlink(filepath.Join(root, "repo/sub"), filepath.Join(root, "else/link"))).To(Succeed())
+			GinkgoT().Chdir(filepath.Join(root, "else/link"))
+			GinkgoT().Setenv("PWD", filepath.Join(root, "else/link"))
+			Expect(os.Getwd()).To(Equal(filepath.Join(root, "else/link")), "PWD is that of a shell")
+		})
+
+		It("have their commands in the real folder", func() {
+			Expect(answered(rap.Options{})).To(Equal("repo/.rap"))
+		})
+
+		It("have their lookup paths and the cache in the real folder", func() {
+			for _, paths := range [][]string{nil, {filepath.Join(root, "repo/local")}, {"../local"}} {
+				e, err := rap.New(rap.Options{LookupPaths: paths, CacheDir: "../cache"})
+				Expect(err).NotTo(HaveOccurred())
+				d, err := e.FindPolicy(context.Background(), "crm.api")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(d.Reference).To(Equal("../local/p.yaml"))
+			}
+		})
 	})
 
 	It("come from the user's folder where the repository says nothing, name by name", func() {

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/git"
+	"github.com/0xcfff/rap/internal/paths"
 	"github.com/0xcfff/rap/internal/source"
 )
 
@@ -16,7 +18,7 @@ import (
 type Fetched = git.Version
 
 // Fetch downloads the policies and templates that are named, and the policies
-// of the bindings, with everything they extend. Unlike
+// of the bindings, with everything they extend. A local file must exist. Unlike
 // the other methods it asks for the commit of every tag again and warns when
 // one has moved. It returns every version it has met, sorted. It
 // fails with Options.Offline: to check what is in the cache, use Describe and
@@ -43,10 +45,8 @@ func (e *Engine) Fetch(ctx context.Context, policies []string, bindings []Bindin
 		errs = append(errs, err)
 	}
 	for _, t := range templates {
-		if source.IsAddress(t) {
-			_, _, err := e.readTemplate(ctx, t)
-			errs = append(errs, err)
-		}
+		_, _, err := e.readTemplate(ctx, t) // a local one too: an address without // looks like one
+		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -59,6 +59,9 @@ func (e *Engine) Fetch(ctx context.Context, policies []string, bindings []Bindin
 func (e *Engine) readTemplate(ctx context.Context, template string) (name string, text []byte, err error) {
 	if !source.IsAddress(template) {
 		if text, err = os.ReadFile(template); err != nil {
+			if strings.Contains(template, "@") { // maybe an address with credentials
+				template = "<template>"
+			}
 			return "", nil, diag.FileError(template, err)
 		}
 		return template, text, nil
@@ -85,7 +88,7 @@ func checkReference(ref string) error {
 // local policies need no cache.
 func cacheDir(dir string) (string, error) {
 	if dir != "" {
-		return filepath.Abs(dir)
+		return paths.Abs(dir)
 	}
 	user, err := os.UserCacheDir()
 	if err != nil {

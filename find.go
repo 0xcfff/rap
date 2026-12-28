@@ -13,6 +13,7 @@ import (
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
 	"github.com/0xcfff/rap/internal/git"
+	"github.com/0xcfff/rap/internal/paths"
 	"github.com/0xcfff/rap/internal/policy"
 	"github.com/0xcfff/rap/internal/source"
 )
@@ -142,14 +143,7 @@ func sameFile(a, b string) bool {
 // localReference returns the path of a file as a reference from the current
 // folder.
 func localReference(file string) (string, error) {
-	here, err := os.Getwd()
-	if err != nil {
-		return "", errors.New("the current folder cannot be read")
-	}
-	path, err := filepath.Abs(file)
-	if err == nil {
-		path, err = filepath.Rel(here, path)
-	}
+	path, err := paths.Rel(file)
 	if err != nil {
 		return "", &diag.Error{File: file, Reason: "cannot be named from the current folder"}
 	}

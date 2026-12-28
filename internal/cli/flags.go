@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/0xcfff/rap"
+	"github.com/0xcfff/rap/internal/paths"
 )
 
 // file is a flag with a path. An empty one is refused: it comes from a shell
@@ -83,7 +84,7 @@ func (in *input) files() []string {
 		names = append(names, path)
 		entries, _ := os.ReadDir(path) // none for a file; reading it later reports other problems
 		for _, e := range entries {
-			if ext := filepath.Ext(e.Name()); ext == ".yaml" || ext == ".yml" {
+			if paths.IsYAML(e.Name()) {
 				names = append(names, filepath.Join(path, e.Name()))
 			}
 		}

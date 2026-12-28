@@ -164,14 +164,18 @@ func PolicyIDs(name string, data []byte) ([]string, error) {
 	}
 	var ids []string
 	for _, r := range roots {
-		kind, _ := r.data["kind"].(string)
-		// Also with a mistake in the kind it was meant as something of rap.
-		isPolicy := kind == kindPolicy || r.data["apiVersion"] == APIVersion && !slices.Contains(otherKinds, kind)
-		if id, ok := r.data["id"].(string); ok && isPolicy {
+		if id, ok := r.data["id"].(string); ok && isPolicy(r) {
 			ids = append(ids, id)
 		}
 	}
 	return ids, nil
+}
+
+// isPolicy reports whether a document is meant as a policy. One of rap with a
+// mistake in its kind may be.
+func isPolicy(r root) bool {
+	kind, _ := r.data["kind"].(string)
+	return kind == kindPolicy || r.data["apiVersion"] == APIVersion && !slices.Contains(otherKinds, kind)
 }
 
 var policyID = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`)

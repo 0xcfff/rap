@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -102,6 +103,22 @@ var _ = Describe("render", func() {
 			Expect(code).To(Equal(0))
 			Expect(stdout).To(Equal("telegram=fake-telegram-token\n"))
 		})
+	})
+
+	It("writes to the folder that a path means, also through links", func() {
+		write(map[string]string{"b.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\n", "t.tmpl": "new", "real/sub/x": "", "else/x": "", "real/out": "old", "else/out": "other"})
+		here, err := os.Getwd()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(os.Symlink("../real/sub", "else/link")).To(Succeed())
+		args := []string{"render", "--bindings", here + "/b.yaml", "--template", here + "/t.tmpl", "--output"}
+		succeed(append(args, "else/link/../out")...)
+		Expect([]string{read("real/out"), read("else/out")}).To(Equal([]string{"new", "other"}))
+
+		Expect(os.WriteFile("real/out", []byte("old"), 0o600)).To(Succeed())
+		GinkgoT().Chdir(filepath.Join(here, "else", "link"))
+		GinkgoT().Setenv("PWD", filepath.Join(here, "else", "link")) // as a shell does
+		succeed(append(args, "../out")...)
+		Expect([]string{read(here + "/real/out"), read(here + "/else/out")}).To(Equal([]string{"new", "other"}))
 	})
 
 	Context("with --output", func() {

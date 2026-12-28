@@ -14,6 +14,7 @@ import (
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
+	"github.com/0xcfff/rap/internal/paths"
 	"github.com/0xcfff/rap/internal/source"
 )
 
@@ -46,10 +47,8 @@ type lookupPath struct {
 // shown returns the path for messages.
 func (p lookupPath) shown() string {
 	if p.relative {
-		if here, err := os.Getwd(); err == nil {
-			if path, err := filepath.Rel(here, p.path); err == nil {
-				return path
-			}
+		if path, err := paths.Rel(p.path); err == nil {
+			return path
 		}
 	}
 	return p.path
@@ -127,7 +126,7 @@ func (s *settings) addLookup(c *document.Config, folder string) error {
 		if relative {
 			p = filepath.Join(folder, p)
 		}
-		abs, err := filepath.Abs(p)
+		abs, err := paths.Abs(filepath.Clean(p))
 		if err != nil {
 			return err
 		}
@@ -207,12 +206,9 @@ func (s *settings) resolvers() map[string]document.ExternalResolver {
 // The path is relative to the current folder, as in other messages.
 func repositorySettingsFile() string {
 	here := filepath.FromSlash(repositorySettings)
-	start, err := os.Getwd()
-	if err != nil {
-		return here
-	}
 	// Folders above a link are not those of the repository.
-	if start, err = filepath.EvalSymlinks(start); err != nil {
+	start, err := paths.Here()
+	if err != nil {
 		return here
 	}
 	nearest := ""
@@ -266,7 +262,7 @@ func locateCommands(c *document.Config, file string) error {
 		if filepath.IsAbs(r.Command) || !strings.ContainsFunc(r.Command, func(c rune) bool { return c == '/' || c == filepath.Separator }) {
 			continue
 		}
-		command, err := filepath.Abs(filepath.Join(filepath.Dir(file), r.Command))
+		command, err := paths.Abs(filepath.Join(filepath.Dir(file), r.Command))
 		if err != nil {
 			return err
 		}

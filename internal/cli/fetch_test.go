@@ -136,7 +136,15 @@ Rules
 	})
 
 	It("has nothing to fetch when everything is local", func() {
+		Expect(os.WriteFile("x.tmpl", nil, 0o644)).To(Succeed())
 		Expect(succeed("fetch", "core.http.bearer", "--template", "./x.tmpl")).To(Equal("nothing to fetch: everything is local\n"))
+	})
+
+	It("does not take an address without // for a local template", func() {
+		for _, command := range [][]string{{"fetch"}, {"render", "--fake-secrets", "--bindings", writeBinding()}} {
+			failWith(infra+"/x.tmpl: no such file or directory", append(command, "--template", infra+"/x.tmpl")...)
+			failWith("<template>: no such file or directory", append(command, "--template", "user:s3cret@github.com/acme/infra/x.tmpl")...)
+		}
 	})
 
 	It("refuses fetch without arguments", func() {

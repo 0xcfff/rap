@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/0xcfff/rap/internal/diag"
+	"github.com/0xcfff/rap/internal/paths"
 )
 
 var errTerminal = usagef("does not print secrets to a terminal; use --output with a file or a pipe, or try it with --fake-secrets")
@@ -114,15 +115,17 @@ func keepInputs(inv *Invocation, output string, inputs []string) error {
 // does not have to exist. isDescriptor says that they lead through an open file
 // of a process, as /dev/stdout does.
 func followLinks(path string) (target string, isDescriptor bool, err error) {
-	if target, err = filepath.Abs(path); err != nil {
+	if target, err = paths.Abs(path); err != nil {
 		return "", false, err
 	}
 	for range 40 { // as many as Linux follows
-		folder, err := filepath.EvalSymlinks(filepath.Dir(target))
+		// filepath.Dir and Join would shorten "link/..", which is another folder.
+		folder, name := filepath.Split(target)
+		folder, err := filepath.EvalSymlinks(folder)
 		if err != nil {
 			return "", false, err
 		}
-		target = filepath.Join(folder, filepath.Base(target))
+		target = filepath.Join(folder, name)
 		if folder == "/dev/fd" || strings.HasPrefix(folder, "/proc/") {
 			return target, true, nil
 		}
@@ -131,7 +134,7 @@ func followLinks(path string) (target string, isDescriptor bool, err error) {
 			return target, false, nil
 		}
 		if !filepath.IsAbs(link) {
-			link = filepath.Join(folder, link)
+			link = folder + string(filepath.Separator) + link
 		}
 		target = link
 	}

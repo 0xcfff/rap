@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 
 	"github.com/0xcfff/rap/internal/diag"
+	"github.com/0xcfff/rap/internal/paths"
 )
 
 // LoadBindings reads the bindings in the given files and folders, in order.
@@ -31,8 +33,8 @@ func LoadBindings(paths []string, warn func(message string)) ([]Binding, error) 
 	return l.bindings, nil
 }
 
-// LoadPolicies reads the policies in the *.yaml and *.yml files of a folder.
-// Other documents are checked and left out, as LoadBindings does.
+// LoadPolicies reads the policies in the *.yaml and *.yml files of a folder. It
+// checks nothing about other documents, as they cannot have the ID of a policy.
 func LoadPolicies(folder string) ([]*Policy, error) {
 	info, err := os.Stat(folder)
 	if err != nil {
@@ -41,15 +43,59 @@ func LoadPolicies(folder string) ([]*Policy, error) {
 	if !info.IsDir() {
 		return nil, &diag.Error{File: folder, Reason: "is not a folder"}
 	}
-	l := loader{seen: map[string]string{}, warn: func(string) {}}
-	l.path(folder)
-	return l.policies, errors.Join(l.errs...)
+	var policies []*Policy
+	errs := inFolder(folder, func(file string) error {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return diag.FileError(file, err)
+		}
+		roots, err := parse(file, data)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(roots, isPolicy) {
+			return nil
+		}
+		if len(roots) > 1 {
+			return severalInPolicyFile(roots)
+		}
+		p, err := readOne(roots[0], kindPolicy, readPolicy)
+		if err == nil {
+			policies = append(policies, p)
+		}
+		return err
+	})
+	return policies, errors.Join(errs...)
+}
+
+// inFolder calls read for each *.yaml and *.yml file of a folder and returns the
+// problems.
+func inFolder(folder string, read func(file string) error) []error {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return []error{diag.FileError(folder, err)}
+	}
+	var errs []error
+	for _, e := range entries {
+		if !paths.IsYAML(e.Name()) {
+			continue
+		}
+		file := filepath.Join(folder, e.Name())
+		// Stat follows symbolic links, as in mounted Kubernetes volumes.
+		if info, err := os.Stat(file); err != nil {
+			errs = append(errs, diag.FileError(file, err))
+		} else if !info.IsDir() {
+			if err := read(file); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errs
 }
 
 // loader collects the bindings and the problems of a run.
 type loader struct {
 	bindings []Binding
-	policies []*Policy         // valid or not
 	seen     map[string]string // binding ID to position
 	errs     []error
 	warn     func(string)
@@ -68,24 +114,12 @@ func (l *loader) path(path string) {
 		}
 		return
 	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		l.fail(path, err)
-		return
-	}
 	bindings, problems, empty := len(l.bindings), len(l.errs), l.empty
-	for _, e := range entries {
-		if ext := filepath.Ext(e.Name()); ext != ".yaml" && ext != ".yml" {
-			continue
-		}
-		file := filepath.Join(path, e.Name())
-		// Stat follows symbolic links, as in mounted Kubernetes volumes.
-		if info, err := os.Stat(file); err != nil {
-			l.fail(file, err)
-		} else if !info.IsDir() {
-			l.file(file)
-		}
-	}
+	errs := inFolder(path, func(file string) error {
+		l.file(file)
+		return nil
+	})
+	l.errs = append(l.errs, errs...)
 	// With other problems, the bindings may be in a file that cannot be read. An
 	// empty list has its own warning.
 	if len(l.bindings) == bindings && len(l.errs) == problems && l.empty == empty {
@@ -127,7 +161,7 @@ func (l *loader) file(path string) (found, ok bool) {
 				l.errs = append(l.errs, severalInPolicyFile(roots))
 				return found, false
 			}
-			l.policies = append(l.policies, readPolicy(f))
+			readPolicy(f)
 		case kindConfig:
 			readConfig(f)
 		case kindProfile: // checked by the commands that read profiles
