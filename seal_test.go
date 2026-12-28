@@ -949,6 +949,81 @@ bindings:
 		})
 	})
 
+	// The second party adds a secret; the first one may have said where it goes.
+	Describe("with hosts that values decide about", func() {
+		var warnings []string
+		reads := 0
+		const (
+			head   = bindingHead + "id: x\npolicy: ./p.yaml\n"
+			region = policyHead + "id: p\nextends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: ['{{ .region }}.example.com'], header: '{{ var \"header\" }}' }\n"
+			fixed  = policyHead + "id: p\nextends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: [eu.example.com], header: '{{ .region }}' }\n"
+			comes  = "b.yaml:4: policy: the secrets that this binding adds go to "
+			from   = ": values in a.yaml.profile say so, and your policy leaves it open"
+			differ = "differs from the final value in a.yaml.profile in where the secrets go: to "
+		)
+		complete := func(policyA, a, policyB, b string) error {
+			GinkgoHelper()
+			write(map[string]string{"p.yaml": policyA, "a.yaml": head + "resolve: partial\nparameters: { " + a + " }\n", "b.yaml": head + "resolve: partial\nparameters: { " + b + " }\n"})
+			public = key("key.txt")
+			first := seal(engine(map[string]string{"HOST": "s3cret-host"}), to(public), "a.yaml")
+			Expect(os.WriteFile("p.yaml", []byte(policyB), 0o600)).To(Succeed())
+			warnings, reads = nil, 0
+			e, err := rap.New(rap.Options{
+				Warn:      func(m string) { warnings = append(warnings, m) },
+				LookupEnv: func(string) (string, bool) { reads++; return "s3cret-of-b", true },
+			})
+			Expect(err).NotTo(HaveOccurred())
+			o := completing(first)
+			o.Recipients = []string{public}
+			_, err = sealFiles(e, o, "b.yaml")
+			return err
+		}
+
+		DescribeTable("warn that they come from the first party", func(policy, a, b, hosts string) {
+			Expect(complete(policy, a, policy, b)).To(Succeed())
+			Expect(warnings).To(Equal([]string{comes + hosts + from}))
+		},
+			Entry("a part of a host", region, "region: eu", "token: env://KEY", "eu.example.com"),
+			Entry("the hosts of a core policy", strings.Replace(region, "['{{ .region }}.example.com']", "'{{ var \"hosts\" }}'", 1), "hosts: [b.example.com, a.example.com]", "token: env://KEY", "a.example.com, b.example.com"),
+			Entry("with a pointer for it, which is not read", region, "region: eu", "token: env://KEY, region: env://REGION", "eu.example.com"),
+			Entry("a secret in a host", strings.Replace(region, "extends", "vars: { region: { secret: true } }\nextends", 1), "region: env://HOST", "token: env://KEY", "{{ .region }}.example.com"),
+			Entry("the port of a database", policyHead+"id: p\nextends: core.db.postgres\nparameters: { host: db.example.com, port: '{{ var \"port\" }}', database: d, username: u, password: '{{ var \"password\" }}' }\n",
+				"port: 5433", "password: env://KEY", "db.example.com:5433"),
+			Entry("a rule", policyHead+"id: p\nextends: core.http.token\nparameters: { token: '{{ var \"token\" }}', rules: [{ host: a.example.com }, { host: '{{ .h }}' }] }\n",
+				"h: b.example.com", "token: env://KEY", "a.example.com, b.example.com"),
+		)
+
+		DescribeTable("say nothing", func(policyA, a, policyB, b string) {
+			Expect(complete(policyA, a, policyB, b)).To(Succeed())
+			Expect(warnings).NotTo(ContainElement(ContainSubstring("that this binding adds")))
+		},
+			Entry("if the own policy fixes them", fixed, "region: X-Key", fixed, "token: env://KEY"),
+			Entry("if only the own policy fixes them", region, "region: eu, header: X-Key", strings.Replace(fixed, "{{ .region }}", "X-Key", 1), "token: env://KEY"),
+			Entry("if the second party gives them", region, "header: X-Key", region, "token: env://KEY, region: eu"),
+			Entry("if it gives the same value", region, "region: eu", region, "token: env://KEY, region: eu"),
+			Entry("if it adds no secret", region, "region: eu", region, "header: X-Key"),
+		)
+
+		DescribeTable("refuse another value than the first party gave, and name both hosts", func(policy, a, b, field, hosts string) {
+			err := complete(policy, a, policy, b)
+			expectProblem(err, "b.yaml", field, differ+hosts)
+			Expect(warnings).To(BeEmpty())
+			Expect(reads).To(BeZero())
+		},
+			Entry("a part of a host", region, "region: eu", "token: env://KEY, region: us", "parameters.region", "eu.example.com with that one, to us.example.com with yours"),
+			Entry("without a secret", region, "region: eu", "region: us", "parameters.region", "eu.example.com with that one, to us.example.com with yours"),
+			Entry("one host more", strings.Replace(region, "['{{ .region }}.example.com']", "'{{ var \"hosts\" }}'", 1), "hosts: [a.example.com]", "hosts: [a.example.com, b.example.com], token: env://KEY",
+				"parameters.hosts", "a.example.com with that one, to a.example.com, b.example.com with yours"),
+		)
+
+		It("only warn of another value that gives the same hosts, or that is no part of a host", func() {
+			hosts := strings.Replace(region, "['{{ .region }}.example.com']", "'{{ var \"hosts\" }}'", 1)
+			Expect(complete(hosts, "hosts: [a.example.com, b.example.com], header: X-A", hosts, "hosts: [B.example.com, 'a.example.com:443'], header: X-B, token: env://KEY")).To(Succeed())
+			const unused = ": differs from the value in a.yaml.profile, which is final: yours is not used"
+			Expect(warnings).To(Equal([]string{"b.yaml:6: parameters.header" + unused, "b.yaml:6: parameters.hosts" + unused}))
+		})
+	})
+
 	// The checksum does not cover the recipients: whoever passes the first
 	// profile on can put in others.
 	Describe("take their recipients from the first profile", func() {

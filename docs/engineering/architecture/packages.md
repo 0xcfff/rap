@@ -88,6 +88,8 @@ Specs that cover behaviour across packages use one of two seams: the public pack
 - A partial binding names its policy by the address in `policies`. That is repository, path and commit for Git; a local policy is called by its file name.
 - `Seal` compares the policies in a first profile with those that the second party's bindings name, and never loads an address that only the profile names: that would let the profile choose a server to connect to. If two versions differ, `policy.Evaluator.Outline` evaluates both with the same values, and `checkPolicy` in `compare.go` compares the targets. What is secret, behind a pointer or open stays an expression there, so nothing is read before the comparison and its messages can be shown. The targets are compared once without and once with defaults: a default that is not final yet counts as open.
 
+- `Outline.HostVars` says which variables are a part of a host or port. `hostConflicts` and `warnOfHosts` in `compare.go` use it for hosts that come from values and not from a policy.
+
 ## Errors
 
 - `diag.Error` carries file, line, field and reason. `diag.Source` travels with every document, so later stages can report the right field without knowing about YAML. The library exports the type as `rap.Error`.

@@ -28,6 +28,8 @@ type Outline struct {
 	// with the defaults of all other variables. A later party can still replace
 	// those: two versions agree only if both are the same.
 	Given, Default Target
+	// HostVars are the variables of the policy that are a part of a host or port.
+	HostVars map[string]bool
 	// Secret says for each variable of the policy whether it is secret.
 	Secret map[string]bool
 }
@@ -40,7 +42,7 @@ func (e *Evaluator) Outline(ctx context.Context, b document.Binding, filled []Fi
 	if err != nil {
 		return nil, err
 	}
-	o := &Outline{Core: l.core.name, Secret: map[string]bool{}}
+	o := &Outline{Core: l.core.name, HostVars: l.hostVars(), Secret: map[string]bool{}}
 	if l.core.anyName {
 		return o, nil
 	}
@@ -77,6 +79,25 @@ func (e *Evaluator) Outline(ctx context.Context, b document.Binding, filled []Fi
 	return o, err
 }
 
+// hostVars returns the variables that target puts into Hosts.
+func (l *level) hostVars() map[string]bool {
+	r := map[string]bool{}
+	add := func(v *value) {
+		if v != nil {
+			v.references(func(ref *value) { r[ref.name] = true })
+		}
+	}
+	if l.core == postgresPolicy {
+		add(l.params["host"])
+		add(l.params["port"])
+	}
+	add(l.params["hosts"])
+	for _, rule := range entries(l.params["rules"]) {
+		add(hostOf(rule))
+	}
+	return r
+}
+
 func (l *level) target(values map[string]*value, id *value) (Target, error) {
 	params, err := l.put(values, id)
 	if err != nil {
@@ -97,16 +118,22 @@ func (l *level) target(values map[string]*value, id *value) (Target, error) {
 		t.Hosts = append(t.Hosts, httpHost(host))
 	}
 	for _, rule := range entries(params["rules"]) {
-		if rule.kind == object {
-			rule = rule.fields["host"]
-		}
-		if rule != nil {
-			t.Hosts = append(t.Hosts, httpHost(rule))
+		if host := hostOf(rule); host != nil {
+			t.Hosts = append(t.Hosts, httpHost(host))
 		}
 	}
 	slices.Sort(t.Hosts)
 	t.Hosts = slices.Compact(t.Hosts)
 	return t, nil
+}
+
+// hostOf returns the host of a rule, nil without one. An expression in place of
+// a rule is returned as it is.
+func hostOf(rule *value) *value {
+	if rule.kind == object {
+		return rule.fields["host"]
+	}
+	return rule
 }
 
 // entries returns the items of a list, or the expression in place of a list.

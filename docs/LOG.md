@@ -133,3 +133,7 @@ Every policy has an `id` and can have a `title`; templates and profiles have bot
 ## [2026-12-28] change | user-guides/library.md, engineering/architecture/packages.md
 
 Bindings can be made in code, with `rap.Secret` for secrets; `Resolve`, `Seal` and `Fetch` take a list instead of paths.
+
+## [2026-12-28] change | user-guides/profiles.md, engineering/architecture/packages.md
+
+`seal --profile` refuses a value that gives other hosts than the final one, and warns if values of the first party decide where the secrets go.

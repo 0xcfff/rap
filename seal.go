@@ -386,7 +386,19 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 		if !m.partial {
 			continue
 		}
-		b = s.stillOpen(m, b)
+		given := b
+		conflicts, err := s.hostConflicts(ctx, c, m, b)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(conflicts)) {
+			errs = append(errs, conflicts[name])
+		}
+		b = s.stillOpen(m, b, conflicts)
+		if len(conflicts) > 0 {
+			continue
+		}
 		s.engine.warnOfSchemes(b)
 		adds := len(b.Parameters)+len(b.Metadata) > 0
 		if adds {
@@ -395,6 +407,7 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 				continue
 			}
 		}
+		own := b
 		b.Policy = m.binding.Policy
 		require := policy.RequireNoDefault
 		if b.Partial {
@@ -407,12 +420,24 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 			}
 			return filled, r, err
 		}
-		if _, checked[i], err = fill(s.engine.pointers(SkipSecrets)); err != nil {
+		unread, r, err := fill(s.engine.pointers(SkipSecrets))
+		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
+		checked[i] = r
 		if !adds {
 			continue
+		}
+		if slices.ContainsFunc(unread, func(f policy.Filled) bool { return f.Secret }) {
+			result, err := evaluator.Outline(ctx, b, slices.Concat(m.filled, unread))
+			if err == nil {
+				err = s.warnOfHosts(ctx, m, own, given, result)
+			}
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
 		}
 		filled, r, err := fill(s.pointers())
 		if err != nil {
@@ -435,8 +460,8 @@ func (s *sealing) complete(ctx context.Context, c chain, bindings []document.Bin
 
 // stillOpen returns b without what m has already. What is left out is not read
 // and not checked, so that several parties can use the same bindings. A plain
-// value that differs gives a warning.
-func (s *sealing) stillOpen(m mergedBinding, b document.Binding) document.Binding {
+// value that differs gives a warning, unless conflicts has an error for it.
+func (s *sealing) stillOpen(m mergedBinding, b document.Binding, conflicts map[string]error) document.Binding {
 	b.Parameters, b.Metadata = maps.Clone(b.Parameters), maps.Clone(b.Metadata)
 	leaveOut := func(from map[string]any, path, name string, final any, file string, canCompare bool) {
 		mine, ok := from[name]
@@ -449,7 +474,7 @@ func (s *sealing) stillOpen(m mergedBinding, b document.Binding) document.Bindin
 		}
 	}
 	for _, f := range m.filled {
-		leaveOut(b.Parameters, "parameters", f.Name, f.Value, f.Source.File, !f.Secret && s.isReadable(b.Parameters[f.Name]))
+		leaveOut(b.Parameters, "parameters", f.Name, f.Value, f.Source.File, !f.Secret && conflicts[f.Name] == nil && s.isReadable(b.Parameters[f.Name]))
 	}
 	for _, name := range slices.Sorted(maps.Keys(m.binding.Metadata)) {
 		leaveOut(b.Metadata, "metadata", name, m.binding.Metadata[name], "an earlier profile", true)

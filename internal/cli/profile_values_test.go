@@ -112,7 +112,8 @@ parameters:
 			want := succeed("render", "--bindings", "whole.yaml", "--template", "t.tmpl")
 			warned("seal", "--bindings", "a.yaml", "-r", recipient, "--output", "a.profile")
 			Expect(warned("seal", "--profile", "a.profile", "-r", recipient, "--bindings", "b.yaml", "--output", "b.profile")).
-				To(Equal("rap seal: warning: b.yaml:5: parameters.token: the secret is empty, which everyone can see in the profile\n"))
+				To(Equal("rap seal: warning: b.yaml:4: policy: the secrets that this binding adds go to a.example.com: values in a.profile say so, and your policy leaves it open\n" +
+					"rap seal: warning: b.yaml:5: parameters.token: the secret is empty, which everyone can see in the profile\n"))
 			Expect(through("t.tmpl", "a.profile", "b.profile")).To(Equal(want))
 
 			Expect(os.WriteFile("again.yaml", []byte(bindingHead+"id: api\npolicy: core.http.bearer\nparameters: { token: env://EMPTY, prefix: x }\n"), 0o600)).To(Succeed())

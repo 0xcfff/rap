@@ -87,6 +87,68 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b d
 	return nil
 }
 
+// hostConflicts returns an error for each value in b that would send the secrets
+// to other hosts than the final one in m, by the name of the variable. A pointer
+// is not read, so it is not compared.
+func (s *sealing) hostConflicts(ctx context.Context, c chain, m mergedBinding, b document.Binding) (map[string]error, error) {
+	final, err := c.evaluator().Outline(ctx, m.binding, m.filled)
+	if err != nil {
+		return nil, err
+	}
+	values, differing := slices.Clone(m.filled), []policy.Filled{}
+	for i, f := range values {
+		mine, ok := b.Parameters[f.Name]
+		if !ok || !final.HostVars[f.Name] || f.Secret || !s.isReadable(mine) || reflect.DeepEqual(mine, f.Value) {
+			continue
+		}
+		differing = append(differing, f)
+		values[i].Value, values[i].Source, values[i].Field = mine, b.Source, diag.Join("parameters", f.Name)
+	}
+	if len(differing) == 0 {
+		return nil, nil
+	}
+	yours, err := c.evaluator().Outline(ctx, m.binding, values)
+	if err != nil {
+		return nil, err
+	}
+	theirs, mine := final.Given.Hosts, yours.Given.Hosts
+	if slices.Equal(theirs, mine) {
+		theirs, mine = final.Default.Hosts, yours.Default.Hosts
+	}
+	if slices.Equal(theirs, mine) {
+		return nil, nil
+	}
+	conflicts := map[string]error{}
+	for _, f := range differing {
+		conflicts[f.Name] = b.Source.Errorf(diag.Join("parameters", f.Name),
+			"differs from the final value in %s in where the secrets go: to %s with that one, to %s with yours", f.Source.File, hostList(theirs), hostList(mine))
+	}
+	return conflicts, nil
+}
+
+// warnOfHosts warns if values of the earlier profiles decide about the hosts for
+// the secrets of b, and neither the policy of this party nor a value in given,
+// which is b as the caller made it, says the same. result is what comes out.
+func (s *sealing) warnOfHosts(ctx context.Context, m mergedBinding, b, given document.Binding, result *policy.Outline) error {
+	own, err := s.engine.evaluator.Outline(ctx, b, nil)
+	if err != nil {
+		return err
+	}
+	var files []string
+	for _, f := range m.filled {
+		// A readable value was compared by hostConflicts.
+		mine, ok := given.Parameters[f.Name]
+		if isKnown := ok && !f.Secret && s.isReadable(mine); own.HostVars[f.Name] && !isKnown && !slices.Contains(files, f.Source.File) {
+			files = append(files, f.Source.File)
+		}
+	}
+	if len(files) > 0 {
+		s.engine.warn(b.Source.Errorf("policy", "the secrets that this binding adds go to %s: values in %s say so, and your policy leaves it open",
+			hostList(result.Given.Hosts), strings.Join(files, ", ")).Error())
+	}
+	return nil
+}
+
 // policyID returns the ID of the policy that b names, with its chain.
 func policyID(b document.Binding, chain []*policy.Loaded) string {
 	if len(chain) == 0 {

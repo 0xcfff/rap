@@ -153,7 +153,7 @@ rap unseal: first.profile.yaml:26: bindings[1].parameters.password: required, bu
 
 ### Rules
 
-- A value that was given is final. `seal` leaves out what the bindings give for it again and does not read the pointer. It warns if a plain value differs from the one in the profile. `unseal` refuses a file that gives a value twice.
+- A value that was given is final. `seal` leaves out what the bindings give for it again and does not read the pointer. It warns if a plain value differs from the one in the profile, and fails if the secrets would go to other hosts with it: the message names the hosts of both. A pointer is not read and so not compared. `unseal` refuses a file that gives a value twice.
 - So several parties can use one folder of bindings, and each adds what is still open. Bindings that are complete in the profile are left out too, and those that it does not have give a warning. If nothing is left to add, `seal` fails.
 - The second party can fill **every** variable that is still open, also one that has a default. Defaults are applied only when everything is unsealed. If the first party cares about such a value, it must give it in its binding or fix it in the policy.
 - The second party must have the policy that its binding names, with everything that it extends. `seal` [compares it](#two-versions-of-a-policy) with the carried copy.
@@ -217,7 +217,7 @@ What is not:
 - **Who made the profile.** There are no signatures yet. Anyone who knows a public key can seal a new profile for it, with other hosts and other secrets. Get profiles over a channel you trust, or compare the SHA-256 of the file over a second one.
 - **The list of recipients.** The checksum leaves it out, so it can be changed without notice. The second party seals for the recipients that the first file names. Somebody who has put in their own key could then read the secrets of the second party. Give `-r` or `-R` with a key you got from the recipient, as above: `seal` fails if the first file names others. Without them, compare the recipients in the warning yourself.
 - **Where your secret goes, if you are the second party.** The comparison above covers the policies, not everything:
-  - A host that the policy leaves open is up to whoever gives it. `seal` does not show the one that the first party gave. Look for it in the first file, or use a policy that fixes the host.
+  - A host that the policy leaves open is up to whoever gives it. If you add a secret and the first party gave the host, `seal` warns and names it: check that it is the right one. There is no warning if your policy fixes the host or your binding gives the same value.
   - A variable that is still open, also one with a default, can be filled by anyone who adds another file after yours. If it is part of a host, your secret goes to the host they choose. Give such a variable in your binding.
   - With the same hosts, a copy can still have other paths, methods or places for the secret, or `require: false`. That is only the warning.
 - **Names of fields.** The checksum covers values, not their names or the borders between two neighbouring values. `rap` refuses unknown fields and missing parameters, which finds most changes, but not all. A renamed entry in `metadata` is not found:
