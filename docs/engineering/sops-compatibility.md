@@ -52,7 +52,7 @@ The file is right, and `rap unseal` and `sops decrypt --output-type json` give t
 
 Not affected are texts that the library puts in quotes: without a line break, of line breaks only, with a space before a line break or at the end, or with a carriage return, a control character or an emoji.
 
-Tell users to add `--output-type json`. The cause is in the library, so only `encoding: yaml` for these texts could avoid it: the secret would then be YAML in quotes on one line, which `sops` writes correctly but users have to decode.
+Decided: this limit stays and is documented; the [user guide](../user-guides/profiles.md#two-parties) tells to use `--output-type json`. The cause is in the library, so only `encoding: yaml` for these texts could avoid it: the secret would then be YAML in quotes on one line, which `sops` writes correctly but users have to decode.
 
 ### Smaller ones
 

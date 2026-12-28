@@ -141,3 +141,7 @@ Bindings can be made in code, with `rap.Secret` for secrets; `Resolve`, `Seal` a
 ## [2026-12-28] change | user-guides/{profiles,commands,library}.md, engineering/architecture/packages.md
 
 `seal` refuses a secret for a host that is still open, unless `--force` is given; `SealOptions.OnRisk` replaces `OnReadableSecret`.
+
+## [2026-12-28] change | user-guides/profiles.md, engineering/sops-compatibility.md
+
+What plain `sops decrypt` writes wrong, and the decision to leave and document it.

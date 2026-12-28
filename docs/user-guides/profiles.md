@@ -64,7 +64,9 @@ $ cat database.env
 DATABASE_URL=postgres://crm-agent:made-up-password@db.example.com:5432/crm?sslmode=verify-full
 ```
 
-Only `unseal` uses a private key. Without `--private-key` it looks in the [usual SOPS places](commands.md#files-and-environment). Standard `sops` can decrypt a profile too. Add `--output-type json`: its YAML output is wrong for some texts with several lines that start with a tab, space or line break ([details](../engineering/sops-compatibility.md#known-limits)).
+Only `unseal` uses a private key. Without `--private-key` it looks in the [usual SOPS places](commands.md#files-and-environment).
+
+Standard `sops` can decrypt a profile too, but use `sops decrypt --output-type json`. Plain `sops decrypt` writes some secrets wrong, partly without an error: texts with a line break that start with a tab, space or line break. A text that starts with a tab becomes `null`. The profile itself is right, and `rap unseal` and the JSON output give the exact text ([details](../engineering/sops-compatibility.md#known-limits)).
 
 ## Three parties
 
