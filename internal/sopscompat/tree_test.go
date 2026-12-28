@@ -294,6 +294,19 @@ func wronglyEncrypted(plain fields, sealed []byte) (problems []any) {
 	return problems
 }
 
+// otherTypes lists the values whose YAML type differs between a plain document
+// and the sealed one, which has the field sops more. The trees do not tell 1
+// from 1.0, or a time and bytes from a text; nor does the output of sops always.
+func otherTypes(path string, plain, sealed *yaml.Node) (problems []any) {
+	if plain.ShortTag() != sealed.ShortTag() {
+		return []any{"at " + path + ": want " + plain.ShortTag() + ", got " + sealed.ShortTag()}
+	}
+	for i, n := range plain.Content[:min(len(plain.Content), len(sealed.Content))] {
+		problems = append(problems, otherTypes(fmt.Sprintf("%s[%d]", path, i), n, sealed.Content[i])...)
+	}
+	return problems[:min(len(problems), 10)]
+}
+
 // survives tells whether the YAML library, as sops uses it, writes a tree in a
 // way that it can read again. It is a prediction that uses neither rap nor sops:
 // the texts for which it is false are a bug of the library, see page.

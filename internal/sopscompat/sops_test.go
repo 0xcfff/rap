@@ -78,6 +78,26 @@ func (id identity) sopsEncrypt(plain []byte) ([]byte, error) {
 	return id.run(plain, "encrypt", "--age", id.public, "--encrypted-regex", document.EncryptedRegex)
 }
 
+// sopsPlain returns what sops writes for a readable document: read and written
+// once, as by sops decrypt, but without any encryption. The rule for encryption
+// matches no name, so every value stays readable; the field sops is cut off.
+func (id identity) sopsPlain(plain []byte) ([]byte, error) {
+	data, err := id.run(plain, "encrypt", "--age", id.public, "--encrypted-regex", `[^\s\S]`)
+	if err != nil {
+		return nil, err
+	}
+	// It is the last field. Not always at the start of a line for "\n": the
+	// library ends a text with U+2028 without another line break.
+	at := bytes.LastIndex(data, []byte(document.SopsField+":\n    age:\n"))
+	switch at {
+	case -1:
+		return nil, errors.New("sops wrote no field " + document.SopsField)
+	case 0:
+		return []byte("{}\n"), nil // an empty map
+	}
+	return data[:at], nil
+}
+
 func (id identity) sopsYAML(sealed []byte) ([]byte, error) { return id.run(sealed, "decrypt") }
 
 func (id identity) sopsJSON(sealed []byte) ([]byte, error) {
@@ -134,16 +154,20 @@ func (id identity) expectSame(plain, sealed []byte) {
 	if problems := wronglyEncrypted(want, sealed); len(problems) > 0 {
 		Fail(failure("other fields are encrypted than intended", sealed, problems...))
 	}
+	if problems := otherTypes("", parseYAML(plain), parseYAML(sealed)); len(problems) > 0 {
+		Fail(failure("a value has another type in the sealed file", sealed, problems...))
+	}
 
 	var (
-		wg                                 sync.WaitGroup
-		output, data, reference, own       []byte
-		outputErr, jsonErr, refErr, ownErr error
+		wg                                            sync.WaitGroup
+		output, data, expected, reference, own        []byte
+		outputErr, jsonErr, expectErr, refErr, ownErr error
 	)
 	wg.Go(func() { output, outputErr = id.sopsYAML(sealed) })
 	if inJSON(want) {
 		wg.Go(func() { data, jsonErr = id.sopsJSON(sealed) })
 	}
+	wg.Go(func() { expected, expectErr = id.sopsPlain(plain) })
 	wg.Go(func() {
 		if reference, refErr = id.sopsEncrypt(plain); refErr == nil {
 			own, ownErr = id.sopsYAML(reference)
@@ -172,28 +196,51 @@ func (id identity) expectSame(plain, sealed []byte) {
 	if refErr != nil {
 		Fail(failure("rap seals what sops refuses to encrypt", plain, "sops said: "+refErr.Error()))
 	}
-	files := map[string][]byte{"rap": sealed}
-	switch {
-	case ownErr == nil:
-		// Also where it is broken it is what sops makes of its own file.
-		if !bytes.Equal(own, output) {
-			Fail(failure("sops writes other YAML for a file by rap than for its own", plain, "its own:\n"+string(own), "by rap:\n"+string(output)))
-		}
-		if !hasMergeKey(want) { // rap refuses merge keys, which sops makes of such names
-			files["sops"] = reference
-		}
-	case survives(readable(want)) && !hasNegativeZero(parseYAML(plain)):
-		Fail(failure("sops cannot decrypt its own file, for a reason that is not known", reference, "sops said: "+ownErr.Error()))
+	if expectErr != nil {
+		Fail(failure("sops cannot write the document without encryption", plain, "sops said: "+expectErr.Error()))
+	}
+	// Bytes show what the values do not: comments, a time that became a text, and
+	// texts that sops writes as wrong YAML, which are wrong in both.
+	if !bytes.Equal(expected, output) {
+		Fail(failure("sops makes another file of a file by rap than of the document without encryption", plain, "without encryption:\n"+string(expected), "by rap:\n"+string(output)))
 	}
 
-	for name, file := range files {
-		opened, err := id.rapDecrypt(file)
+	id.rapReads("rap", sealed, want, plain)
+	known := !survives(readable(want)) // sops damages readable texts when it writes its own file
+	switch {
+	case ownErr != nil:
+		if !known && !hasNegativeZero(parseYAML(plain)) {
+			Fail(failure("sops cannot decrypt its own file, for a reason that is not known", reference, "sops said: "+ownErr.Error()))
+		}
+	case bytes.Equal(expected, own):
+		if !hasMergeKey(want) { // rap refuses merge keys, which sops makes of such names
+			id.rapReads("sops", reference, want, plain)
+		}
+	case !known:
+		Fail(failure("sops changes a document when it encrypts it, for a reason that is not known", plain, "without encryption:\n"+string(expected), "its own:\n"+string(own)))
+	case !hasMergeKey(want):
+		// The file by sops holds other names or texts than plain. rap must read
+		// the same ones in it as sops.
+		if !inJSON(want) {
+			Fail(failure("a document that sops changes and cannot write as JSON: no judge for what rap reads", plain))
+		}
+		data, err := id.sopsJSON(reference)
 		if err != nil {
-			Fail(failure("rap cannot open a file by "+name, file, "rap said: "+err.Error()))
+			Fail(failure("sops cannot write its own file as JSON", reference, "sops said: "+err.Error()))
 		}
-		if d := differences(want, readYAML(opened)); len(d) > 0 {
-			Fail(failure("rap reads other values than were sealed in a file by "+name, plain, d...))
-		}
+		id.rapReads("sops", reference, readJSON(data), plain)
+	}
+}
+
+// rapReads proves that rap opens a file and finds the wanted values in it.
+func (id identity) rapReads(by string, file []byte, want fields, plain []byte) {
+	GinkgoHelper()
+	opened, err := id.rapDecrypt(file)
+	if err != nil {
+		Fail(failure("rap cannot open a file by "+by, file, "rap said: "+err.Error()))
+	}
+	if d := differences(want, readYAML(opened)); len(d) > 0 {
+		Fail(failure("rap reads other values than were sealed in a file by "+by, plain, d...))
 	}
 }
 
