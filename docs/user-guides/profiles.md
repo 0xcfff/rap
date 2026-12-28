@@ -241,7 +241,7 @@ $ rap unseal --profile renamed.profile.yaml --private-key agent.key | grep nobod
 ```
 
 - **Everything that is not a secret.** Hosts, paths, user names, metadata, IDs and titles, references, the text of carried policies and the names of secrets are readable. So is the length of each secret, and whether it is empty; `seal` warns of empty ones.
-- **Secrets in the wrong place.** `seal` fails if a secret of 8 or more characters is also in a readable field, and names both places. White space around the secret does not count. It does not look for shorter ones. If the text is meant to be there, `--force` writes the profile with a warning:
+- **Secrets in the wrong place.** `seal` fails if a secret of 8 or more characters is also in a readable field, and names both places. White space around the secret does not count, and a number is found in every usual way to write it. It does not look for shorter ones. If the text is meant to be there, `--force` writes the profile with a warning:
 
 ```console
 $ rap seal --bindings database.yaml -R agent.pub --meta note=made-up-password --output note.profile.yaml

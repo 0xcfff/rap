@@ -3,7 +3,6 @@ package document
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -522,7 +521,8 @@ func node(v any) (*yaml.Node, error) {
 }
 
 // Readable calls f for everything that can be read in the sealed profile, with
-// the field it is in. A name in a map is reported at the map.
+// the field it is in. A name in a map is reported at the map, and a number in
+// every way in which it can be written.
 func (p *Profile) Readable(f func(field, text string)) {
 	walk(f, "metadata", p.Metadata)
 	for i, b := range p.Bindings {
@@ -563,10 +563,10 @@ func walk(f func(field, text string), at string, v any) {
 			f(at, k)
 			walk(f, at, v[k])
 		}
-	case string:
-		f(at, v)
 	case nil:
 	default:
-		f(at, fmt.Sprint(v)) // a number or boolean, as in the file
+		for _, text := range ScalarTexts(v) {
+			f(at, text)
+		}
 	}
 }

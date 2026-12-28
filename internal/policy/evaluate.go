@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"math"
 	"slices"
-	"strconv"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
@@ -249,8 +247,10 @@ func readPointers(ctx context.Context, b document.Binding, p Pointers, values ma
 		if pointer.given && err == nil {
 			continue // it is the value already
 		}
+		written := ""
 		if err == nil {
 			if s, ok := raw.(string); ok {
+				written = s
 				raw, err = convert(s, open.Type)
 			}
 		}
@@ -258,7 +258,7 @@ func readPointers(ctx context.Context, b document.Binding, p Pointers, values ma
 			errs = append(errs, pointer.wrap(err))
 			continue
 		}
-		v := &value{origin: pointer.origin, scalar: raw, secret: open.Secret}
+		v := &value{origin: pointer.origin, scalar: raw, secret: open.Secret, read: written}
 		if err := v.checkType(open.Type, nil); err != nil {
 			errs = append(errs, err)
 			continue
@@ -281,13 +281,7 @@ func (v *value) givenValue() *Given {
 func convert(s string, t document.Type) (any, error) {
 	switch t {
 	case document.Number:
-		if n, err := strconv.Atoi(s); err == nil {
-			return n, nil
-		}
-		if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsInf(f, 0) && !math.IsNaN(f) {
-			return f, nil
-		}
-		return nil, errors.New("the value is not a number")
+		return document.ParseNumber(s)
 	case document.Boolean:
 		switch s {
 		case "true":

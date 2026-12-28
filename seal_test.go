@@ -458,6 +458,29 @@ parameters:
 			})
 		})
 
+		DescribeTable("is refused if it repeats a secret number, in every way to write it", func(typ, secret, readable string) {
+			write(map[string]string{
+				"p.yaml": policyHead + "id: p\nextends: core.http.bearer\nvars: { n: { type: " + typ + ", secret: true } }\nparameters: { token: 'x{{ .n }}', hosts: [a.example.com], prefix: '{{ .prefix }}' }\n",
+				"b.yaml": bindingHead + "id: a\npolicy: ./p.yaml\nparameters: { n: env://N, prefix: x }\nmetadata: { note: " + readable + " }\n",
+			})
+			_, err := sealFiles(engine(map[string]string{"N": secret}), to(key("key.txt")), "b.yaml")
+			var found *rap.ReadableSecretError
+			Expect(errors.As(err, &found)).To(BeTrue(), "%v", err)
+			Expect(found.Field).To(Equal("bindings[0].metadata"))
+			Expect(err.Error()).NotTo(Or(ContainSubstring("1234"), ContainSubstring("1.234")))
+		},
+			Entry("as a number", "number", "123456789.25", "123456789.25"),
+			Entry("in a text", "number", "123456789.25", "'no 123456789.25!'"),
+			Entry("as a template prints it", "number", "123456789.25", "1.2345678925e+08"),
+			Entry("as a template prints it, in a text", "number", "123456789.25", "'1.2345678925e+08'"),
+			Entry("as it was written", "number", "12345.678900e4", "'12345.678900e4'"),
+			Entry("a small one in JSON", "number", "0.000000123456", "'1.23456e-7'"),
+			Entry("a whole one in a text", "number", "1234567890", "'1234567890'"),
+			Entry("a whole one that passed through JSON", "number", "1234567890", "'1.23456789e+09'"),
+			Entry("a text that is a number in the metadata", "string", "123456789.25", "123456789.25"),
+			Entry("a text that is a number in the metadata, as YAML writes it", "string", "1.2345678925e+08", "123456789.25"),
+		)
+
 		It("can have what a secret of less than 8 characters without white space says", func() {
 			write(map[string]string{"b.yaml": bindingHead + "id: a\npolicy: core.http.bearer\nparameters: { token: env://SHORT, hosts: [a.example.com] }\nmetadata: { note: 1234567 }\n"})
 			seal(engine(map[string]string{"SHORT": "  1234567\n\n"}), to(key("key.txt")), "b.yaml")

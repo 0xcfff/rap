@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"strings"
 
@@ -176,6 +177,9 @@ func (c converter) scalar(n *yaml.Node, tag, path string) (any, error) {
 	}
 	if tooLarge {
 		return nil, c.src.Errorf(path, "is too large for a number; put text in quotes")
+	}
+	if f, ok := v.(float64); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && !isExact(n.Value, f) {
+		return nil, c.src.Errorf(path, "has too many digits for a number, so it would change; put text in quotes")
 	}
 	return v, nil
 }

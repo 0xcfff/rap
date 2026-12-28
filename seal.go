@@ -366,7 +366,7 @@ func (s *sealing) checkReadable() error {
 			seen[at] = true
 			s.engine.warn(secret.Source.Errorf(secret.Field, "the secret is empty, which everyone can see in the profile").Error())
 		}
-		for _, text := range texts(secret.Value) {
+		for _, text := range append(texts(secret.Value), secret.Read) {
 			// A line break at the end is easily lost on the way into another field.
 			text = strings.TrimSpace(text)
 			if len(text) < minSearched {
@@ -389,7 +389,8 @@ func (s *sealing) checkReadable() error {
 	return errors.Join(errs...)
 }
 
-// texts returns all strings and numbers inside a value.
+// texts returns all strings and numbers inside a value, the latter in every way
+// in which they can be written.
 func texts(v any) []string {
 	switch v := v.(type) {
 	case []any:
@@ -407,7 +408,7 @@ func texts(v any) []string {
 	case nil, bool:
 		return nil
 	default:
-		return []string{fmt.Sprint(v)}
+		return document.ScalarTexts(v)
 	}
 }
 

@@ -75,7 +75,7 @@ A value that starts with the scheme of a known resolver, such as `env://`, is a 
 
 - A secret variable takes only a pointer. A plain value is an error. The exception is [`core.render.secrets`](policy-reference.md#corerendersecrets).
 - A pointer is the whole value. It cannot be a part of a text, list or object, and it cannot fill a list or object variable.
-- For a number or boolean variable the text behind the pointer is converted.
+- For a number or boolean variable the text behind the pointer is converted. A number that would change by that is an error: an integer of more than 64 bits, or a decimal of more than about 16 digits. The same goes for numbers in YAML files; put them in quotes for a `string` variable.
 - Each pointer is read once in a run, even if several bindings use it.
 
 In `core.render.secrets` a mistyped scheme makes a plain value of a pointer, and that value becomes the secret. `rap` warns if the scheme has no resolver, also for `ENV://`, as schemes are in lower case:

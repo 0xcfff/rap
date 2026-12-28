@@ -197,3 +197,7 @@ Every sentence compared with the specs: what cannot be opened from files by `sop
 ## [2026-12-28] change | user-guides/{profiles,commands,library}.md, engineering/architecture/packages.md
 
 What a first profile can hide from the second party: hosts and `sslmode` that are secret are refused like open ones; all cases in which `seal --profile` fails; `openHosts` uses `Outline.HostVars` too.
+
+## [2026-12-28] change | user-guides/{bindings,profiles}.md
+
+A number that would change is refused; `seal` finds a secret number in every way to write it.

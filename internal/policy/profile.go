@@ -30,8 +30,11 @@ type Filled struct {
 	Secret bool
 	// StandIn is set if Value was not read; see the type StandIn.
 	StandIn bool
-	Source  diag.Source
-	Field   string // where the value is, for errors
+	// Read is the text that a pointer gave, such as "1.50" for the number 1.5. It
+	// is only set by Fill.
+	Read   string
+	Source diag.Source
+	Field  string // where the value is, for errors
 }
 
 // Chain loads the policies that a binding needs, starting with its own. It is
@@ -65,7 +68,7 @@ func (e *Evaluator) Fill(ctx context.Context, b document.Binding, p Pointers) ([
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		v := values[name]
 		r = append(r, Filled{
-			Name: name, Value: v.plain(), Secret: l.core.anyName || l.vars[name].Secret, StandIn: v.standIn,
+			Name: name, Value: v.plain(), Secret: l.core.anyName || l.vars[name].Secret, StandIn: v.standIn, Read: v.read,
 			Source: v.source, Field: v.field,
 		})
 	}

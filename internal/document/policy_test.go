@@ -156,6 +156,7 @@ parameters:
 			Entry("map tag", ext+"parameters: { a: !!set {} }\n", "p.yaml:5: parameters.a: has an unsupported YAML tag"),
 			Entry("wrong tag", ext+"parameters: { a: !!int "+secret+" }\n", "p.yaml:5: parameters.a: does not match its YAML tag"),
 			Entry("large number", ext+"parameters: { a: 123456789012345678901234567890 }\n", "p.yaml:5: parameters.a: is too large for a number; put text in quotes"),
+			Entry("many digits", ext+"parameters: { a: 0.1234567890123456789 }\n", "p.yaml:5: parameters.a: has too many digits for a number, so it would change; put text in quotes"),
 			Entry("large unsigned", ext+"parameters: { a: 18446744073709551615 }\n", "p.yaml:5: parameters.a: is too large for a number; put text in quotes"),
 		)
 	})

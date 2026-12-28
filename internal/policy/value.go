@@ -71,10 +71,11 @@ type value struct {
 	items   []*value          // array; the parts of a text
 	fields  map[string]*value // object
 	secret  bool
-	pointer bool // the text is a pointer that was not read yet
-	given   bool // a document.SecretValue that Pointers was not asked about yet
-	standIn bool // made from a StandIn, so what it is says nothing
-	builtin bool // the default of a core policy, unchanged
+	pointer bool   // the text is a pointer that was not read yet
+	given   bool   // a document.SecretValue that Pointers was not asked about yet
+	standIn bool   // made from a StandIn, so what it is says nothing
+	read    string // the text behind a pointer, before it was converted
+	builtin bool   // the default of a core policy, unchanged
 	// written is set for what stands under parameters in a policy. Defaults and
 	// values from bindings, pointers and --set do not have it, and a text or list
 	// only if all its parts do.
