@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"path"
 	"path/filepath"
@@ -43,12 +44,27 @@ type Store struct {
 	mu       sync.Mutex
 	recheck  bool
 	versions map[revision]string // to commit
+	missing  map[revision]*NoVersionError
 	files    map[file][]byte
+	objects  map[file]object
 }
 
 type revision struct{ repository, version string }
 
 type file struct{ repository, commit, path string }
+
+// object is an entry of a folder in a repository.
+type object struct{ mode, id string }
+
+// NoVersionError says that a repository was reached and does not have the tag or
+// commit that was asked for. Every other error leaves that open.
+type NoVersionError struct{ reason string }
+
+func (e *NoVersionError) Error() string { return e.reason }
+
+func noVersion(format string, args ...any) error {
+	return &NoVersionError{fmt.Sprintf(format, args...)}
+}
 
 // Version is a version that was used in this run.
 type Version struct {
@@ -62,7 +78,7 @@ type Version struct {
 func (s *Store) Recheck() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.recheck, s.versions = true, nil
+	s.recheck, s.versions, s.missing = true, nil, nil
 }
 
 // Versions returns the versions used so far, sorted.
@@ -112,8 +128,17 @@ func (s *Store) Commit(ctx context.Context, repository, version string) (string,
 	if commit, ok := s.versions[key]; ok {
 		return commit, nil
 	}
+	if err, ok := s.missing[key]; ok {
+		return "", err
+	}
 	commit, err := s.find(ctx, repository, version)
 	if err != nil {
+		if none, ok := errors.AsType[*NoVersionError](err); ok {
+			if s.missing == nil {
+				s.missing = map[revision]*NoVersionError{}
+			}
+			s.missing[key] = none
+		}
 		return "", err
 	}
 	if s.versions == nil {
@@ -123,12 +148,30 @@ func (s *Store) Commit(ctx context.Context, repository, version string) (string,
 	return commit, nil
 }
 
-func (s *Store) find(ctx context.Context, repository, version string) (string, error) {
-	cached := version
-	if !IsCommit(version) {
-		cached = s.readTag(repository, version)
+// Cached returns the commit of a version if it is in the cache. It never
+// downloads.
+func (s *Store) Cached(repository, version string) (commit string, ok bool) {
+	if s.Dir == "" || CheckVersion(version) != nil {
+		return "", false
 	}
-	isCached := cached != "" && exists(s.entry(repository, cached))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if commit, ok := s.versions[revision{repository, version}]; ok {
+		return commit, true
+	}
+	return s.cached(repository, version)
+}
+
+func (s *Store) cached(repository, version string) (commit string, ok bool) {
+	commit = version
+	if !IsCommit(version) {
+		commit = s.readTag(repository, version)
+	}
+	return commit, commit != "" && exists(s.entry(repository, commit))
+}
+
+func (s *Store) find(ctx context.Context, repository, version string) (string, error) {
+	cached, isCached := s.cached(repository, version)
 	switch {
 	case isCached && (s.Offline || !s.recheck || IsCommit(version)):
 		return cached, nil
@@ -200,6 +243,10 @@ func (s *Store) download(ctx context.Context, repository, version string) (strin
 	const ref = "refs/rap/version"
 	if _, err := s.run(ctx, dir, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules",
 		"--no-write-fetch-head", "--", url, "+"+source+":"+ref); err != nil {
+		// What a server says about an ID that it does not have.
+		if IsCommit(version) && strings.Contains(err.Error(), "not our ref") {
+			return "", noVersion("%s has no commit %s", repository, version)
+		}
 		return fail(err)
 	}
 	out, err := s.run(ctx, dir, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
@@ -245,11 +292,11 @@ func (s *Store) findTag(ctx context.Context, dir, url, repository, tag string) (
 	case refs[tagRef] != "":
 		return refs[tagRef], nil
 	case refs[branchRef] != "":
-		return "", fmt.Errorf("%s is a branch of %s: use a tag or a full commit ID, as a branch changes all the time", tag, repository)
+		return "", noVersion("%s is a branch of %s: use a tag or a full commit ID, as a branch changes all the time", tag, repository)
 	case hexadecimal.MatchString(tag):
-		return "", fmt.Errorf("%s has no tag %s; a commit needs its full ID of 40 lowercase characters", repository, tag)
+		return "", noVersion("%s has no tag %s; a commit needs its full ID of 40 lowercase characters", repository, tag)
 	}
-	return "", fmt.Errorf("%s has no tag %s", repository, tag)
+	return "", noVersion("%s has no tag %s", repository, tag)
 }
 
 // ReadFile reads a file of a commit that Commit has returned. name is a clean
@@ -262,27 +309,19 @@ func (s *Store) ReadFile(ctx context.Context, repository, commit, name string) (
 		return slices.Clone(data), nil
 	}
 	dir := s.entry(repository, commit)
-	mode, id, err := s.lookUp(ctx, dir, commit, name)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read the cache folder %s, delete it to download it again: %w", dir, err)
-	}
-	switch mode {
-	case "100644", "100755", "100664":
-	case "120000":
-		return nil, fmt.Errorf("%s in %s is a symbolic link, which is not followed", name, repository)
-	case "":
-		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-			if mode, _, err := s.lookUp(ctx, dir, commit, parent); err == nil && mode == "120000" {
-				return nil, fmt.Errorf("%s in %s is a symbolic link, which is not followed", parent, repository)
-			}
+	o, ok := s.objects[key]
+	if !ok {
+		var err error
+		if o, err = s.lookUp(ctx, dir, commit, name); err != nil {
+			return nil, unreadable(dir, err)
 		}
-		return nil, fmt.Errorf("%s has no file %s in commit %s", repository, name, commit)
-	default:
-		return nil, fmt.Errorf("%s in %s is not a file", name, repository)
 	}
-	data, err := s.run(ctx, dir, "cat-file", "blob", id)
+	if !o.isFile() {
+		return nil, s.isNot(ctx, "file", o, key)
+	}
+	data, err := s.run(ctx, dir, "cat-file", "blob", o.id)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the cache folder %s, delete it to download it again: %w", dir, err)
+		return nil, unreadable(dir, err)
 	}
 	if strings.HasPrefix(string(data), "version https://git-lfs.github.com/spec/") {
 		return nil, fmt.Errorf("%s in %s is stored with Git LFS, which is not supported", name, repository)
@@ -294,19 +333,87 @@ func (s *Store) ReadFile(ctx context.Context, repository, commit, name string) (
 	return slices.Clone(data), nil
 }
 
-// lookUp returns mode and object ID of a path, empty if it does not exist.
-func (s *Store) lookUp(ctx context.Context, dir, commit, name string) (mode, id string, err error) {
-	out, err := s.run(ctx, dir, "ls-tree", "-z", "--full-tree", "--", commit, name)
-	if err != nil {
-		return "", "", err
+// List returns the names of the files directly in a folder of a commit that
+// Commit has returned, in the order of git. folder is a clean path, "." for the
+// top. Symbolic links are listed, but ReadFile refuses them. The names are
+// somebody else's and can hold any character except "/".
+func (s *Store) List(ctx context.Context, repository, commit, folder string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dir, tree := s.entry(repository, commit), commit
+	if folder != "." {
+		o, err := s.lookUp(ctx, dir, commit, folder)
+		if err != nil {
+			return nil, unreadable(dir, err)
+		}
+		if o.mode != "040000" {
+			return nil, s.isNot(ctx, "folder", o, file{repository, commit, folder})
+		}
+		tree = o.id
 	}
-	for entry := range strings.SplitSeq(string(out), "\x00") {
-		info, found, _ := strings.Cut(entry, "\t")
-		if f := strings.Fields(info); found == name && len(f) == 3 {
-			return f[0], f[2], nil
+	out, err := s.run(ctx, dir, "ls-tree", "-z", "--full-tree", "--", tree)
+	if err != nil {
+		return nil, unreadable(dir, err)
+	}
+	var names []string
+	for name, o := range entries(out) {
+		if strings.Contains(name, "/") || !o.isFile() && !o.isLink() {
+			continue // a folder, a submodule, or a name that git itself never writes
+		}
+		if s.objects == nil {
+			s.objects = map[file]object{}
+		}
+		s.objects[file{repository, commit, path.Join(folder, name)}] = o
+		names = append(names, name)
+	}
+	return names, nil
+}
+
+func (o object) isFile() bool { return o.mode == "100644" || o.mode == "100755" || o.mode == "100664" }
+
+func (o object) isLink() bool { return o.mode == "120000" }
+
+func unreadable(dir string, err error) error {
+	return fmt.Errorf("cannot read the cache folder %s, delete it to download it again: %w", dir, err)
+}
+
+// isNot says why f, for which lookUp has returned o, is not a file or folder.
+func (s *Store) isNot(ctx context.Context, kind string, o object, f file) error {
+	if o.mode != "" && !o.isLink() {
+		return fmt.Errorf("%s in %s is not a %s", f.path, f.repository, kind)
+	}
+	for name := f.path; name != "."; name = path.Dir(name) {
+		if o, err := s.lookUp(ctx, s.entry(f.repository, f.commit), f.commit, name); err == nil && o.isLink() {
+			return fmt.Errorf("%s in %s is a symbolic link, which is not followed", name, f.repository)
 		}
 	}
-	return "", "", nil
+	return fmt.Errorf("%s has no %s %s in commit %s", f.repository, kind, f.path, f.commit)
+}
+
+// lookUp returns what is at a path, the zero value if nothing is.
+func (s *Store) lookUp(ctx context.Context, dir, commit, name string) (object, error) {
+	out, err := s.run(ctx, dir, "ls-tree", "-z", "--full-tree", "--", commit, name)
+	if err != nil {
+		return object{}, err
+	}
+	for found, o := range entries(out) {
+		if found == name {
+			return o, nil
+		}
+	}
+	return object{}, nil
+}
+
+// entries reads the output of ls-tree -z.
+func entries(out []byte) iter.Seq2[string, object] {
+	return func(yield func(string, object) bool) {
+		for entry := range strings.SplitSeq(string(out), "\x00") {
+			info, name, _ := strings.Cut(entry, "\t")
+			if f := strings.Fields(info); len(f) == 3 && !yield(name, object{f[0], f[2]}) {
+				return
+			}
+		}
+	}
 }
 
 var notInFileName = regexp.MustCompile(`[^A-Za-z0-9.-]+`)

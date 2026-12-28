@@ -2,6 +2,7 @@ package git_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -89,7 +90,7 @@ var _ = Describe("Store", func() {
 		Entry("HEAD", "HEAD", "has no tag HEAD"),
 		Entry("a full name of a branch", "refs/heads/main", "has no tag"),
 		Entry("a tag of something else", "folder", "it is not a commit"),
-		Entry("an unknown commit", strings.Repeat("0", 39)+"1", "cannot download"),
+		Entry("an unknown commit", strings.Repeat("0", 39)+"1", "github.com/acme/infra has no commit 0000"),
 		Entry("an option", "--upload-pack=touch x", "not the name of a tag"),
 		Entry("an option without a space", "-x", "not the name of a tag"),
 		Entry("a pattern", "v*", "not the name of a tag"),
@@ -246,6 +247,52 @@ var _ = Describe("Store", func() {
 		Expect(os.Chtimes(left, old, old)).To(Succeed())
 		Expect(open().Commit(ctx, infra, "v1.0.0")).To(Equal(first))
 		Expect(entries("tmp/*")).To(Equal([]string{fresh}))
+	})
+
+	It("says of a cached version without a download, and tells a missing one from a missing server", func() {
+		s := open()
+		_, ok := s.Cached(infra, "v1.0.0")
+		Expect(ok).To(BeFalse())
+		Expect(s.Commit(ctx, infra, "v1.0.0")).To(Equal(first))
+		for _, version := range []string{"v1.0.0", first} {
+			commit, ok := open().Cached(infra, version)
+			Expect(ok).To(BeTrue())
+			Expect(commit).To(Equal(first))
+		}
+
+		var none *git.NoVersionError
+		_, err := s.Commit(ctx, infra, "v9")
+		Expect(errors.As(err, &none)).To(BeTrue())
+		remote.Git("tag", "v9")
+		_, err = s.Commit(ctx, infra, "v9")
+		Expect(err).To(HaveOccurred(), "asked once in a run")
+		s.Recheck()
+		Expect(s.Commit(ctx, infra, "v9")).To(Equal(first))
+		_, err = s.Commit(ctx, "github.com/acme/gone", "v9")
+		Expect(err).To(HaveOccurred())
+		Expect(errors.As(err, &none)).To(BeFalse())
+	})
+
+	It("lists the files directly in a folder", func() {
+		Expect(os.Symlink("b.yaml", filepath.Join(remote.Dir, "dir", "link.yaml"))).To(Succeed())
+		Expect(os.Symlink("dir", filepath.Join(remote.Dir, "way"))).To(Succeed())
+		commit := remote.Commit(map[string]string{"dir/deep/c.yaml": "c", "dir/a\nb": "odd"})
+		s := open()
+		Expect(s.Commit(ctx, infra, commit)).To(Equal(commit))
+		Expect(s.List(ctx, infra, commit, "dir")).To(ConsistOf("b.yaml", "link.yaml", "a\nb"))
+		Expect(s.List(ctx, infra, commit, ".")).To(ConsistOf("a.yaml", "way"))
+		Expect(s.ReadFile(ctx, infra, commit, "dir/b.yaml")).To(Equal([]byte("b")))
+		_, err := s.ReadFile(ctx, infra, commit, "dir/link.yaml")
+		Expect(err).To(MatchError(ContainSubstring("symbolic link")))
+		for folder, reason := range map[string]string{
+			"no":       "has no folder no in commit " + commit,
+			"a.yaml":   "a.yaml in " + infra + " is not a folder",
+			"way":      "way in " + infra + " is a symbolic link, which is not followed",
+			"way/deep": "way in " + infra + " is a symbolic link, which is not followed",
+		} {
+			_, err := s.List(ctx, infra, commit, folder)
+			Expect(err).To(MatchError(ContainSubstring(reason)))
+		}
 	})
 
 	Describe("reading files", func() {
