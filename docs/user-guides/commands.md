@@ -67,7 +67,7 @@ For what it cannot see, read about [pointers](bindings.md#pointers-and-plain-val
 
 ## show
 
-`rap show POLICY [--set NAME=VALUE]` or `rap show --bindings PATH`
+`rap show (POLICY | --id ID) [--set NAME=VALUE]` or `rap show --bindings PATH`
 
 Shows one policy or all bindings: what is still open, and each rule in the form of a request.
 
@@ -96,6 +96,7 @@ Rules
 
 | Flag | Meaning |
 | --- | --- |
+| `--id ID` | The `id` of a policy instead of its reference, such as `crm.api` or `crm.api@v1.2.0`. `rap` [searches it](references.md#search-by-id) in the lookup paths and sources of the settings, and prints the same as for the reference. |
 | `--set NAME=VALUE` | Fills a variable for a try. Only for a policy, and only for strings, numbers and booleans. Can be repeated. |
 
 The output is for people. Its form can change; use the [library](library.md) in programs.

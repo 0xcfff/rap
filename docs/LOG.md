@@ -169,3 +169,7 @@ Options for lookup paths, sources and resolver functions; `FindPolicy` searches 
 ## [2026-12-28] change | user-guides/{references,library}.md, engineering/architecture/packages.md
 
 `std` can get a default version for the search by ID, in the settings and in `Options.Sources`.
+
+## [2026-12-28] change | user-guides/{references,commands,library}.md
+
+`rap show --id` searches a policy by its ID, so lookup paths and default versions serve the command too.

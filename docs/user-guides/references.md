@@ -82,7 +82,6 @@ The long form of a source adds a default version, and is otherwise the same. The
 # search.yaml
 apiVersion: rap/v1
 kind: Config
-lookupPaths: [./policies]
 sources:
   acme:
     address: github.com/acme/infra//access/policies
@@ -90,8 +89,10 @@ sources:
 ```
 
 ```console
-$ rap validate acme.crm.database@v1.2.0 --config search.yaml
-valid: 1 policy
+$ rap show --id crm.database --config search.yaml
+CRM database  [crm.database]
+github.com/acme/infra//access/policies/crm-database.yaml@v1.2.0 -> core.db.postgres
+...
 ```
 
 `core` cannot be redefined. `std` stands for the [standard policies](policy-reference.md#standard-policies) of `rap`. Their tags are named `policies/vX.Y.Z`, but a reference has only `vX.Y.Z`. No such tag exists yet.
@@ -107,7 +108,7 @@ The settings of a repository win here too, so they can choose another version of
 
 ## Search by ID
 
-Programs that use the [library](library.md#configure-the-engine) can find a policy by its `id` with `Engine.FindPolicy`. The commands, `policy` of a binding and `extends` take only references.
+`rap show --id ID` finds a policy by its `id`, and so do programs with `Engine.FindPolicy` of the [library](library.md#find-a-policy-by-its-id). The line with the chain shows the reference that was found, for use in a binding. There a local path starts at the folder of its file, here at the current folder. The other commands, `policy` of a binding and `extends` take only references.
 
 | ID | Searched |
 | --- | --- |

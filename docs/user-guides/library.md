@@ -157,7 +157,7 @@ If it returns false for one, `Seal` fails with the error of each refused case. `
 
 | To | Use | Command |
 | --- | --- | --- |
-| Find a policy by its ID and describe it | `Engine.FindPolicy` | |
+| Find a policy by its ID and describe it | `Engine.FindPolicy` | `show --id` |
 | Describe a policy: ID, title, what is open and fixed | `Engine.Describe` | `show`, `validate` |
 | Read bindings from files | `Engine.LoadBindings` | every command with `--bindings` |
 | Check bindings without reading secrets | `Engine.Resolve` with `SkipSecrets` | `show`, `validate` |
