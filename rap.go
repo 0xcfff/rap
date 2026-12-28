@@ -52,8 +52,8 @@ type (
 	// Description says what a policy needs and what it fixes. Its fields are ID
 	// and Title, those of the policy, where a core policy has its name as ID;
 	// Reference, for Binding.Policy with an empty Dir; Chain, the references from the policy to its core policy; Open, a list of
-	// Variable; Fixed, a list of Parameter; and Unused, a warning for each
-	// variable that the policy declares and does not use.
+	// Variable; and Fixed, a list of Parameter. What is likely wrong in it is up
+	// to Warnings.
 	//
 	// In Fixed, an open variable is written as "{{ .name }}", also inside a longer
 	// text. A parameter of the core policy that is not in Fixed is the open

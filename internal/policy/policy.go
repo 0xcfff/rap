@@ -144,9 +144,6 @@ type Description struct {
 	// not here is just the open variable of its own name. So Open and Fixed
 	// together say everything about the parameters.
 	Fixed []Parameter
-	// Unused has a warning for each variable that the policy itself declares and
-	// does not use.
-	Unused []error
 
 	findings findings // for Warnings
 }

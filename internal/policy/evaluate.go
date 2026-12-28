@@ -22,7 +22,7 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 		return nil, err
 	}
 	at := origin{source: diag.Source{File: describeSet}}
-	d := &Description{Reference: ref, Chain: chain, Unused: l.unused}
+	d := &Description{Reference: ref, Chain: chain}
 	d.ID, d.Title = l.name()
 	d.findings.unused, d.findings.policies = l.allUnused, l.policies
 	if l.core.anyName {
