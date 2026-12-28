@@ -65,10 +65,11 @@ func (r *Registry) IsPointer(value string) bool {
 	return ok
 }
 
-var scheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
+var scheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 
 // LooksLikePointer reports whether value starts with something like a scheme,
-// whether there is a resolver for it or not.
+// whether there is a resolver for it or not. In capitals none is found, so
+// "ENV://TOKEN" is a likely mistake.
 func LooksLikePointer(value string) bool { return scheme.MatchString(value) }
 
 // connectionSchemes are those of URLs and connection strings that can be a
@@ -93,7 +94,7 @@ func (r *Registry) UnknownScheme(value string) string {
 		return ""
 	}
 	scheme, _, _ := strings.Cut(value, "://")
-	if name, _, _ := strings.Cut(scheme, "+"); connectionSchemes[name] {
+	if name, _, _ := strings.Cut(strings.ToLower(scheme), "+"); connectionSchemes[name] {
 		return ""
 	}
 	return scheme

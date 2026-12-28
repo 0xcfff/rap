@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
@@ -40,6 +41,9 @@ type Loader interface {
 type Loaded struct {
 	Address Address
 	Policy  *document.Policy
+	// Info is set for a file on this machine. It tells whether two paths name the
+	// same file.
+	Info fs.FileInfo
 }
 
 // Pointers gives the evaluator the values behind pointers such as env://NAME.
@@ -143,6 +147,8 @@ type Description struct {
 	// Unused has a warning for each variable that the policy itself declares and
 	// does not use.
 	Unused []error
+
+	findings findings // for Warnings
 }
 
 // ResolvedBinding is a binding resolved to its core policy.

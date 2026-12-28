@@ -102,6 +102,12 @@ var _ = Describe("a warning about bindings", func() {
 			"core.http.token", "rules: [{ host: a.example.com, in: [{ path: '/b<token>/*' }] }]", ""),
 		Entry("an exact place beside another place", "core.http.token", "rules: [{ host: a.example.com, in: [{ path: '/a<token>/*' }, { query: k }] }]",
 			"core.http.bearer", "hosts: [a.example.com], paths: [/v1/*]", "a.example.com, any method, path /v1/*"),
+		Entry("a path with a letter that needs no encoding", "core.http.bearer", "hosts: [a.example.com], paths: ['/%61pi/*']", "core.http.bearer", "hosts: [a.example.com], paths: ['/api/*']",
+			"a.example.com, any method, path /%61pi/*"),
+		Entry("a path encoded in two ways", "core.http.bearer", "hosts: [a.example.com], paths: ['/%c3%bc/x']", "core.http.bearer", "hosts: [a.example.com], paths: ['/%C3%BC/*', /ü/x]",
+			"a.example.com, any method, path /%c3%bc/x"),
+		Entry("an encoded text that looks like the place of a token", "core.http.token", "rules: [{ host: a.example.com, in: [{ path: '/<token>' }] }]",
+			"core.http.bearer", "hosts: [a.example.com], paths: ['/%3Ctoken%3E/x']", ""),
 		Entry("a value behind a pointer", "core.http.bearer", "hosts: [a.example.com], header: env://H", "core.http.bearer", "hosts: [a.example.com]",
 			"a.example.com, any method, any path"),
 	)
@@ -136,6 +142,17 @@ var _ = Describe("a warning about bindings", func() {
 		succeed("unseal", "--profile", "sealed.yaml", "--output", "open.yaml")
 		Expect(warnings("validate", "--profile", "sealed.yaml")).To(BeEmpty())
 		Expect(warnings("validate", "--profile", "open.yaml")).To(BeEmpty())
+	})
+
+	It("does not take one policy for two if its path is written in two ways", func() {
+		write(map[string]string{"p/p.yaml": telegramPolicy, "b/a.yaml": bindingHead + "id: a\npolicy: ../p/p.yaml\nparameters: { token: env://T }\nresolve: partial\n"})
+		here, err := os.Getwd()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(os.Symlink("p", "link")).To(Succeed())
+		Expect(os.WriteFile("b.yaml", []byte(bindingHead+"id: b\npolicy: ./link/p.yaml\nresolve: partial\n"), 0o600)).To(Succeed())
+		same := "api.telegram.org, any method, any path"
+		Expect(warnings("validate", "--bindings", "b/a.yaml", "--bindings", "b.yaml")).To(ConsistOf(ContainSubstring(same)))
+		Expect(warnings("validate", "./p/p.yaml", "--bindings", here+"/b/a.yaml", "--bindings", "b.yaml")).To(ConsistOf(ContainSubstring(same)))
 	})
 
 	It("compares the bindings of a completed profile with each other", func() {
@@ -174,6 +191,7 @@ var _ = Describe("a warning about bindings", func() {
 				".rap/known.sh":    "#!/bin/sh\necho made-up\n",
 				"b.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\nparameters:\n" +
 					"  typo: evn://s3cret\n" +
+					"  capitals: ENV://s3cret\n" +
 					"  list: [plain, { inner: 'vautl://s3cret' }]\n" +
 					"  right: known://x\n" +
 					"  database: postgres://user:s3cret@db.example.com/crm\n" +
@@ -184,9 +202,10 @@ var _ = Describe("a warning about bindings", func() {
 			})
 			Expect(os.Chmod(".rap/known.sh", 0o700)).To(Succeed())
 		})
-		expected := And(HaveLen(2),
+		expected := And(HaveLen(3),
+			ContainElement(And(HavePrefix("b.yaml:7: parameters.capitals: "+reason("ENV")), HaveSuffix(used), Not(ContainSubstring("s3cret")))),
 			ContainElement(And(HavePrefix("b.yaml:6: parameters.typo: "+reason("evn")), HaveSuffix(used), Not(ContainSubstring("s3cret")))),
-			ContainElement(And(HavePrefix("b.yaml:7: parameters.list[1].inner: "+reason("vautl")), HaveSuffix(used), Not(ContainSubstring("s3cret")))))
+			ContainElement(And(HavePrefix("b.yaml:8: parameters.list[1].inner: "+reason("vautl")), HaveSuffix(used), Not(ContainSubstring("s3cret")))))
 
 		It("names field and scheme in validate, render and seal, and uses the text", func() {
 			Expect(warnings("validate", "--bindings", "b.yaml")).To(expected)
@@ -201,7 +220,7 @@ var _ = Describe("a warning about bindings", func() {
 			recipient := makeKey("key.txt")
 			succeed("seal", "--bindings", "a.yaml", "-r", recipient, "--output", "a.profile")
 			Expect(warnings("seal", "--profile", "a.profile", "-r", recipient, "--bindings", "b.yaml", "--output", "b.profile")).To(
-				ConsistOf(HavePrefix("b.yaml:7: parameters.list[1].inner: " + reason("vautl"))))
+				ConsistOf(HavePrefix("b.yaml:7: parameters.capitals: "), HavePrefix("b.yaml:8: parameters.list[1].inner: "+reason("vautl"))))
 		})
 	})
 

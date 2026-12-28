@@ -26,6 +26,7 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 	at := origin{source: diag.Source{File: setFlag}}
 	d := &Description{Reference: ref, Chain: chain, Unused: l.unused}
 	d.ID, d.Title = l.name()
+	d.findings.unused, d.findings.policies = l.allUnused, l.policies
 	if l.core.anyName {
 		params, err := anyNames(at, set, nil)
 		if err != nil {

@@ -154,11 +154,8 @@ func (v *view) request(hosts any, rule map[string]any, secret string) shownRule 
 	exact := exactPaths(places)
 	query := ""
 	switch place, _ := places[0].(map[string]any); {
-	case exact != nil && rule["require"] == true && slices.Equal(paths, []string{anyPath}):
-		// A request without the token is refused, so only these are left.
-		paths, places = exact, nil
 	case exact != nil && !slices.ContainsFunc(paths, func(path string) bool { return !isWithin(path, exact) }):
-		places = nil
+		places = nil // the paths say it, and a template gets no wider ones
 	case len(places) == 1 && place["query"] != nil:
 		query, places = queryText(place["query"], secret), nil
 	}

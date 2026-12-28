@@ -46,5 +46,6 @@ func (LocalLoader) Load(ctx context.Context, ref string, from Address) (*Loaded,
 	if err != nil {
 		return nil, err
 	}
-	return &Loaded{Address: Address{Path: file}, Policy: p}, nil
+	info, _ := os.Stat(file) // nil if the file has just gone
+	return &Loaded{Address: Address{Path: file}, Policy: p, Info: info}, nil
 }

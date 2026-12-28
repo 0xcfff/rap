@@ -3,6 +3,7 @@ package policy
 import (
 	"fmt"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,7 +11,7 @@ import (
 	"github.com/0xcfff/rap/internal/diag"
 )
 
-// findings are what Warnings needs to know about a binding and what its public
+// findings are what Warnings needs to know about a binding or policy and what its public
 // fields do not tell.
 type findings struct {
 	// unused are the variables that policies of the chain declare and never use.
@@ -41,9 +42,10 @@ type request struct {
 //     through extends; two versions of one file in Git are not different,
 //   - a binding to core.render.secrets without parameters.
 //
-// It leaves out values that are stand-ins, secret or still open, and does not
-// print any of them.
-func Warnings(bindings []*ResolvedBinding) []error {
+// described are policies without a binding, for the first and the third. It
+// leaves out values that are stand-ins, secret or still open, and does not print
+// any of them.
+func Warnings(bindings []*ResolvedBinding, described ...*Description) []error {
 	var warnings []error
 	seen := map[string]bool{} // several bindings can have the same policy
 	add := func(err error) {
@@ -53,21 +55,31 @@ func Warnings(bindings []*ResolvedBinding) []error {
 		}
 	}
 	owners := map[string][]user{} // by policy ID, each file once
-	for i, b := range bindings {
-		for _, p := range b.findings.policies {
+	// ofChain is for the policies of one binding, or of none if binding is empty.
+	ofChain := func(f findings, binding string) {
+		for _, p := range f.policies {
 			id := p.Policy.ID
-			if slices.ContainsFunc(owners[id], func(o user) bool { return o.policy.Address.file() == p.Address.file() }) {
+			if slices.ContainsFunc(owners[id], func(o user) bool { return o.policy.sameFile(p) }) {
 				continue
 			}
 			for _, o := range owners[id] {
-				add(p.Policy.Source.Errorf("id", "is also the ID of %s: binding %q uses this policy, and binding %q that one",
-					diag.Printable(o.policy.Address.String()), b.ID, o.binding))
+				users := ""
+				if binding != "" && o.binding != "" {
+					users = fmt.Sprintf(": binding %q uses this policy, and binding %q that one", binding, o.binding)
+				}
+				add(p.Policy.Source.Errorf("id", "is also the ID of %s%s", diag.Printable(o.policy.Address.String()), users))
 			}
-			owners[id] = append(owners[id], user{p, b.ID})
+			owners[id] = append(owners[id], user{p, binding})
 		}
-		for _, err := range b.findings.unused {
+		for _, err := range f.unused {
 			add(err)
 		}
+	}
+	for _, d := range described {
+		ofChain(d.findings, "")
+	}
+	for i, b := range bindings {
+		ofChain(b.findings, b.ID)
 		if b.findings.isEmpty {
 			add(b.Source.Errorf("", "has no parameters: without them, a binding to %s gives templates nothing", RenderSecrets))
 		}
@@ -84,10 +96,16 @@ func Warnings(bindings []*ResolvedBinding) []error {
 	return warnings
 }
 
-// user is a policy with the first binding that uses it.
+// user is a policy with the first binding that uses it, if any.
 type user struct {
 	policy  *Loaded
 	binding string
+}
+
+// sameFile reports whether two policies are one file, whatever its version, and
+// whether its path is relative, absolute or leads through a link.
+func (l *Loaded) sameFile(other *Loaded) bool {
+	return l.Address.file() == other.Address.file() || l.Info != nil && other.Info != nil && os.SameFile(l.Info, other.Info)
 }
 
 // file returns the address without the version. That of a carried policy is

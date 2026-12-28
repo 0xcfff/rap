@@ -271,7 +271,7 @@ Rules
        or no token
 `),
 		Entry("with an exact place", "{ host: a.example.com, in: [{ path: '/bot<token>/*' }] }", "  1. ANY https://a.example.com/bot<a>.<b>/*\n"),
-		Entry("with an exact place and any path", "{ host: a.example.com, paths: [/*], in: [{ path: '/bot<token>/*' }] }", "  1. ANY https://a.example.com/bot<a>.<b>/*\n"),
+		Entry("with an exact place and any path", "{ host: a.example.com, paths: [/*], in: [{ path: '/bot<token>/*' }] }", "  1. ANY https://a.example.com/*\n       <a>.<b> in the path /bot<a>.<b>/*\n"),
 		Entry("with an exact place, any path and no need for a token", "{ host: a.example.com, paths: [/*], require: false, in: [{ path: '/bot<token>/*' }] }",
 			"  1. ANY https://a.example.com/*\n       <a>.<b> in the path /bot<a>.<b>/*\n       or no token\n"),
 		Entry("with an exact place and no need for a token", "{ host: a.example.com, require: false, in: [{ path: '/bot<token>/*' }] }",

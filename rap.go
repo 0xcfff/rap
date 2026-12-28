@@ -132,9 +132,10 @@ type Source struct {
 	// "github.com/acme/infra//access/policies"; the folder "." is the top. It must
 	// be empty for "std", whose address is built in.
 	Address string
-	// Version is the tag, for "std" without "policies/", or full commit ID in which FindPolicy searches for an ID
-	// without a version. Without it, FindPolicy leaves the source out then. A
-	// reference always needs its own version.
+	// Version is the tag or full commit ID in which FindPolicy searches for an ID
+	// without a version. For "std" it is a tag, without "policies/". Without it,
+	// FindPolicy leaves the source out then. A reference always needs its own
+	// version.
 	Version string
 }
 
@@ -322,9 +323,12 @@ func (e *Engine) warnOfSchemes(b document.Binding) {
 // the same ID, and bindings to
 // RenderSecrets without parameters. Each is an *Error with a position.
 //
-// Give it all bindings of a run, resolved with SkipSecrets. No other method
+// Give it all bindings of a run, resolved with SkipSecrets, and the descriptions
+// of policies that are to be checked too, with those they extend. No other method
 // than Seal does this by itself.
-func Warnings(bindings []*ResolvedBinding) []error { return policy.Warnings(bindings) }
+func Warnings(bindings []*ResolvedBinding, policies ...*Description) []error {
+	return policy.Warnings(bindings, policies...)
+}
 
 // Render fills a template with bindings and with values files. The template is
 // a local file or the full address of one in a repository.

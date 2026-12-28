@@ -68,7 +68,24 @@ var _ = Describe("validate", func() {
 		Expect(stdout).To(Equal("valid: 1 policy\n"))
 		Expect(stderr).To(Equal("rap validate: warning: base.yaml:6: vars.note: is declared but used nowhere: a value for it has no effect\n"))
 
-		Expect(succeed("validate", "./leaf.yaml")).To(Equal("valid: 1 policy\n"), "it is not the policy to correct")
+		code, _, inParent := run("validate", "./leaf.yaml")
+		Expect(code).To(Equal(0))
+		Expect(inParent).To(Equal(stderr))
+	})
+
+	It("warns of different policies with one ID, given or used by a binding", func() {
+		policy := policyHead + "id: crm\nextends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: [a.example.com] }\n"
+		write(map[string]string{
+			"a.yaml": policy, "b.yaml": policy, "c.yaml": policyHead + "id: c\nextends: ./b.yaml\nparameters: { token: '{{ var \"token\" }}' }\n",
+			"bind.yaml": bindingHead + "id: x\npolicy: ./b.yaml\nresolve: partial\n",
+		})
+		const warning = "rap validate: warning: b.yaml:3: id: is also the ID of a.yaml\n"
+		for _, args := range [][]string{{"./a.yaml", "./b.yaml"}, {"./a.yaml", "./c.yaml"}, {"./a.yaml", "--bindings", "bind.yaml"}} {
+			code, _, stderr := run(append([]string{"validate"}, args...)...)
+			Expect(code).To(Equal(0))
+			Expect(stderr).To(Equal(warning))
+		}
+		succeed("validate", "./a.yaml", "./a.yaml")
 	})
 
 	It("takes what follows -- as arguments", func() {

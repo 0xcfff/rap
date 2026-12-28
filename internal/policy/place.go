@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"net/url"
 	"strings"
 )
 
@@ -103,7 +104,8 @@ func pathParts(path string) (parts []string, isFolder bool) {
 	return strings.Split(path, "/")[1:], isFolder
 }
 
-// samePart reports whether two parts of paths can be the same with some token.
+// samePart reports whether two parts of paths can be the same with some token,
+// however they are encoded.
 func samePart(a, b string) bool {
 	aStart, aEnd, aOpen := aroundToken(a)
 	bStart, bEnd, bOpen := aroundToken(b)
@@ -114,15 +116,24 @@ func samePart(a, b string) bool {
 	case bOpen:
 		return samePart(b, a)
 	case aOpen:
-		return len(b) > len(aStart)+len(aEnd) && strings.HasPrefix(b, aStart) && strings.HasSuffix(b, aEnd)
+		return len(bStart) > len(aStart)+len(aEnd) && strings.HasPrefix(bStart, aStart) && strings.HasSuffix(bStart, aEnd)
 	}
-	return a == b
+	return aStart == bStart
 }
 
+// aroundToken returns the texts before and after the token, decoded.
 func aroundToken(part string) (start, end string, found bool) {
 	i := strings.Index(part, tokenPlace)
 	if i < 0 {
-		return part, "", false
+		return decoded(part), "", false
 	}
-	return part[:i], part[strings.LastIndex(part, tokenPlace)+len(tokenPlace):], true
+	return decoded(part[:i]), decoded(part[strings.LastIndex(part, tokenPlace)+len(tokenPlace):]), true
+}
+
+// decoded returns a part of a path without percent-encoding, only to compare it.
+func decoded(part string) string {
+	if text, err := url.PathUnescape(part); err == nil {
+		return text
+	}
+	return part
 }
