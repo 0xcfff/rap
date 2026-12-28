@@ -176,7 +176,7 @@ func (s *Store) find(ctx context.Context, repository, version string) (string, e
 	case isCached && (s.Offline || !s.recheck || IsCommit(version)):
 		return cached, nil
 	case s.Offline:
-		return "", fmt.Errorf("%s@%s is not in the cache, and nothing is downloaded with --offline; rap fetch downloads it", repository, version)
+		return "", fmt.Errorf("%s@%s is not in the cache, and nothing is downloaded offline; fetch it first", repository, version)
 	}
 	commit, err := s.downloadInTime(ctx, repository, version)
 	if err != nil {

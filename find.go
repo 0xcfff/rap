@@ -95,7 +95,7 @@ func (e *Engine) FindPolicy(ctx context.Context, id string) (*Description, error
 	return e.Describe(ctx, ref, nil)
 }
 
-var errNotAnID = errors.New("not the ID of a policy: one or more parts joined by dots, each of lowercase letters, digits and hyphens, with a version after @ if needed, such as crm.api@v1.2.0; a path or another reference is for Describe")
+var errNotAnID = errors.New("not the ID of a policy: one or more parts joined by dots, each of lowercase letters, digits and hyphens, with a version after @ if needed, such as crm.api@v1.2.0; a path or another reference is not an ID")
 
 // notFound says where an ID was looked for and what was left out.
 func notFound(id string, searched []string, r *source.Result) error {

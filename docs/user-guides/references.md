@@ -157,7 +157,7 @@ It prints each version with its commit, shortened to `...` here. `rap fetch --bi
 
 ```console
 $ rap validate --offline github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0
-rap validate: github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0: github.com/acme/infra@v1.3.0 is not in the cache, and nothing is downloaded with --offline; rap fetch downloads it
+rap validate: github.com/acme/infra//access/policies/crm-database.yaml@v1.3.0: github.com/acme/infra@v1.3.0 is not in the cache, and nothing is downloaded offline; fetch it first
 ```
 
 If a policy is missing, so may be those that it extends, which nobody can name then. `validate` does not check templates: try them with `rap render --offline --fake-secrets`.

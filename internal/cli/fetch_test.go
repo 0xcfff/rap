@@ -153,7 +153,7 @@ Rules
 			"  - { id: broken, policy: core.http.bearer }\n"), 0o644)).To(Succeed())
 		args := []string{"validate", "--offline", "--bindings", "b.yaml", "--bindings", "more.yaml", "std.github.pat@v0.9.0", infra + "//access/crm.yaml@v1.3.0"}
 		lines := strings.Split(fail(1, args...), "\n")
-		const reason = " is not in the cache, and nothing is downloaded with --offline; rap fetch downloads it"
+		const reason = " is not in the cache, and nothing is downloaded offline; fetch it first"
 		Expect(lines).To(ContainElements(
 			HaveSuffix("std.github.pat@v0.9.0: github.com/0xcfff/rap@policies/v0.9.0"+reason),
 			infra+"//access/crm.yaml@v1.3.0: "+infra+"@v1.3.0"+reason,

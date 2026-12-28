@@ -224,7 +224,8 @@ var _ = Describe("Finding a policy by its ID", func() {
 		It("says offline what could not be searched", func() {
 			options.Offline = true
 			_, err := find("crm.api")
-			Expect(err).To(MatchError(ContainSubstring("\nsource acme: " + infra + "@v1.2.0 is not in the cache, and nothing is downloaded with --offline")))
+			Expect(err).To(MatchError(ContainSubstring("\nsource acme: " + infra + "@v1.2.0 is not in the cache, and nothing is downloaded offline; fetch it first")))
+			Expect(err.Error()).NotTo(ContainSubstring("--"), "a flag of the command")
 		})
 
 		It("names all places of an ID, and takes the same commit and path as one", func() {

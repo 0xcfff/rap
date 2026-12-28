@@ -150,7 +150,7 @@ var _ = Describe("Store", func() {
 
 	It("names what is missing when offline", func() {
 		_, err := offline().Commit(ctx, infra, "v1.0.0")
-		Expect(err).To(MatchError(ContainSubstring("github.com/acme/infra@v1.0.0 is not in the cache")))
+		Expect(err).To(MatchError("github.com/acme/infra@v1.0.0 is not in the cache, and nothing is downloaded offline; fetch it first"))
 		Expect(cache).NotTo(BeADirectory())
 	})
 
