@@ -2,6 +2,9 @@ package sopscompat_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"errors"
+	"fmt"
 	"math/rand/v2"
 	"regexp"
 	"strings"
@@ -15,25 +18,46 @@ import (
 
 var _ = Describe("Files that sops writes", func() {
 	for _, k := range kindsOfFiles {
-		if len(k.steps) > 1 { // a chain names its files by their hash
-			continue
-		}
 		It("are opened by rap unseal: "+k.name, func() {
 			files, keys, err := k.seal()
 			Expect(err).NotTo(HaveOccurred())
-			plain, err := unseal(keys[0], files[0])
+			plain, err := unseal(keys[0], files...)
 			Expect(err).NotTo(HaveOccurred())
-			sealed, err := keys[0].sopsEncrypt(plain)
-			if err != nil {
-				Fail(failure("sops cannot encrypt what rap unseal wrote", plain, "sops said: "+err.Error()))
+			contents := [][]byte{plain}
+			if len(files) > 1 { // its files name each other by their hash
+				contents = nil
+				for _, f := range files {
+					opened, err := keys[0].rapDecrypt(f.Data)
+					Expect(err).NotTo(HaveOccurred())
+					contents = append(contents, opened)
+				}
 			}
-			if _, err := keys[0].sopsYAML(sealed); err != nil {
-				Expect(hasNegativeZero(parseYAML(plain)) || hasMergeKey(readYAML(plain))).To(BeTrue(), failure("sops cannot open its own file", sealed, err))
-				return
+
+			var bySops []rap.ProfileFile
+			var sopsErr error
+			for i, content := range contents {
+				if i > 0 {
+					hash := func(data []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(data)) }
+					old := []byte(hash(files[i-1].Data))
+					Expect(bytes.Count(content, old)).To(Equal(1))
+					content = bytes.Replace(content, old, []byte(hash(bySops[i-1].Data)), 1)
+				}
+				sealed, err := keys[0].sopsEncrypt(content)
+				if err != nil {
+					Fail(failure("sops cannot encrypt what rap decrypted", content, "sops said: "+err.Error()))
+				}
+				_, err = keys[0].sopsYAML(sealed)
+				sopsErr = errors.Join(sopsErr, err)
+				bySops = append(bySops, rap.ProfileFile{Name: files[i].Name, Data: sealed})
 			}
-			again, err := unseal(keys[0], rap.ProfileFile{Name: "sops.yaml", Data: sealed})
-			if err != nil {
-				Fail(failure("rap cannot unseal a file by sops", sealed, "rap said: "+err.Error()))
+
+			again, rapErr := unseal(keys[0], bySops...)
+			got := map[[2]bool]reaction{{false, false}: bothOpen, {true, true}: bothRefuse, {false, true}: onlyRapSays, {true, false}: "RAP OPENS WHAT SOPS REFUSES"}[[2]bool{sopsErr != nil, rapErr != nil}]
+			if got != k.bySops {
+				Fail(failure(fmt.Sprintf("files by sops: wanted %q, got %q", k.bySops, got), bySops[0].Data, "sops said: ", sopsErr, "rap said: ", rapErr))
+			}
+			if rapErr != nil {
+				return // as the case says
 			}
 			if d := differences(readYAML(plain), readYAML(again)); len(d) > 0 {
 				Fail(failure("rap reads other values than sops encrypted", plain, d...))
@@ -223,6 +247,7 @@ var _ = Describe("A changed file", func() {
 				}
 			}
 		}
+		Expect(accepted).To(BeNumerically(">", 0), "no changed file reached sops: nothing was compared")
 		GinkgoWriter.Printf("%d changed files were accepted by both, in %s\n", accepted, time.Since(start))
 	})
 })

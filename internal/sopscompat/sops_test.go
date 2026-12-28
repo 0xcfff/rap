@@ -114,7 +114,9 @@ func (id identity) rapDecrypt(sealed []byte) ([]byte, error) {
 			LastModified string `yaml:"lastmodified"`
 		}
 	}
-	Expect(yaml.Unmarshal(sealed, &file)).To(Succeed())
+	if err := yaml.Unmarshal(sealed, &file); err != nil {
+		return nil, err
+	}
 	m := &document.Sealed{MAC: file.Sops.MAC}
 	for _, r := range file.Sops.Age {
 		m.Recipients = append(m.Recipients, document.Recipient{Key: r.Recipient, EncryptedKey: r.Enc})
@@ -164,9 +166,7 @@ func (id identity) expectSame(plain, sealed []byte) {
 		outputErr, jsonErr, expectErr, refErr, ownErr error
 	)
 	wg.Go(func() { output, outputErr = id.sopsYAML(sealed) })
-	if inJSON(want) {
-		wg.Go(func() { data, jsonErr = id.sopsJSON(sealed) })
-	}
+	wg.Go(func() { data, jsonErr = id.sopsJSON(sealed) })
 	wg.Go(func() { expected, expectErr = id.sopsPlain(plain) })
 	wg.Go(func() {
 		if reference, refErr = id.sopsEncrypt(plain); refErr == nil {
@@ -185,6 +185,8 @@ func (id identity) expectSame(plain, sealed []byte) {
 		if d := differences(want, readJSON(data)); len(d) > 0 {
 			Fail(failure("sops reads other values than were sealed", plain, d...))
 		}
+	} else if hasInfinity(want) == (jsonErr == nil) {
+		Fail(failure("JSON is not compared, for a reason that is not known", plain, jsonErr))
 	}
 	// The YAML that sops writes is broken for some texts. It must be right for all others.
 	if survives(want) {
@@ -212,13 +214,18 @@ func (id identity) expectSame(plain, sealed []byte) {
 		if !known && !hasNegativeZero(parseYAML(plain)) {
 			Fail(failure("sops cannot decrypt its own file, for a reason that is not known", reference, "sops said: "+ownErr.Error()))
 		}
+		id.rapRefuses(reference)
 	case bytes.Equal(expected, own):
-		if !hasMergeKey(want) { // rap refuses merge keys, which sops makes of such names
-			id.rapReads("sops", reference, want, plain)
+		if hasMergeKey(want) { // sops writes such names as merge keys
+			id.rapRefuses(reference)
+			return
 		}
+		id.rapReads("sops", reference, want, plain)
 	case !known:
 		Fail(failure("sops changes a document when it encrypts it, for a reason that is not known", plain, "without encryption:\n"+string(expected), "its own:\n"+string(own)))
-	case !hasMergeKey(want):
+	case hasMergeKey(want):
+		id.rapRefuses(reference)
+	default:
 		// The file by sops holds other names or texts than plain. rap must read
 		// the same ones in it as sops.
 		if !inJSON(want) {
@@ -229,6 +236,15 @@ func (id identity) expectSame(plain, sealed []byte) {
 			Fail(failure("sops cannot write its own file as JSON", reference, "sops said: "+err.Error()))
 		}
 		id.rapReads("sops", reference, readJSON(data), plain)
+	}
+}
+
+// rapRefuses proves that rap does not open a file by sops that sops itself
+// cannot open, or that has a merge key.
+func (id identity) rapRefuses(file []byte) {
+	GinkgoHelper()
+	if _, err := id.rapDecrypt(file); err == nil {
+		Fail(failure("rap opens a file by sops that must be refused", file))
 	}
 }
 

@@ -172,6 +172,19 @@ func inJSON(v any) bool {
 	return true
 }
 
+// hasInfinity tells whether there is a number that sops cannot write as JSON.
+func hasInfinity(v any) bool {
+	switch v := v.(type) {
+	case fields:
+		return slices.ContainsFunc(v, func(f field) bool { return hasInfinity(f.value) })
+	case list:
+		return slices.ContainsFunc(v, hasInfinity)
+	case number:
+		return !inJSON(v)
+	}
+	return false
+}
+
 // differences lists the places where two trees differ, at most ten.
 func differences(want, got any) []any {
 	var r []any
