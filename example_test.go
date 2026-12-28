@@ -304,3 +304,30 @@ func newKey() (public, privateFile string) {
 	}
 	return key.Recipient().String(), file.Name()
 }
+
+// sealInCode is the example of library-overview.md.
+func sealInCode(ctx context.Context, password, publicKey string) ([]byte, error) {
+	engine, err := rap.New(rap.Options{})
+	if err != nil {
+		return nil, err
+	}
+	return engine.Seal(ctx, []rap.Binding{{
+		ID:         "crm-database",
+		Policy:     "./examples/policies/crm-database.yaml",
+		Parameters: map[string]any{"username": "agent", "password": rap.Secret(password)},
+	}}, rap.SealOptions{Recipients: []string{publicKey}})
+}
+
+// The shortest way from a secret in code to a profile.
+func Example_overview() {
+	key, err := age.GenerateHybridIdentity()
+	if err != nil {
+		log.Fatal(err)
+	}
+	profile, err := sealInCode(context.Background(), "made-up-password", key.Recipient().String())
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(bytes.Contains(profile, []byte("ENC[AES256_GCM")), bytes.Contains(profile, []byte("made-up-password")))
+	// Output: true false
+}

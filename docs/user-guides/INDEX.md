@@ -12,4 +12,5 @@ How to use the `rap` command, its file formats and the Go library. There is no r
 - [templates.md](templates.md) — data and functions of templates, values files, made-up secrets
 - [profiles.md](profiles.md) — encrypted profiles between two or three parties, and what the encryption does not protect
 - [commands.md](commands.md) — every command with its flags, output, exit codes, files and environment variables
+- [library-overview.md](library-overview.md) — the public API of the library on one page
 - [library.md](library.md) — use `rap` from Go

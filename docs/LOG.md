@@ -145,3 +145,7 @@ Bindings can be made in code, with `rap.Secret` for secrets; `Resolve`, `Seal` a
 ## [2026-12-28] change | user-guides/profiles.md, engineering/sops-compatibility.md
 
 What plain `sops decrypt` writes wrong, and the decision to leave and document it.
+
+## [2026-12-28] add | user-guides/library-overview.md
+
+The public API on one page: concepts, functions, one example.
