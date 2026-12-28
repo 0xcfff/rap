@@ -8,7 +8,8 @@ import (
 // threeLevels has every case of the spec: fixed, sealed with a default, passed
 // on, new variable, changed default.
 var threeLevels = map[string]string{
-	"middle.yaml": policyHead + `extends: core.http.bearer
+	"middle.yaml": policyHead + `id: middle
+extends: core.http.bearer
 vars:
   tenant: {}
   methods: { default: [GET] }
@@ -18,7 +19,8 @@ parameters:
   header: X-Key
   methods: '{{ .methods }}'
 `,
-	"leaf.yaml": policyHead + `extends: ./middle.yaml
+	"leaf.yaml": policyHead + `id: leaf
+extends: ./middle.yaml
 vars:
   team: { type: number }
 parameters:
@@ -58,13 +60,13 @@ var _ = Describe("validate", func() {
 
 	It("warns of a variable that is declared and used nowhere", func() {
 		write(map[string]string{
-			"base.yaml": policyHead + "extends: core.http.bearer\nvars:\n  note: { default: none }\n  host: {}\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: ['{{ .host }}']\n",
-			"leaf.yaml": policyHead + "extends: ./base.yaml\nparameters:\n  token: '{{ var \"token\" }}'\n  host: a.example.com\n",
+			"base.yaml": policyHead + "id: base\nextends: core.http.bearer\nvars:\n  note: { default: none }\n  host: {}\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: ['{{ .host }}']\n",
+			"leaf.yaml": policyHead + "id: leaf\nextends: ./base.yaml\nparameters:\n  token: '{{ var \"token\" }}'\n  host: a.example.com\n",
 		})
 		code, stdout, stderr := run("validate", "./base.yaml")
 		Expect(code).To(Equal(0))
 		Expect(stdout).To(Equal("valid: 1 policy\n"))
-		Expect(stderr).To(Equal("rap validate: warning: base.yaml:5: vars.note: is declared but used nowhere: a value for it has no effect\n"))
+		Expect(stderr).To(Equal("rap validate: warning: base.yaml:6: vars.note: is declared but used nowhere: a value for it has no effect\n"))
 
 		Expect(succeed("validate", "./leaf.yaml")).To(Equal("valid: 1 policy\n"), "it is not the policy to correct")
 	})
@@ -82,13 +84,13 @@ var _ = Describe("validate", func() {
 
 	It("reports the problems of all inputs at once", func() {
 		write(map[string]string{
-			"p.yaml": policyHead + "extends: core.http.nothing\n",
+			"p.yaml": policyHead + "id: p\nextends: core.http.nothing\n",
 			"b.yaml": bindingHead + "id: api\npolicy: core.http.bearer\nparameters: { hosts: [a.example.com] }\n",
 		})
 		code, stdout, stderr := run("validate", "./p.yaml", "--bindings", "b.yaml")
 		Expect(code).To(Equal(1))
 		Expect(stdout).To(BeEmpty())
-		Expect(stderr).To(And(ContainSubstring("p.yaml:3: extends: "), ContainSubstring("b.yaml:5: parameters.token: ")))
+		Expect(stderr).To(And(ContainSubstring("p.yaml:4: extends: "), ContainSubstring("b.yaml:5: parameters.token: ")))
 	})
 
 	Context("with nothing in it to bind", func() {
@@ -96,7 +98,7 @@ var _ = Describe("validate", func() {
 			write(map[string]string{
 				"agent1/notes.txt": "", "none.yaml": "apiVersion: rap/v1\nkind: PolicyBindings\nbindings: []\n",
 				"base/b.yaml": bindingHead + "id: extra\npolicy: core.render.secrets\nparameters: { key: env://K }\n",
-				"policy.yaml": policyHead + "extends: core.http.bearer\n", "t.tmpl": "{{ len .bindings }}",
+				"policy.yaml": policyHead + "id: policy\nextends: core.http.bearer\n", "t.tmpl": "{{ len .bindings }}",
 			})
 		})
 
@@ -174,7 +176,7 @@ var _ = Describe("validate", func() {
 	)
 
 	DescribeTable("names file, field and reason of an error in a policy", func(text, place, reason string) {
-		write(with(threeLevels, "p.yaml", policyHead+text))
+		write(with(threeLevels, "p.yaml", policyHead+"id: p\n"+text))
 		code, stdout, stderr := run("validate", "./p.yaml")
 		Expect(code).To(Equal(1))
 		Expect(stdout).To(BeEmpty())
@@ -183,7 +185,7 @@ var _ = Describe("validate", func() {
 		Entry("unknown field", "extends: core.http.token\nname: crm\n", "name", "unknown field"),
 		Entry("no parent", "parameters: {}\n", "extends", "required"),
 		Entry("cycle", "extends: ./p.yaml\n", "extends", "cycle: p.yaml -> p.yaml"),
-		Entry("two documents", "extends: core.http.token\n---\n"+policyHead+"extends: core.http.token\n", "p.yaml:5", "more than one document"),
+		Entry("two documents", "extends: core.http.token\n---\n"+policyHead+"extends: core.http.token\n", "p.yaml:6", "more than one document"),
 		Entry("parent variable not filled", "extends: core.http.bearer\nparameters: { hosts: [a.example.com] }\n", "parameters.token", "required by the parent policy"),
 		Entry("value for a sealed variable", "extends: ./leaf.yaml\nparameters: { prefix: s3cret }\n", "parameters.prefix", "is sealed by middle.yaml"),
 		Entry("value for an unknown variable", "extends: ./leaf.yaml\nparameters: { nothing: s3cret }\n", "parameters.nothing", "unknown variable"),

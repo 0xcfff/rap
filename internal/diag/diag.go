@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Error is a problem in a file. Reason never contains a secret or a value that
@@ -55,6 +57,15 @@ var name = regexp.MustCompile(`^[\pL_][\pL\p{Nd}_-]{0,63}$`)
 // IsName reports whether s looks like the name of a field or variable. If it
 // does not, it may be a value in the wrong place, and no message shows it.
 func IsName(s string) bool { return name.MatchString(s) }
+
+// Printable returns a text from somebody else for a message, in quotes if a
+// terminal could act on it.
+func Printable(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return strconv.Quote(s)
+	}
+	return s
+}
 
 // Join returns the path of a field inside the one at path. Every path with a
 // name from a user's file is made with it: Errorf shows a key that is not a

@@ -29,7 +29,7 @@ A failure prints the seed of the random files. `-args -ginkgo.seed={seed}` repea
 
 | File | Cases |
 | --- | --- |
-| `files_test.go` | Profiles made with `Engine.Seal`: every core policy, resolved policies, partial profiles, chains of two and three, carried policies, metadata, `encoding: yaml`, no, one and several secrets, one and several recipients with ordinary and hybrid keys. |
+| `files_test.go` | Profiles made with `Engine.Seal`: every core policy, resolved policies, partial profiles, chains of two and three, carried policies, IDs and titles of policies, metadata, `encoding: yaml`, no, one and several secrets, one and several recipients with ordinary and hybrid keys. |
 | `format_test.go` | No, one and many encrypted elements on every level; names like `secretValue`; about 90 kinds of text as a secret, a value and a name; every character of Unicode's first plane; every YAML type and spelling; block styles, comments, order. |
 | `refused_test.go` | What cannot be sealed. |
 | `reverse_test.go` | Files by `sops`, also after `sops rotate`; changed files, by hand and at random. The table names each difference between `rap` and `sops`. |
@@ -59,6 +59,7 @@ Tell users to add `--output-type json`. The cause is in the library, so only `en
 - `sops decrypt` writes `1.0` as `1`.
 - `sops` cannot write `.inf` and `.nan` as JSON.
 - `sops` cannot open its own file if a readable value is `-0.0`, a name is `<<`, or a readable text is one of those above. It opens the files that `rap` writes with them.
+- `rap` cannot open a file that `sops` wrote if a readable text in it, such as a title or an entry of `metadata`, is `<<`: `sops` writes it without quotes, as a merge key. In a file by `rap` it is fine.
 - `rap` seals no field called `secretValue` outside the secrets of a binding, such as in metadata: SOPS goes by the name and would encrypt it.
 - `rap` is stricter than `sops`: it refuses YAML aliases, unknown fields, other key types and other SOPS settings.
 - SOPS protects neither names, types, empty values nor the borders between values. Both programs accept such changes, as far as the profile stays valid.

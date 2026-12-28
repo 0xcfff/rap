@@ -60,6 +60,9 @@ var _ = Describe("the std policies", func() {
 			description, err := engine.Describe(context.Background(), ref, nil)
 			Expect(err).NotTo(HaveOccurred())
 
+			Expect(description.ID).To(Equal(short), "the ID is the short name")
+			Expect(description.Title).NotTo(BeEmpty())
+
 			binding := "apiVersion: rap/v1\nkind: PolicyBinding\nid: test\npolicy: " + ref + "\nparameters:\n"
 			secrets := 0
 			for _, v := range description.Open {

@@ -15,8 +15,10 @@ A binding has these fields:
 
 | Field | Content |
 | --- | --- |
-| `.id` | The ID |
+| `.id` | The ID of the binding |
 | `.policy` | The core policy, such as `core.http.bearer`, not the one named in the binding |
+| `.policyId` | The `id` of the policy that the binding names. For a core policy it is the same as `.policy`. |
+| `.policyTitle` | The `title` of that policy. It does not exist if the policy has none: use `{{ .policyTitle \| default .policyId }}`. |
 | `.parameters` | All parameters that are not secret, defaults included |
 | `.secrets` | The secret parameters |
 | `.metadata` | The map from the binding |

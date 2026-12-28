@@ -42,7 +42,8 @@ var _ = Describe("a profile gives the same result as its bindings", func() {
 		return stderr
 	}
 
-	const policy = policyHead + `extends: core.db.postgres
+	const policy = policyHead + `id: policy
+extends: core.db.postgres
 parameters:
   host: db.example.com
   database: '{{ var "database" }}'

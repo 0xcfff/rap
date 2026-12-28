@@ -68,7 +68,8 @@ const (
 	bindingsHead = "apiVersion: rap/v1\nkind: PolicyBindings\nbindings:\n"
 	configHead   = "apiVersion: rap/v1\nkind: Config\n"
 
-	telegramPolicy = policyHead + `extends: core.http.token
+	telegramPolicy = policyHead + `id: telegram
+extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
   rules:

@@ -34,6 +34,9 @@ func (l fakeLoader) Load(_ context.Context, ref string, from policy.Address) (*p
 		return nil, errors.New("no such policy")
 	}
 	p.Source.File = file
+	if p.ID == "" {
+		p.ID = file // every policy has one
+	}
 	return &policy.Loaded{Address: policy.Address{Path: file}, Policy: p}, nil
 }
 

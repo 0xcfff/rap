@@ -3,6 +3,7 @@ package document_test
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,7 +26,10 @@ func expectProblems(err error, want ...string) {
 	Expect(errors.As(err, &d)).To(BeTrue(), "%T is not a *diag.Error", err)
 }
 
-const policyHead = "apiVersion: rap/v1\nkind: ResourceAccessPolicy\n"
+const (
+	noID       = "apiVersion: rap/v1\nkind: ResourceAccessPolicy\n"
+	policyHead = noID + "id: crm\n"
+)
 
 var _ = Describe("ReadPolicy", func() {
 	Context("with a complete policy", func() {
@@ -86,11 +90,11 @@ parameters:
 			func(field, want string) {
 				Expect(p.Source.Errorf(field, "bad")).To(MatchError(want))
 			},
-			Entry("extends", "extends", "p.yaml:3: extends: bad"),
-			Entry("vars.methods.default", "vars.methods.default", "p.yaml:10: vars.methods.default: bad"),
-			Entry("parameters.rules", "parameters.rules", "p.yaml:17: parameters.rules: bad"),
-			Entry("parameters.rules[0].host", "parameters.rules[0].host", "p.yaml:18: parameters.rules[0].host: bad"),
-			Entry("parameters.missing", "parameters.missing", "p.yaml:11: parameters.missing: bad"),
+			Entry("extends", "extends", "p.yaml:4: extends: bad"),
+			Entry("vars.methods.default", "vars.methods.default", "p.yaml:11: vars.methods.default: bad"),
+			Entry("parameters.rules", "parameters.rules", "p.yaml:18: parameters.rules: bad"),
+			Entry("parameters.rules[0].host", "parameters.rules[0].host", "p.yaml:19: parameters.rules[0].host: bad"),
+			Entry("parameters.missing", "parameters.missing", "p.yaml:12: parameters.missing: bad"),
 		)
 	})
 
@@ -110,39 +114,69 @@ parameters:
 			Entry("version type", "apiVersion: 1\nkind: ResourceAccessPolicy\n", "p.yaml:1: apiVersion: must be rap/v1"),
 			Entry("other kind", "apiVersion: rap/v1\nkind: PolicyBinding\n", "p.yaml:2: kind: must be ResourceAccessPolicy"),
 			Entry("built-in kind", "apiVersion: rap/v1\nkind: RenderSecretsPolicy\n", "p.yaml:2: kind: must be ResourceAccessPolicy"),
-			Entry("two policies", ext+"---\n"+ext, "p.yaml:5: holds more than one document; a policy file holds exactly one policy"),
+			Entry("two policies", ext+"---\n"+ext, "p.yaml:6: holds more than one document; a policy file holds exactly one policy"),
 			Entry("no extends", policyHead, "p.yaml:1: extends: is required"),
-			Entry("null extends", policyHead+"extends:\n", "p.yaml:3: extends: is required"),
-			Entry("empty extends", policyHead+"extends: ''\n", "p.yaml:3: extends: is required"),
-			Entry("extends type", policyHead+"extends: ["+secret+"]\n", "p.yaml:3: extends: must be a string"),
-			Entry("unknown field", ext+"name: x\n", "p.yaml:4: name: unknown field"),
-			Entry("odd field", ext+"'"+secret+" x': 1\n", "p.yaml:4: has a field with a wrong name"),
-			Entry("odd var", ext+"vars: { '"+secret+" x': {} }\n", "p.yaml:4: vars: has a field with a wrong name"),
-			Entry("several", policyHead+"b: 1\na: 1\n", "p.yaml:1: extends: is required", "p.yaml:3: b: unknown field", "p.yaml:4: a: unknown field"),
-			Entry("duplicate", ext+"extends: core.http.bearer\n", "p.yaml:4: extends: is given twice"),
-			Entry("deep duplicate", ext+"parameters:\n  rules:\n    - host: a\n      host: "+secret+"\n", "p.yaml:7: parameters.rules[0].host: is given twice"),
-			Entry("quoted twice", ext+"parameters: { a: 1, 'a': 2 }\n", "p.yaml:4: parameters.a: is given twice"),
-			Entry("parameters type", ext+"parameters: "+secret+"\n", "p.yaml:4: parameters: must be a map"),
-			Entry("vars type", ext+"vars: [a]\n", "p.yaml:4: vars: must be a map"),
-			Entry("var is no map", ext+"vars: { a: "+secret+" }\n", "p.yaml:4: vars.a: must be a map"),
-			Entry("var field", ext+"vars:\n  a:\n    required: true\n", "p.yaml:6: vars.a.required: unknown field"),
-			Entry("var type", ext+"vars: { a: { type: int } }\n", "p.yaml:4: vars.a.type: must be string, number, boolean, list or object"),
-			Entry("var type null", ext+"vars: { a: { type: } }\n", "p.yaml:4: vars.a.type: must be string, number, boolean, list or object"),
-			Entry("var secret", ext+"vars: { a: { secret: 'yes' } }\n", "p.yaml:4: vars.a.secret: must be true or false"),
-			Entry("var secret null", ext+"vars: { a: { secret: } }\n", "p.yaml:4: vars.a.secret: must be true or false"),
-			Entry("var id", ext+"vars: { id: {} }\n", "p.yaml:4: vars.id: is reserved for the binding's ID"),
-			Entry("var name", ext+"vars: { my-key: {} }\n", "p.yaml:4: vars.my-key: must be a name of letters, digits and underscores that does not start with a digit"),
-			Entry("key type", ext+"parameters:\n  1: x\n", "p.yaml:5: parameters: has a key that is not a string; put it in quotes"),
-			Entry("expression key", ext+"parameters:\n  token: {{ .token }}\n", "p.yaml:5: parameters.token: has a key that is not a string; put expressions in quotes"),
-			Entry("missing space", ext+"vars: { a: {default:"+secret+"} }\n", "p.yaml:4: vars.a: has a key without a value; a space may be missing after a colon"),
-			Entry("merge key", ext+"vars: &v {}\nparameters:\n  <<: *v\n", "p.yaml:6: parameters: merge keys (<<) are not supported"),
-			Entry("custom tag", ext+"parameters: { a: !x "+secret+" }\n", "p.yaml:4: parameters.a: has an unsupported YAML tag"),
-			Entry("binary", ext+"parameters: { a: !!binary aGk= }\n", "p.yaml:4: parameters.a: has an unsupported YAML tag"),
-			Entry("map tag", ext+"parameters: { a: !!set {} }\n", "p.yaml:4: parameters.a: has an unsupported YAML tag"),
-			Entry("wrong tag", ext+"parameters: { a: !!int "+secret+" }\n", "p.yaml:4: parameters.a: does not match its YAML tag"),
-			Entry("large number", ext+"parameters: { a: 123456789012345678901234567890 }\n", "p.yaml:4: parameters.a: is too large for a number; put text in quotes"),
-			Entry("large unsigned", ext+"parameters: { a: 18446744073709551615 }\n", "p.yaml:4: parameters.a: is too large for a number; put text in quotes"),
+			Entry("no ID", noID+"extends: x\n", "p.yaml:1: id: is required"),
+			Entry("null ID", noID+"id:\nextends: x\n", "p.yaml:3: id: is required"),
+			Entry("ID type", noID+"id: ["+secret+"]\nextends: x\n", "p.yaml:3: id: must be a string"),
+			Entry("reserved ID", noID+"id: core.http.mine\nextends: x\n", "p.yaml:3: id: must not start with core., which is reserved for the built-in policies"),
+			Entry("null title", ext+"title:\n", "p.yaml:5: title: must not be empty; leave it out instead"),
+			Entry("empty title", ext+"title: ' '\n", "p.yaml:5: title: must not be empty; leave it out instead"),
+			Entry("title type", ext+"title: 1\n", "p.yaml:5: title: must be a string"),
+			Entry("title of two lines", ext+"title: \"a\\nb\"\n", "p.yaml:5: title: must be a single line of printable text"),
+			Entry("title that controls a terminal", ext+"title: \"a\\e[2J\"\n", "p.yaml:5: title: must be a single line of printable text"),
+			Entry("long title", ext+"title: "+strings.Repeat("é", 101)+"\n", "p.yaml:5: title: must have at most 100 characters"),
+			Entry("title with an expression", ext+"title: 'For {{ .id }}'\n", "p.yaml:5: title: must not contain an expression"),
+			Entry("null extends", policyHead+"extends:\n", "p.yaml:4: extends: is required"),
+			Entry("empty extends", policyHead+"extends: ''\n", "p.yaml:4: extends: is required"),
+			Entry("extends type", policyHead+"extends: ["+secret+"]\n", "p.yaml:4: extends: must be a string"),
+			Entry("unknown field", ext+"name: x\n", "p.yaml:5: name: unknown field"),
+			Entry("odd field", ext+"'"+secret+" x': 1\n", "p.yaml:5: has a field with a wrong name"),
+			Entry("odd var", ext+"vars: { '"+secret+" x': {} }\n", "p.yaml:5: vars: has a field with a wrong name"),
+			Entry("several", policyHead+"b: 1\na: 1\n", "p.yaml:1: extends: is required", "p.yaml:4: b: unknown field", "p.yaml:5: a: unknown field"),
+			Entry("duplicate", ext+"extends: core.http.bearer\n", "p.yaml:5: extends: is given twice"),
+			Entry("deep duplicate", ext+"parameters:\n  rules:\n    - host: a\n      host: "+secret+"\n", "p.yaml:8: parameters.rules[0].host: is given twice"),
+			Entry("quoted twice", ext+"parameters: { a: 1, 'a': 2 }\n", "p.yaml:5: parameters.a: is given twice"),
+			Entry("parameters type", ext+"parameters: "+secret+"\n", "p.yaml:5: parameters: must be a map"),
+			Entry("vars type", ext+"vars: [a]\n", "p.yaml:5: vars: must be a map"),
+			Entry("var is no map", ext+"vars: { a: "+secret+" }\n", "p.yaml:5: vars.a: must be a map"),
+			Entry("var field", ext+"vars:\n  a:\n    required: true\n", "p.yaml:7: vars.a.required: unknown field"),
+			Entry("var type", ext+"vars: { a: { type: int } }\n", "p.yaml:5: vars.a.type: must be string, number, boolean, list or object"),
+			Entry("var type null", ext+"vars: { a: { type: } }\n", "p.yaml:5: vars.a.type: must be string, number, boolean, list or object"),
+			Entry("var secret", ext+"vars: { a: { secret: 'yes' } }\n", "p.yaml:5: vars.a.secret: must be true or false"),
+			Entry("var secret null", ext+"vars: { a: { secret: } }\n", "p.yaml:5: vars.a.secret: must be true or false"),
+			Entry("var id", ext+"vars: { id: {} }\n", "p.yaml:5: vars.id: is reserved for the binding's ID"),
+			Entry("var name", ext+"vars: { my-key: {} }\n", "p.yaml:5: vars.my-key: must be a name of letters, digits and underscores that does not start with a digit"),
+			Entry("key type", ext+"parameters:\n  1: x\n", "p.yaml:6: parameters: has a key that is not a string; put it in quotes"),
+			Entry("expression key", ext+"parameters:\n  token: {{ .token }}\n", "p.yaml:6: parameters.token: has a key that is not a string; put expressions in quotes"),
+			Entry("missing space", ext+"vars: { a: {default:"+secret+"} }\n", "p.yaml:5: vars.a: has a key without a value; a space may be missing after a colon"),
+			Entry("merge key", ext+"vars: &v {}\nparameters:\n  <<: *v\n", "p.yaml:7: parameters: merge keys (<<) are not supported"),
+			Entry("custom tag", ext+"parameters: { a: !x "+secret+" }\n", "p.yaml:5: parameters.a: has an unsupported YAML tag"),
+			Entry("binary", ext+"parameters: { a: !!binary aGk= }\n", "p.yaml:5: parameters.a: has an unsupported YAML tag"),
+			Entry("map tag", ext+"parameters: { a: !!set {} }\n", "p.yaml:5: parameters.a: has an unsupported YAML tag"),
+			Entry("wrong tag", ext+"parameters: { a: !!int "+secret+" }\n", "p.yaml:5: parameters.a: does not match its YAML tag"),
+			Entry("large number", ext+"parameters: { a: 123456789012345678901234567890 }\n", "p.yaml:5: parameters.a: is too large for a number; put text in quotes"),
+			Entry("large unsigned", ext+"parameters: { a: 18446744073709551615 }\n", "p.yaml:5: parameters.a: is too large for a number; put text in quotes"),
 		)
+	})
+
+	DescribeTable("accepts as ID", func(id string) {
+		p, err := document.ReadPolicy("p.yaml", []byte(noID+"extends: x\nid: "+id+"\n"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(p.ID).To(Equal(id))
+		Expect(p.Title).To(BeEmpty())
+	}, Entry(nil, "a"), Entry(nil, "crm.readonly"), Entry(nil, "std.telegram.bot"), Entry(nil, "a-1.b2-"), Entry(nil, "corex.a"), Entry(nil, "my.core.a"))
+
+	DescribeTable("refuses as ID", func(id string) {
+		_, err := document.ReadPolicy("p.yaml", []byte(noID+"extends: x\nid: '"+id+"'\n"))
+		expectProblems(err, "p.yaml:4: id: must be one or more parts joined by dots, each of lowercase letters, digits and hyphens, starting with a letter")
+	}, Entry(nil, "A"), Entry(nil, "a..b"), Entry(nil, ".a"), Entry(nil, "a."), Entry(nil, "a.1"), Entry(nil, "1a"), Entry(nil, "-a"), Entry(nil, "a_b"), Entry(nil, "a b"), Entry(nil, "a/b"), Entry(nil, "é"))
+
+	It("reads a title of 100 characters as it is", func() {
+		title := "Ünïtled: # '\"" + strings.Repeat("é", 100-13)
+		p, err := document.ReadPolicy("p.yaml", []byte(policyHead+"extends: x\ntitle: "+strconv.Quote(title)+"\n"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(p.Title).To(Equal(title))
 	})
 
 	Describe("the default of a typed variable", func() {
@@ -162,7 +196,7 @@ parameters:
 					continue
 				}
 				It(fmt.Sprintf("must not be a %s for type %s", of.typ, v.typ), func() {
-					expectProblems(read(v.typ, of.value), "p.yaml:4: vars.a.default: does not match type "+v.typ)
+					expectProblems(read(v.typ, of.value), "p.yaml:5: vars.a.default: does not match type "+v.typ)
 				})
 			}
 			// What an expression gives is known only later.
@@ -179,7 +213,7 @@ parameters:
 
 	It("names the line near invalid YAML", func() {
 		_, err := document.ReadPolicy("p.yaml", []byte(policyHead+"extends: x\nvars: a: b\n"))
-		expectProblems(err, "p.yaml: not valid YAML, near line 4")
+		expectProblems(err, "p.yaml: not valid YAML, near line 5")
 	})
 
 	It("follows aliases and keeps the position of the field that uses them", func() {
@@ -190,7 +224,7 @@ parameters:
 `))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(p.Parameters).To(HaveKeyWithValue("write", []any{"a", "b"}))
-		Expect(p.Source.Errorf("parameters.write", "bad")).To(MatchError("p.yaml:6: parameters.write: bad"))
+		Expect(p.Source.Errorf("parameters.write", "bad")).To(MatchError("p.yaml:7: parameters.write: bad"))
 	})
 })
 

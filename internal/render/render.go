@@ -55,13 +55,18 @@ func bindingList(bindings []*policy.ResolvedBinding) []any {
 				parameters[p.Name] = clone(p.Value)
 			}
 		}
-		list = append(list, map[string]any{
+		binding := map[string]any{
 			"id":         b.ID,
 			"policy":     b.Policy,
+			"policyId":   b.PolicyID,
 			"parameters": parameters,
 			"secrets":    secrets,
 			"metadata":   cloneMap(b.Metadata),
-		})
+		}
+		if b.PolicyTitle != "" { // printing one that does not exist is an error
+			binding["policyTitle"] = b.PolicyTitle
+		}
+		list = append(list, binding)
 	}
 	return list
 }

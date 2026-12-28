@@ -1,5 +1,6 @@
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: shared.base
 extends: ../common.yaml
 parameters:
   token: '{{ var "token" }}'

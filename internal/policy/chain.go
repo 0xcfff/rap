@@ -50,6 +50,17 @@ type level struct {
 	unused []error
 	// allUnused are those of the whole chain.
 	allUnused []error
+	// policies are those of the chain, starting with the given one. It is set
+	// when the chain is complete, and empty for a core policy.
+	policies []*Loaded
+}
+
+// name returns the ID and the title of the policy at the start of the chain.
+func (l *level) name() (id, title string) {
+	if len(l.policies) == 0 {
+		return l.core.name, ""
+	}
+	return l.policies[0].Policy.ID, l.policies[0].Policy.Title
 }
 
 // missing says why there is no open variable called name.
@@ -106,6 +117,11 @@ func (e *Evaluator) load(ctx context.Context, ref string, at origin, from Addres
 				return nil, nil, nil, at.errorf("cycle: %s", strings.Join(names, " -> "))
 			}
 		}
+		for _, extending := range policies {
+			if extending.Policy.ID == p.Policy.ID {
+				return nil, nil, nil, extending.Policy.Source.Errorf("id", "is also the ID of %s, which this policy extends", diag.Printable(p.Address.String()))
+			}
+		}
 		policies = append(policies, p)
 		ref, at, from = p.Policy.Extends, origin{p.Policy.Source, "extends"}, p.Address
 	}
@@ -146,6 +162,7 @@ func (e *Evaluator) open(ctx context.Context, ref string, at origin, from Addres
 		}
 		l.allUnused = append(unused, l.unused...)
 	}
+	l.policies = policies
 	return chain, l, nil
 }
 

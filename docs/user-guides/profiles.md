@@ -30,6 +30,8 @@ bindings:
   - id: crm-database
     resolvedFrom: ./policies/crm-database.yaml
     policy: core.db.postgres
+    policyId: crm.database
+    policyTitle: CRM database
     metadata:
       envName: DATABASE_URL
     parameters:
@@ -51,7 +53,7 @@ sops:
 
 `-r` takes a public key as an argument, `-R` a file with one on each line. Both can be repeated: every recipient can open the whole profile.
 
-The binding is resolved to its core policy, with all defaults. The template is not in the profile; the recipient has its own.
+The binding is resolved to its core policy, with all defaults. `policyId` and `policyTitle` say which policy it was made from; a core policy has only its name. The template is not in the profile; the recipient has its own.
 
 The **recipient** opens the profile and renders. The pipe keeps the secrets off the disk until the last file:
 
@@ -146,7 +148,7 @@ One file alone cannot be opened:
 
 ```console
 $ rap unseal --profile first.profile.yaml --private-key agent.key --output both.yaml
-rap unseal: first.profile.yaml:24: bindings[1].parameters.password: required, but has no value
+rap unseal: first.profile.yaml:26: bindings[1].parameters.password: required, but has no value
 ```
 
 ### Rules
@@ -162,7 +164,7 @@ rap unseal: first.profile.yaml:24: bindings[1].parameters.password: required, bu
 
 The recipient uses the policies that the first file carries, and they decide where every secret goes. So `seal --profile` compares them with those that the second party has. If a policy is missing, `seal` fails, also with `--offline`: run `rap fetch --bindings PATH` before. It never downloads from an address that only the profile names.
 
-If both say the same, `seal` says nothing. Comments and formatting do not count. If they differ, the hosts decide, with their ports and with all values that both parties give:
+A policy with another `id` is another policy, and `seal` fails. If both versions say the same, `seal` says nothing. Comments, formatting and the `title` do not count. If they differ, the hosts decide, with their ports and with all values that both parties give:
 
 | Hosts | `seal` |
 | --- | --- |
@@ -227,7 +229,7 @@ $ rap unseal --profile renamed.profile.yaml --private-key agent.key | grep nobod
   approved-by: nobody
 ```
 
-- **Everything that is not a secret.** Hosts, paths, user names, metadata, IDs, references, the text of carried policies and the names of secrets are readable. So is the length of each secret, and whether it is empty; `seal` warns of empty ones.
+- **Everything that is not a secret.** Hosts, paths, user names, metadata, IDs and titles, references, the text of carried policies and the names of secrets are readable. So is the length of each secret, and whether it is empty; `seal` warns of empty ones.
 - **Secrets in the wrong place.** `seal` fails if a secret of 8 or more characters is also in a readable field, and names both places. White space around the secret does not count. It does not look for shorter ones. If the text is meant to be there, `--force` writes the profile with a warning:
 
 ```console

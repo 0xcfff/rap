@@ -293,7 +293,8 @@ var _ = Describe("profiles", func() {
 	// Party A knows the system, B has the token, C adds its own values and D
 	// uses the result. Each has its own folder, and only files move.
 	It("go from party to party", func() {
-		const crm = policyHead + `extends: core.http.bearer
+		const crm = policyHead + `id: crm
+extends: core.http.bearer
 vars: { tenant: { secret: true }, region: { default: eu } }
 parameters:
   token: '{{ var "token" }}'

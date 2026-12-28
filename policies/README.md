@@ -9,4 +9,5 @@ The `std` policies, one file each. They are released with tags `policies/vX.Y.Z`
 | `std.github.pat` | `github-pat.yaml` | The GitHub API and Git over HTTPS, with a personal access token |
 
 - The file name is the short name without `std.`, with hyphens for dots. A system with several kinds of credentials has one policy for each, with the kind in its name.
-- `go test ./policies` checks every file here. It needs `git`, but no network.
+- The `id` is the short name, such as `std.telegram.bot`. Every policy has a `title`.
+- `go test ./policies` checks every file here, also its ID. It needs `git`, but no network.

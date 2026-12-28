@@ -119,6 +119,10 @@ func (p Parameter) Format(f fmt.State, _ rune) {
 // Description says what a policy needs and what it fixes. Lists are sorted by
 // name.
 type Description struct {
+	// ID and Title are those of the given policy. The ID of a core policy is its
+	// name. Title is empty if there is none.
+	ID    string
+	Title string
 	Chain []string // references from the given policy to its core policy
 	Open  []Variable
 	// Fixed are the parameters of the core policy as the policies set them.
@@ -137,6 +141,10 @@ type ResolvedBinding struct {
 	ID           string
 	ResolvedFrom string // the reference in the binding
 	Policy       string // the core policy
+	// PolicyID and PolicyTitle are those of the policy that ResolvedFrom names.
+	// The ID of a core policy is its name. The title is empty if there is none.
+	PolicyID    string
+	PolicyTitle string
 	// Parameters has every parameter of the core policy that has a value,
 	// defaults included, sorted by name.
 	Parameters []Parameter

@@ -43,7 +43,8 @@ type (
 	// Field (such as "bindings[1].parameters.token", empty for the whole file)
 	// and Reason. Use errors.As to get it; several can be joined.
 	Error = diag.Error
-	// Description says what a policy needs and what it fixes. Its fields are
+	// Description says what a policy needs and what it fixes. Its fields are ID
+	// and Title, those of the policy, where a core policy has its name as ID;
 	// Chain, the references from the policy to its core policy; Open, a list of
 	// Variable; Fixed, a list of Parameter; and Unused, a warning for each
 	// variable that the policy declares and does not use.
@@ -61,8 +62,8 @@ type (
 	// is set for a secret whose Value is only the expression in the policies.
 	Parameter = policy.Parameter
 	// ResolvedBinding is a binding resolved to its core policy. Its fields are
-	// ID; ResolvedFrom, the reference in the binding; Policy, the name of the
-	// core policy; Parameters, a list of Parameter with every value, defaults
+	// ID; ResolvedFrom, the reference in the binding; PolicyID and PolicyTitle,
+	// those of the policy that it names; Policy, the name of the core policy; Parameters, a list of Parameter with every value, defaults
 	// included; Metadata; and Source, the file it comes from. For a partial
 	// binding Open lists the variables without a value in it, also those with a
 	// default, and Fixed the parameters as far as they do not depend on those.
@@ -266,7 +267,8 @@ func (e *Engine) warnOfSchemes(b document.Binding) {
 
 // Warnings returns what is no error in any single binding, but makes the result
 // of all of them wrong or shows a mistake: variables that a policy declares and
-// never uses, bindings that can match the same request, and bindings to
+// never uses, bindings that can match the same request, different policies with
+// the same ID, and bindings to
 // RenderSecrets without parameters. Each is an *Error with a position.
 //
 // Give it all bindings of a run, resolved with SkipSecrets. No other method

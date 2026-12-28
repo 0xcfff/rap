@@ -22,7 +22,7 @@ func access(id string, metadata map[string]any) *policy.ResolvedBinding {
 	return &policy.ResolvedBinding{
 		Source: diag.Source{File: id + ".yaml"},
 		ID:     id,
-		Policy: "core.http.bearer",
+		Policy: "core.http.bearer", PolicyID: "crm.readonly", PolicyTitle: "CRM, read only",
 		Parameters: []policy.Parameter{
 			{Name: "hosts", Value: []any{"api.example.com"}},
 			{Name: "token", Value: secret, Secret: true},
@@ -96,6 +96,7 @@ var _ = Describe("Render", func() {
 		Entry("empty", ``, ``),
 		Entry("id", `{{ (first .bindings).id }}`, `telegram`),
 		Entry("policy", `{{ (first .bindings).policy }}`, `core.http.bearer`),
+		Entry("ID and title of the policy", `{{ range .bindings }}{{ .policyId }}: {{ .policyTitle }}{{ end }}`, `crm.readonly: CRM, read only`),
 		Entry("parameters", `{{ (first .bindings).parameters.hosts | first }}`, `api.example.com`),
 		Entry("parameters, secrets", `{{ hasKey (first .bindings).parameters "token" }}`, `false`),
 		Entry("secrets", `{{ (first .bindings).secrets.token }}`, secret),

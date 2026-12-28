@@ -53,7 +53,8 @@ const (
 	profileHead = "apiVersion: rap/v1\nkind: ResourceAccessProfile\n"
 
 	// A chain of two policies in the repository.
-	crmPolicy = policyHead + `extends: ./base.yaml
+	crmPolicy = policyHead + `id: crm
+extends: ./base.yaml
 vars:
   team: { type: string }
   region: { default: eu }
@@ -62,7 +63,8 @@ parameters:
   user: '{{ var "user" }}'
   paths: ['/{{ .id }}/{{ .team }}/{{ .region }}']
 `
-	basePolicy = policyHead + `extends: core.http.basic
+	basePolicy = policyHead + `id: base
+extends: core.http.basic
 vars:
   key: { secret: true }
 parameters:
@@ -342,7 +344,8 @@ sops:
 	Describe("the readable part", func() {
 		It("has no secret in it, wherever a policy puts it, and no structure of one", func() {
 			files := everythingFor()
-			files["policy.yaml"] = policyHead + `extends: core.http.bearer
+			files["policy.yaml"] = policyHead + `id: policy
+extends: core.http.bearer
 vars: { tenant: { secret: true } }
 parameters:
   token: '{{ var "token" }}'
@@ -363,7 +366,7 @@ parameters:
 
 		It("keeps a parameter secret for the recipient if a secret feeds it", func() {
 			write(map[string]string{
-				"policy.yaml": policyHead + "extends: core.http.bearer\nvars: { tenant: { secret: true } }\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [a.example.com]\n  prefix: 'rap-{{ .tenant }}'\n",
+				"policy.yaml": policyHead + "id: policy\nextends: core.http.bearer\nvars: { tenant: { secret: true } }\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [a.example.com]\n  prefix: 'rap-{{ .tenant }}'\n",
 				"b.yaml":      bindingHead + "id: a\npolicy: ./policy.yaml\nparameters: { token: env://TOKEN, tenant: env://TENANT }\n",
 			})
 			open, err := unseal(seal(engine(map[string]string{"TOKEN": secretValue, "TENANT": "s3cret-tenant"}), to(key("key.txt")), "b.yaml"))
@@ -740,7 +743,7 @@ var _ = Describe("Partial profiles", func() {
 		expectProblem(err, "b.yaml", field, reason)
 	},
 		Entry("sealed by a policy", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { hosts: [evil.example.com], key: env://KEY, team: x }\n", "parameters.hosts", "cannot be changed"),
-		Entry("another policy", "id: crm\npolicy: core.http.basic\nparameters: { password: env://KEY }\n", "policy", "differ in where the secrets go: to crm.example.com in the copy in a.yaml.profile, to {{ .hosts }} in yours"),
+		Entry("another policy", "id: crm\npolicy: core.http.basic\nparameters: { password: env://KEY }\n", "policy", "core.http.basic has the ID core.http.basic, but the policy in a.yaml.profile has the ID crm: they are different policies"),
 		Entry("a missing variable", "id: crm\npolicy: acme.crm@v1.0.0\nparameters: { team: x }\n", "parameters.key", "required"),
 	)
 
@@ -826,7 +829,7 @@ bindings:
 			}
 			return first, rap.ProfileFile{Name: "b.profile", Data: data}, err
 		}
-		one := func(text string) fakeGit { return fakeGit{"acme.p": policyHead + text} }
+		one := func(text string) fakeGit { return fakeGit{"acme.p": policyHead + "id: acme.p\n" + text} }
 		const (
 			bearer = "extends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n"
 			rules  = "extends: core.http.token\nparameters:\n  token: '{{ var \"token\" }}'\n"
@@ -836,13 +839,25 @@ bindings:
 		)
 
 		It("and say nothing of comments, order and the names of files", func() {
-			theirs := fakeGit{"acme.p": policyHead + "extends: ./one.yaml\nparameters: { token: '{{ var \"token\" }}' }\n",
-				"one.yaml": policyHead + bearer + "  hosts: [a.example.com]\n  prefix: ''\n"}
-			mine := fakeGit{"acme.p": "# new\n" + policyHead + "extends: ./two.yaml\nparameters:\n  token: \"{{ var \\\"token\\\" }}\"\n",
-				"two.yaml": policyHead + "# x\nparameters: { prefix: \"\", hosts: [ 'a.example.com' ], token: '{{ var \"token\" }}' }\nextends: core.http.bearer\n"}
+			theirs := fakeGit{"acme.p": policyHead + "id: acme.p\nextends: ./one.yaml\nparameters: { token: '{{ var \"token\" }}' }\n",
+				"one.yaml": policyHead + "id: base\n" + bearer + "  hosts: [a.example.com]\n  prefix: ''\n"}
+			mine := fakeGit{"acme.p": "# new\n" + policyHead + "id: acme.p\nextends: ./two.yaml\nparameters:\n  token: \"{{ var \\\"token\\\" }}\"\n",
+				"two.yaml": policyHead + "id: base\n# x\nparameters: { prefix: \"\", hosts: [ 'a.example.com' ], token: '{{ var \"token\" }}' }\nextends: core.http.bearer\n"}
 			_, _, err := complete(theirs, mine, "", token)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(warnings).To(BeEmpty())
+		})
+
+		It("and say nothing of another title", func() {
+			_, _, err := complete(one("title: Old\n"+bearer+"  hosts: [a.example.com]\n"), one("title: New\n"+bearer+"  hosts: [a.example.com]\n"), "", token)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(warnings).To(BeEmpty())
+		})
+
+		It("and refuse another ID, also with the same hosts", func() {
+			mine := fakeGit{"acme.p": policyHead + "id: acme.q\n" + bearer + "  hosts: [a.example.com]\n"}
+			_, _, err := complete(one(bearer+"  hosts: [a.example.com]\n"), mine, "", token)
+			expectProblem(err, "b.yaml", "policy", "acme.p@v1.0.0 has the ID acme.q, but the policy in a.yaml.profile has the ID acme.p: they are different policies")
 		})
 
 		DescribeTable("and warn if the secrets go to the same hosts", func(theirs, mine, a, b, hosts string) {
@@ -907,7 +922,7 @@ bindings:
 		)
 
 		DescribeTable("and fail without a policy to compare", func(mine fakeGit, file, field string) {
-			theirs := fakeGit{"acme.p": policyHead + "extends: ./base.yaml\nparameters: { token: '{{ var \"token\" }}' }\n", "base.yaml": policyHead + bearer + "  hosts: [a.example.com]\n"}
+			theirs := fakeGit{"acme.p": policyHead + "id: acme.p\nextends: ./base.yaml\nparameters: { token: '{{ var \"token\" }}' }\n", "base.yaml": policyHead + "id: base\n" + bearer + "  hosts: [a.example.com]\n"}
 			if _, ok := mine["acme.p"]; ok {
 				mine["acme.p"] = theirs["acme.p"]
 			}
@@ -1024,11 +1039,11 @@ bindings:
 
 	It("carry local policies by name only, without telling their folder", func() {
 		write(map[string]string{
-			"private-folder/x/crm.yaml": policyHead + "extends: ../y/crm.yaml\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}' }\n",
-			"private-folder/y/crm.yaml": policyHead + "extends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}', header: X-Key }\n",
+			"private-folder/x/crm.yaml": policyHead + "id: crm\nextends: ../y/crm.yaml\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}' }\n",
+			"private-folder/y/crm.yaml": policyHead + "id: base\nextends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}', header: X-Key }\n",
 			"private-folder/a.yaml":     bindingHead + "id: a\nresolve: partial\npolicy: ./x/crm.yaml\nparameters: { hosts: [a.example.com] }\n",
-			"b/x/crm.yaml":              policyHead + "extends: ./base.yaml\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}' }\n",
-			"b/x/base.yaml":             policyHead + "extends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}', header: X-Key }\n",
+			"b/x/crm.yaml":              policyHead + "id: crm\nextends: ./base.yaml\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}' }\n",
+			"b/x/base.yaml":             policyHead + "id: base\nextends: core.http.bearer\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}', header: X-Key }\n",
 			"b/b.yaml":                  bindingHead + "id: a\npolicy: ./x/crm.yaml\nparameters: { token: env://KEY }\n",
 		})
 		f := seal(engine(nil), to(key("key.txt")), "private-folder/a.yaml")
@@ -1039,26 +1054,28 @@ bindings:
 	})
 
 	DescribeTable("treat a carried policy like any other", func(policies, field, reason string) {
-		write(map[string]string{"local.yaml": policyHead + "extends: core.http.bearer\n"})
+		write(map[string]string{"local.yaml": policyHead + "id: local\nextends: core.http.bearer\n"})
 		f := crafted("crafted", profileHead+"bindings: [{ id: a, resolvedFrom: x, policy: ./p.yaml, resolved: false }]\npolicies:\n"+policies, key("key.txt"))
 		_, err := unseal(f)
 		expectProblem(err, "crafted", field, reason)
 	},
-		Entry("it cannot name a file here", "  - { address: ./p.yaml, extends: ./local.yaml }\n", "policies[0].extends", "not among the policies"),
-		Entry("it cannot use the environment", "  - { address: ./p.yaml, extends: core.http.bearer, parameters: { header: '{{ env \"HOME\" }}' } }\n", "policies[0].parameters.header", "not a valid expression"),
-		Entry("it cannot contain a secret", "  - { address: ./p.yaml, extends: core.http.bearer, parameters: { token: s3cret, hosts: [a.example.com] } }\n", "policies[0].parameters.token", "cannot contain its value"),
-		Entry("it cannot be part of a cycle", "  - { address: ./p.yaml, extends: ./q.yaml }\n  - { address: ./q.yaml, extends: ./p.yaml }\n", "policies[1].extends", "cycle"),
-		Entry("it cannot have unknown fields", "  - { address: ./p.yaml, extends: core.http.bearer, resolvers: {} }\n", "policies[0].resolvers", "unknown field"),
-		Entry("it needs an exact address", "  - { address: example.com/a//p.yaml@v1, extends: core.http.bearer }\n", "policies[0].address", "with a commit"),
+		Entry("it cannot name a file here", "  - { address: ./p.yaml, id: p, extends: ./local.yaml }\n", "policies[0].extends", "not among the policies"),
+		Entry("it cannot use the environment", "  - { address: ./p.yaml, id: p, extends: core.http.bearer, parameters: { header: '{{ env \"HOME\" }}' } }\n", "policies[0].parameters.header", "not a valid expression"),
+		Entry("it cannot contain a secret", "  - { address: ./p.yaml, id: p, extends: core.http.bearer, parameters: { token: s3cret, hosts: [a.example.com] } }\n", "policies[0].parameters.token", "cannot contain its value"),
+		Entry("it needs an ID", "  - { address: ./p.yaml, extends: core.http.bearer }\n", "policies[0].id", "is required"),
+		Entry("it cannot have the ID of one that it extends", "  - { address: ./p.yaml, id: p, extends: ./q.yaml }\n  - { address: ./q.yaml, id: p, extends: core.http.bearer }\n", "policies[0].id", "is also the ID of ./q.yaml"),
+		Entry("it cannot be part of a cycle", "  - { address: ./p.yaml, id: p, extends: ./q.yaml }\n  - { address: ./q.yaml, id: q, extends: ./p.yaml }\n", "policies[1].extends", "cycle"),
+		Entry("it cannot have unknown fields", "  - { address: ./p.yaml, id: p, extends: core.http.bearer, resolvers: {} }\n", "policies[0].resolvers", "unknown field"),
+		Entry("it needs an exact address", "  - { address: example.com/a//p.yaml@v1, id: p, extends: core.http.bearer }\n", "policies[0].address", "with a commit"),
 	)
 
 	It("cannot fill the memory with small carried policies", func() {
 		write(nil)
 		var b strings.Builder
 		b.WriteString(profileHead + "bindings: [{ id: a, resolvedFrom: x, policy: ./p60.yaml, resolved: false }]\npolicies:\n")
-		b.WriteString("  - { address: ./p0.yaml, extends: core.http.bearer, parameters: { token: '{{ var \"token\" }}', hosts: [a.example.com], prefix: '{{ .v0 }}' } }\n")
+		b.WriteString("  - { address: ./p0.yaml, id: p0, extends: core.http.bearer, parameters: { token: '{{ var \"token\" }}', hosts: [a.example.com], prefix: '{{ .v0 }}' } }\n")
 		for i := range 60 {
-			fmt.Fprintf(&b, "  - { address: ./p%d.yaml, extends: ./p%d.yaml, parameters: { token: '{{ var \"token\" }}', v%d: '{{ .v%d }}{{ .v%d }}' } }\n", i+1, i, i, i+1, i+1)
+			fmt.Fprintf(&b, "  - { address: ./p%d.yaml, id: p%d, extends: ./p%d.yaml, parameters: { token: '{{ var \"token\" }}', v%d: '{{ .v%d }}{{ .v%d }}' } }\n", i+1, i+1, i, i, i+1, i+1)
 		}
 		_, err := rap.CheckProfiles(context.Background(), []rap.ProfileFile{{Name: "crafted", Data: []byte(b.String())}})
 		Expect(err).To(MatchError(And(ContainSubstring("crafted"), ContainSubstring("grow too large"))))
@@ -1215,7 +1232,7 @@ bindings:
 		_, err = gitEngine(repo, envB).Seal(context.Background(), []string{"b.yaml"}, completing(a, b))
 		expectProblem(err, "crafted", "policies", reason)
 	},
-		Entry("one", "[{ address: ./p.yaml, extends: core.http.bearer }]"),
+		Entry("one", "[{ address: ./p.yaml, id: p, extends: core.http.bearer }]"),
 		Entry("an empty list", "[]"),
 		Entry("null", "null"),
 	)

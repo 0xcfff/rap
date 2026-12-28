@@ -121,7 +121,7 @@ Unlike elsewhere, a value written in the binding is allowed here and treated as 
 
 ## Standard policies
 
-The `std` policies are in the folder [policies/](../../policies/README.md) of the `rap` repository.
+The `std` policies are in the folder [policies/](../../policies/README.md) of the `rap` repository. The short name is also the `id`.
 
 | Policy | Extends | Fill in | Fixed |
 | --- | --- | --- | --- |

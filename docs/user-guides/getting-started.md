@@ -11,6 +11,8 @@ $ cat policies/telegram.yaml
 # The Telegram bot API has the token in the URL path: /bot<token>/sendMessage.
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: telegram.bot
+title: Telegram bot
 extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
@@ -19,7 +21,7 @@ parameters:
       in: [{ path: true }]
 ```
 
-`extends` names the parent. `core.http.token` is built in and covers requests with one secret. This policy fixes the rules and leaves the token open. `rap show` says the same:
+`id` and `title` say which policy this is, for programs and for people. `extends` names the parent. `core.http.token` is built in and covers requests with one secret. This policy fixes the rules and leaves the token open. `rap show` says the same:
 
 ```console
 $ rap show ./policies/telegram.yaml

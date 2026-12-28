@@ -1,6 +1,8 @@
 # The Telegram bot API has the token in the URL path: /bot<token>/sendMessage.
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: std.telegram.bot
+title: Telegram bot
 extends: core.http.token
 parameters:
   token: '{{ var "token" }}'

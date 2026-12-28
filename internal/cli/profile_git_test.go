@@ -16,7 +16,7 @@ var _ = Describe("profiles with policies from Git", func() {
 	const (
 		infra  = "github.com/acme/infra"
 		stdRap = "github.com/0xcfff/rap"
-		base   = policyHead + "extends: core.http.bearer\nvars: { team: {} }\nparameters:\n  token: '{{ var \"token\" }}'\n" +
+		base   = policyHead + "id: base\nextends: core.http.bearer\nvars: { team: {} }\nparameters:\n  token: '{{ var \"token\" }}'\n" +
 			"  hosts: ['{{ .team }}.crm.example.com']\n  paths: ['/{{ .id }}/{{ .team }}']\n"
 		settings = configHead + "sources: { acme: " + infra + "//access }\n"
 	)
@@ -47,8 +47,8 @@ var _ = Describe("profiles with policies from Git", func() {
 		std.Git("tag", "policies/v1.0.0")
 		remote = server.Repository(infra)
 		commit = remote.Commit(map[string]string{
-			"access/crm.yaml":  policyHead + "extends: ../shared/base.yaml\nparameters:\n  team: sales\n  token: '{{ var \"token\" }}'\n",
-			"access/bot.yaml":  policyHead + "extends: std.telegram.bot@v1.0.0\nparameters:\n  token: '{{ var \"token\" }}'\n",
+			"access/crm.yaml":  policyHead + "id: crm\nextends: ../shared/base.yaml\nparameters:\n  team: sales\n  token: '{{ var \"token\" }}'\n",
+			"access/bot.yaml":  policyHead + "id: bot\nextends: std.telegram.bot@v1.0.0\nparameters:\n  token: '{{ var \"token\" }}'\n",
 			"shared/base.yaml": base,
 			"agent.tmpl":       "{{ range .bindings }}{{ .id }} {{ .secrets.token }} {{ with .parameters.paths }}{{ first . }}{{ else }}{{ (first .parameters.rules).host }}{{ end }}\n{{ end }}",
 		})
@@ -120,7 +120,7 @@ var _ = Describe("profiles with policies from Git", func() {
 	// The copies in the first profile come from someone else, and the second
 	// party's secret goes where they say.
 	Context("with a local policy that extends one from Git", func() {
-		const local = policyHead + "extends: std.openrouter@v1.0.0\nparameters: { token: '{{ var \"token\" }}' }\n"
+		const local = policyHead + "id: local\nextends: std.openrouter@v1.0.0\nparameters: { token: '{{ var \"token\" }}' }\n"
 		var openrouter string
 		BeforeEach(func() {
 			openrouter = stdRap + "//policies/openrouter.yaml@" + stdCommit
@@ -166,11 +166,11 @@ var _ = Describe("profiles with policies from Git", func() {
 
 		It("refuses a core policy in place of a policy", func() {
 			edit("policy: ./r.yaml", "policy: core.http.bearer")
-			Expect(refused()).To(ContainSubstring("to {{ .hosts }} in the copy in a.profile, to openrouter.ai in yours"))
+			Expect(refused()).To(Equal("rap seal: b.yaml:4: policy: ./p/r.yaml has the ID local, but the policy in a.profile has the ID core.http.bearer: they are different policies\n"))
 		})
 
 		It("fails without the policy further up", func() {
-			Expect(refused("--offline")).To(HavePrefix("rap seal: p/r.yaml:3: extends: " + stdRap + "@policies/v1.0.0 is not in the cache"))
+			Expect(refused("--offline")).To(HavePrefix("rap seal: p/r.yaml:4: extends: " + stdRap + "@policies/v1.0.0 is not in the cache"))
 		})
 
 		It("fails without the local policy, and downloads nothing that only the profile names", func() {
@@ -188,6 +188,16 @@ var _ = Describe("profiles with policies from Git", func() {
 		Expect(os.WriteFile("b.yaml", []byte(text), 0o600)).To(Succeed())
 		Expect(completeB()).To(BeEmpty())
 		Expect(open()).To(Equal(wanted))
+	})
+
+	It("can use two versions of one policy, which have the same ID, without a warning", func() {
+		remote.Commit(map[string]string{"access/crm.yaml": policyHead + "id: crm\nextends: ../shared/base.yaml\nparameters:\n  team: support\n  token: '{{ var \"token\" }}'\n"})
+		remote.Git("tag", "v1.3.0")
+		write(map[string]string{".rap/config.yaml": settings, "b.yaml": bindingsHead +
+			"  - { id: one, policy: acme.crm@v1.2.0, resolve: partial }\n  - { id: two, policy: acme.crm@v1.3.0, resolve: partial }\n"})
+		Expect(succeed("validate", "--bindings", "b.yaml")).To(Equal("valid: 2 bindings\n"))
+		succeed("seal", "--bindings", "b.yaml", "-r", makeKey("key.txt"), "--output", "two.profile")
+		Expect(succeed("validate", "--profile", "two.profile")).To(Equal("valid: 1 profile\n"))
 	})
 
 	Context("when the tag moves between A and B", func() {

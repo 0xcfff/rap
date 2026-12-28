@@ -27,8 +27,8 @@ var _ = Describe("a warning about bindings", func() {
 		const reason = "is declared but used nowhere: a value for it has no effect"
 		BeforeEach(func() {
 			write(map[string]string{
-				"p/base.yaml": policyHead + "extends: core.http.bearer\nvars:\n  note: { default: none }\n  host: {}\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: ['{{ .host }}']\n",
-				"p/leaf.yaml": policyHead + "extends: ./base.yaml\nvars: { more: {} }\nparameters:\n  token: '{{ var \"token\" }}'\n  host: '{{ var \"host\" }}'\n",
+				"p/base.yaml": policyHead + "id: base\nextends: core.http.bearer\nvars:\n  note: { default: none }\n  host: {}\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: ['{{ .host }}']\n",
+				"p/leaf.yaml": policyHead + "id: leaf\nextends: ./base.yaml\nvars: { more: {} }\nparameters:\n  token: '{{ var \"token\" }}'\n  host: '{{ var \"host\" }}'\n",
 				"b.yaml": bindingsHead +
 					"  - { id: a, policy: ./p/leaf.yaml, parameters: { token: env://T, host: a.example.com, more: x } }\n" +
 					"  - { id: b, policy: ./p/leaf.yaml, parameters: { token: env://T, host: b.example.com, more: x } }\n" +
@@ -36,7 +36,7 @@ var _ = Describe("a warning about bindings", func() {
 			})
 			GinkgoT().Setenv("T", "s3cret-value")
 		})
-		unused := []string{"p/base.yaml:5: vars.note: " + reason, "p/leaf.yaml:4: vars.more: " + reason}
+		unused := []string{"p/base.yaml:6: vars.note: " + reason, "p/leaf.yaml:5: vars.more: " + reason}
 
 		It("names each policy of a chain once", func() {
 			Expect(warnings("validate", "--bindings", "b.yaml")).To(Equal(unused))
@@ -98,7 +98,7 @@ var _ = Describe("a warning about bindings", func() {
 
 	It("leaves out what only a pointer tells and what is still open", func() {
 		write(map[string]string{
-			"p.yaml": policyHead + "extends: core.http.bearer\nvars: { path: {}, sub: {}, methods: { default: ['*'] } }\nparameters:\n" +
+			"p.yaml": policyHead + "id: p\nextends: core.http.bearer\nvars: { path: {}, sub: {}, methods: { default: ['*'] } }\nparameters:\n" +
 				"  token: '{{ var \"token\" }}'\n  hosts: ['{{ .sub }}.example.com', b.example.com]\n  paths: ['{{ .path }}', /b]\n  methods: '{{ .methods }}'\n",
 			"b.yaml": bindingsHead +
 				"  - { id: x, policy: ./p.yaml, parameters: { token: env://T, sub: env://SUB, path: env://P } }\n" +
@@ -115,7 +115,7 @@ var _ = Describe("a warning about bindings", func() {
 
 	It("does not show a host that a secret feeds", func() {
 		write(map[string]string{
-			"p.yaml": policyHead + "extends: core.http.bearer\nvars: { path: { secret: true } }\nparameters:\n" +
+			"p.yaml": policyHead + "id: p\nextends: core.http.bearer\nvars: { path: { secret: true } }\nparameters:\n" +
 				"  token: '{{ var \"token\" }}'\n  hosts: [a.example.com]\n  paths: ['/{{ .path }}']\n",
 			"b.yaml": bindingsHead + "  - { id: x, policy: ./p.yaml, parameters: { token: env://T, path: env://T } }\n" +
 				"  - { id: y, policy: ./p.yaml, parameters: { token: env://T, path: env://T } }\n",

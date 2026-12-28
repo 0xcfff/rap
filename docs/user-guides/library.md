@@ -47,7 +47,7 @@ If it returns false for one, `Seal` fails with a `*rap.ReadableSecretError` for 
 
 | To | Use | Command |
 | --- | --- | --- |
-| Describe a policy | `Engine.Describe` | `show`, `validate` |
+| Describe a policy: ID, title, what is open and fixed | `Engine.Describe` | `show`, `validate` |
 | Check bindings without reading secrets | `Engine.Resolve` with `SkipSecrets` | `show`, `validate` |
 | Find what is valid but likely wrong | `Warnings`; `Description.Unused` for a policy | `validate` |
 | Get the values of bindings | `Engine.Resolve` with `ReadSecrets` or `FakeSecrets` | `render` |

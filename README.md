@@ -2,7 +2,7 @@
 
 Resource Access Policy CLI — decouples how systems are accessed from the credentials used and the proxies or runtimes that enforce them.
 
-- A **policy** says how a system is accessed: which hosts and paths, and where in a request the secret goes. It contains no secret.
+- A **policy** says how a system is accessed: which hosts and paths, and where in a request the secret goes. It has an ID and a title. It contains no secret.
 - A **binding** connects a policy to its inputs and says where each secret is, for example in an environment variable. It contains no secret either.
 - A **template** turns the result into a file for a proxy, an agent or another program. That file holds the secrets.
 - A **profile** carries bindings with their secrets, encrypted, to another party that renders the files itself.
@@ -29,6 +29,8 @@ A policy for an API with a bearer token:
 # crm.yaml
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: crm
+title: CRM API
 extends: core.http.bearer
 parameters:
   token: '{{ var "token" }}'

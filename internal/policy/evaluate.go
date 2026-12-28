@@ -25,6 +25,7 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 	}
 	at := origin{source: diag.Source{File: setFlag}}
 	d := &Description{Chain: chain, Unused: l.unused}
+	d.ID, d.Title = l.name()
 	if l.core.anyName {
 		params, err := anyNames(at, set, nil)
 		if err != nil {
@@ -104,7 +105,8 @@ func (e *Evaluator) Evaluate(ctx context.Context, b document.Binding, p Pointers
 	r := &ResolvedBinding{
 		Source: b.Source, ID: b.ID, ResolvedFrom: b.Policy, Policy: l.core.name, Metadata: b.Metadata,
 	}
-	r.findings.unused = l.allUnused
+	r.PolicyID, r.PolicyTitle = l.name()
+	r.findings.unused, r.findings.policies = l.allUnused, l.policies
 	values, err := l.bind(b, p)
 	if l.core.anyName {
 		if err == nil {

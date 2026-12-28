@@ -9,6 +9,8 @@ How to describe access to a system in a policy. For what the built-in policies a
 # The orders API: a key in its own header, one region, reading only by default.
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: orders
+title: Orders API
 extends: core.http.bearer
 vars:
   region: { default: eu }
@@ -24,12 +26,16 @@ parameters:
 
 | Field | Meaning |
 | --- | --- |
+| `id` | Required. A technical name: parts joined by dots, each of lowercase letters, digits and hyphens, starting with a letter. `core.` at the start is reserved. |
+| `title` | A name for people, such as `Internal GitLab`: one line, at most 100 characters, no expressions. |
 | `extends` | Required. The parent: a [core policy](policy-reference.md#core-policies) or another policy, by [reference](references.md). |
 | `parameters` | Values for the variables that the parent leaves open. |
 | `vars` | New variables of this policy: `type`, `default` and `secret`, all optional. |
 
 - A file holds exactly one policy. Unknown fields are errors, as in all files of `rap`.
-- A policy has no name inside. Its address identifies it.
+- Bindings and policies find a policy by its [address, file or short name](references.md), never by its ID. The ID does not have to match the file name.
+- Two policies of one chain cannot have the same ID. If different bindings use two different policies with the same ID, `validate` and `seal` warn.
+- Templates get [both](templates.md#data). They are readable for everyone in a [profile](profiles.md).
 - Put expressions in quotes. YAML reads `{{` without them as the start of a map.
 
 ## Fix, seal or pass on
@@ -85,7 +91,9 @@ To change only the default of a variable of the parent, declare a new one with t
 | `{{ .name }}` | A variable of this policy |
 | `{{ var "name" }}` | A variable of the parent, which is passed on |
 | `{{ (var "name").default }}` | The default of a variable of the parent |
-| `{{ .id }}` | The ID of the binding |
+| `{{ .id }}` | The ID of the **binding**, not the `id` of this policy |
+
+No expression gives the ID or the title of the policy. Two bindings to one policy have different IDs, so `{{ .id }}` can tell them apart.
 
 There are no functions, conditions, environment variables or resolvers. A policy can come from someone else; it must not be able to read anything.
 
@@ -111,6 +119,8 @@ A second policy for a team that may only read orders:
 # team-orders.yaml
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: orders.team
+title: Orders API, read only
 extends: ./orders.yaml
 parameters:
   account: '{{ var "account" }}'
@@ -187,4 +197,5 @@ Fixed:
 | `is sealed by {file} and cannot be changed`, `is fixed by ...` | An earlier policy has decided. Change that policy, or use another. |
 | `unknown variable; the open ones are ...` | A wrong name under `parameters`. |
 | `not a valid expression` | Something other than the four expressions above. |
+| `is also the ID of {file}, which this policy extends` | Two policies of the chain have the same `id`, often after copying a file. |
 | `cycle: ...` | A policy extends itself through others. |

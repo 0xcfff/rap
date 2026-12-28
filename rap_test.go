@@ -121,6 +121,7 @@ var _ = Describe("Resolve", func() {
 	Context("when a pointer feeds a value that is checked", func() {
 		const policies = `apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: p
 extends: core.http.token
 vars:
   path: {}
@@ -160,9 +161,9 @@ parameters:
 			Expect(err.Error()).To(And(ContainSubstring(field), ContainSubstring(reason), Not(ContainSubstring("s3cret"))))
 		},
 			Entry("path", "PATH_", "s3cret", "b.yaml:7: parameters.path", "must start with /"),
-			Entry("part of a host", "SUB", "s3cret/", "p.yaml:13: parameters.rules[0].host", "not a valid host"),
+			Entry("part of a host", "SUB", "s3cret/", "p.yaml:14: parameters.rules[0].host", "not a valid host"),
 			Entry("number", "PORT", "s3cret", "b.yaml:9: parameters.port", "not a number"),
-			Entry("port", "PORT", "99999999", "p.yaml:13: parameters.rules[0].host", "not a valid host"),
+			Entry("port", "PORT", "99999999", "p.yaml:14: parameters.rules[0].host", "not a valid host"),
 			Entry("method", "METHOD", "s3cret value", "b.yaml:10: parameters.method", "not a valid HTTP method"),
 			Entry("boolean", "IN", "false", "b.yaml:11: parameters.inPath", "must be true"),
 		)
@@ -177,7 +178,7 @@ parameters:
 
 	It("shows with SkipSecrets where a value would come from, and no secret", func() {
 		write(map[string]string{
-			"p.yaml": "apiVersion: rap/v1\nkind: ResourceAccessPolicy\nextends: core.http.bearer\nparameters:\n" +
+			"p.yaml": "apiVersion: rap/v1\nkind: ResourceAccessPolicy\nid: p\nextends: core.http.bearer\nparameters:\n" +
 				"  token: '{{ var \"token\" }}'\n  hosts: ['{{ .sub }}.example.com']\n  header: '{{ var \"header\" }}'\n",
 			"b.yaml": bindingHead + "id: api\npolicy: ./p.yaml\nparameters: { token: env://T, sub: env://SUB, header: env://H }\n",
 		})
@@ -238,4 +239,90 @@ var _ = Describe("external resolvers", func() {
 		expectProblem(err, "b.yaml", "parameters.key", "command tool.sh")
 	})
 
+})
+
+var _ = Describe("The ID and title of a policy", func() {
+	const params = "parameters:\n  token: '{{ var \"token\" }}'\n"
+	base := policyHead + "id: crm.base\ntitle: CRM\nextends: core.http.bearer\n" + params + "  hosts: ['{{ .id }}.example.com']\n"
+	leaf := policyHead + "id: crm.readonly\ntitle: CRM, read only\nextends: ./base.yaml\n" + params
+	const template = "{{ range .bindings }}{{ .id }} {{ .policy }} {{ .policyId }} {{ .policyTitle | default \"-\" }} {{ first .parameters.hosts }}\n{{ end }}"
+
+	It("are those of the policy that is named, and not of the binding or of what the policy extends", func() {
+		write(map[string]string{"base.yaml": base, "leaf.yaml": leaf, "t.tmpl": template, "b.yaml": bindingsHead +
+			"  - { id: mine, policy: ./leaf.yaml, parameters: { token: env://T } }\n" +
+			"  - { id: core, policy: core.http.bearer, parameters: { token: env://T, hosts: [a.example.com] } }\n"})
+		e := engine(map[string]string{"T": secretValue})
+		d, err := e.Describe(context.Background(), "./leaf.yaml", nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect([]string{d.ID, d.Title}).To(Equal([]string{"crm.readonly", "CRM, read only"}))
+		d, err = e.Describe(context.Background(), "core.http.bearer", nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect([]string{d.ID, d.Title}).To(Equal([]string{"core.http.bearer", ""}))
+
+		got, err := resolve(e, rap.ReadSecrets, "b.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		const want = "mine core.http.bearer crm.readonly CRM, read only mine.example.com\ncore core.http.bearer core.http.bearer - a.example.com\n"
+		Expect(e.Render(context.Background(), "t.tmpl", got, nil)).To(BeEquivalentTo(want))
+
+		By("sending them in a profile")
+		open, err := unseal(seal(e, to(key("key.txt")), "b.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		got, err = rap.ResolveProfile(context.Background(), rap.ProfileFile{Name: "p", Data: open}, rap.ReadSecrets)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(e.Render(context.Background(), "t.tmpl", got, nil)).To(BeEquivalentTo(want))
+	})
+
+	It("are in the policies of a partial profile and come back with the binding", func() {
+		write(map[string]string{"base.yaml": base, "leaf.yaml": leaf, "t.tmpl": template,
+			"a.yaml": bindingHead + "id: mine\npolicy: ./leaf.yaml\nresolve: partial\n",
+			"b.yaml": bindingHead + "id: mine\npolicy: ./leaf.yaml\nparameters: { token: env://T }\n"})
+		e := engine(map[string]string{"T": secretValue})
+		a := seal(e, to(key("key.txt")), "a.yaml")
+		Expect(string(a.Data)).To(And(ContainSubstring("    id: crm.readonly\n    title: CRM, read only\n"), ContainSubstring("    id: crm.base\n    title: CRM\n")))
+		open, err := unseal(a, seal(e, rap.SealOptions{Completes: []rap.ProfileFile{a}}, "b.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		got, err := rap.ResolveProfile(context.Background(), rap.ProfileFile{Name: "p", Data: open}, rap.ReadSecrets)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(e.Render(context.Background(), "t.tmpl", got, nil)).To(BeEquivalentTo("mine core.http.bearer crm.readonly CRM, read only mine.example.com\n"))
+	})
+
+	It("are searched for secrets, as everyone can read them", func() {
+		write(map[string]string{"base.yaml": base, "leaf.yaml": strings.Replace(leaf, "read only", secretValue, 1),
+			"b.yaml": bindingHead + "id: mine\npolicy: ./leaf.yaml\nparameters: { token: env://T }\n",
+			"a.yaml": bindingHead + "id: mine\npolicy: ./leaf.yaml\nresolve: partial\nparameters: { token: env://T }\n"})
+		for file, field := range map[string]string{"b.yaml": "bindings[0].policyTitle", "a.yaml": "policies[1].title"} {
+			_, err := engine(map[string]string{"T": secretValue}).Seal(context.Background(), []string{file}, to(key("key.txt")))
+			expectProblem(err, file, "parameters.token", "also in "+field+" of the profile")
+		}
+	})
+
+	It("cannot be the same twice in a chain", func() {
+		write(map[string]string{"base.yaml": strings.Replace(base, "crm.base", "crm.readonly", 1), "leaf.yaml": leaf,
+			"b.yaml": bindingHead + "id: mine\npolicy: ./leaf.yaml\nparameters: { token: env://T }\n"})
+		_, err := resolve(engine(nil), rap.SkipSecrets, "b.yaml")
+		expectProblem(err, "leaf.yaml", "id", "is also the ID of base.yaml, which this policy extends")
+	})
+
+	DescribeTable("give a warning if different bindings use different policies with the same ID", func(second string, want ...string) {
+		write(map[string]string{"base.yaml": base, "leaf.yaml": leaf, "x/base.yaml": base, "other.yaml": strings.Replace(base, "crm.base", "other", 1), "b.yaml": bindingsHead +
+			"  - { id: one, policy: ./leaf.yaml, parameters: { token: env://T } }\n" +
+			"  - { id: two, policy: " + second + ", parameters: { token: env://T } }\n" +
+			"  - { id: three, policy: " + second + ", parameters: { token: env://T } }\n"})
+		var warnings []string
+		e, err := rap.New(rap.Options{Warn: func(m string) { warnings = append(warnings, m) }, LookupEnv: func(string) (string, bool) { return secretValue, true }})
+		Expect(err).NotTo(HaveOccurred())
+		got, err := resolve(e, rap.SkipSecrets, "b.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		var texts []string
+		for _, w := range rap.Warnings(got) {
+			texts = append(texts, w.Error())
+		}
+		Expect(texts).To(HaveExactElements(want))
+		seal(e, to(key("key.txt")), "b.yaml")
+		Expect(warnings).To(HaveExactElements(want))
+	},
+		Entry("the same file", "./base.yaml"),
+		Entry("another ID", "./other.yaml"),
+		Entry("another file", "./x/base.yaml", `x/base.yaml:3: id: is also the ID of base.yaml: binding "two" uses this policy, and binding "one" that one`),
+	)
 })

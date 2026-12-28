@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/0xcfff/rap/internal/diag"
 )
 
 // findings are what Warnings needs to know about a binding and what its public
@@ -13,6 +15,8 @@ import (
 type findings struct {
 	// unused are the variables that policies of the chain declare and never use.
 	unused []error
+	// policies are those of the chain, without the core policy.
+	policies []*Loaded
 	// requests are those that the binding can match, as far as they are known.
 	requests []request
 	// isEmpty is set for a binding to core.render.secrets that names no secret.
@@ -33,6 +37,8 @@ type request struct {
 //     the chain the policy is,
 //   - two bindings that can match the same request, so that nobody can tell which
 //     secret belongs into it,
+//   - two different policies with the same ID that different bindings use, also
+//     through extends; two versions of one file in Git are not different,
 //   - a binding to core.render.secrets without parameters.
 //
 // It leaves out values that are stand-ins, secret or still open, and does not
@@ -46,7 +52,19 @@ func Warnings(bindings []*ResolvedBinding) []error {
 			warnings = append(warnings, err)
 		}
 	}
+	owners := map[string][]user{} // by policy ID, each file once
 	for i, b := range bindings {
+		for _, p := range b.findings.policies {
+			id := p.Policy.ID
+			if slices.ContainsFunc(owners[id], func(o user) bool { return o.policy.Address.file() == p.Address.file() }) {
+				continue
+			}
+			for _, o := range owners[id] {
+				add(p.Policy.Source.Errorf("id", "is also the ID of %s: binding %q uses this policy, and binding %q that one",
+					diag.Printable(o.policy.Address.String()), b.ID, o.binding))
+			}
+			owners[id] = append(owners[id], user{p, b.ID})
+		}
 		for _, err := range b.findings.unused {
 			add(err)
 		}
@@ -61,6 +79,25 @@ func Warnings(bindings []*ResolvedBinding) []error {
 		}
 	}
 	return warnings
+}
+
+// user is a policy with the first binding that uses it.
+type user struct {
+	policy  *Loaded
+	binding string
+}
+
+// file returns the address without the version. That of a carried policy is
+// whole in Path.
+func (a Address) file() string {
+	path := a.Path
+	if i := strings.LastIndex(path, "@"); i >= 0 && strings.Contains(path, "//") {
+		path = path[:i]
+	}
+	if a.Repository == "" {
+		return path
+	}
+	return a.Repository + "//" + path
 }
 
 // requests returns what the parameters of an HTTP policy say about requests.

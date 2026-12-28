@@ -133,7 +133,8 @@ func (e *Evaluator) EvaluateFilled(ctx context.Context, b document.Binding, fill
 		return nil, err
 	}
 	result := &ResolvedBinding{Source: b.Source, ID: b.ID, ResolvedFrom: b.Policy, Policy: l.core.name, Metadata: b.Metadata}
-	result.findings.unused = l.allUnused
+	result.PolicyID, result.PolicyTitle = l.name()
+	result.findings.unused, result.findings.policies = l.allUnused, l.policies
 	values := map[string]*value{}
 	var errs []error
 	for _, f := range filled {

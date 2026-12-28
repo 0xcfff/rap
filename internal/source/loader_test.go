@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,8 +23,11 @@ const (
 	std   = "github.com/0xcfff/rap"
 )
 
+// policyText returns a policy whose ID says what it extends: so it is another
+// one on each level.
 func policyText(extends string) string {
-	return "apiVersion: rap/v1\nkind: ResourceAccessPolicy\nextends: " + extends + "\nparameters:\n  token: '{{ var \"token\" }}'\n"
+	id := "of-" + regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(extends, "-")
+	return "apiVersion: rap/v1\nkind: ResourceAccessPolicy\nid: " + id + "\nextends: " + extends + "\nparameters:\n  token: '{{ var \"token\" }}'\n"
 }
 
 func config(sources map[string]string) *document.Config {

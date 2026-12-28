@@ -26,8 +26,8 @@ var _ = Describe("policies and templates from Git", func() {
 		rap.Git("tag", "policies/v1.0.0")
 		remote = server.Repository(infra)
 		commit = remote.Commit(map[string]string{
-			"access/crm.yaml": policyHead + "extends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [crm.example.com]\n",
-			"bad.yaml":        policyHead + "extends: acme.crm@v1.2.0\n",
+			"access/crm.yaml": policyHead + "id: crm\nextends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [crm.example.com]\n",
+			"bad.yaml":        policyHead + "id: bad\nextends: acme.crm@v1.2.0\n",
 			"agent.tmpl":      envTemplate,
 			"broken.tmpl":     "\n{{ env \"HOME\" }}",
 		})
@@ -38,8 +38,8 @@ var _ = Describe("policies and templates from Git", func() {
 			"b.yaml": bindingsHead +
 				"  - { id: telegram, policy: std.telegram.bot@v1.0.0, parameters: { token: kpx://telegram } }\n" +
 				"  - { id: crm, policy: acme.crm@v1.2.0, parameters: { token: kpx://crm } }\n",
-			"extends.yaml": policyHead + "extends: " + infra + "//bad.yaml@v1.2.0\n",
-			"branch.yaml":  policyHead + "extends: " + infra + "//access/crm.yaml@main\n",
+			"extends.yaml": policyHead + "id: extends\nextends: " + infra + "//bad.yaml@v1.2.0\n",
+			"branch.yaml":  policyHead + "id: branch\nextends: " + infra + "//access/crm.yaml@main\n",
 		})
 	})
 	failWith := func(want string, args ...string) {
@@ -81,7 +81,7 @@ Fixed:
 
 	It("downloads without fetch and uses the cached tag until the next fetch", func() {
 		Expect(succeed("show", "acme.crm@v1.2.0")).To(ContainSubstring("crm.example.com"))
-		remote.Commit(map[string]string{"access/crm.yaml": policyHead + "extends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [new.example.com]\n"})
+		remote.Commit(map[string]string{"access/crm.yaml": policyHead + "id: crm\nextends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: [new.example.com]\n"})
 		remote.Git("tag", "--force", "v1.2.0")
 		Expect(succeed("show", "acme.crm@v1.2.0")).To(ContainSubstring("crm.example.com"))
 		code, _, stderr := run("fetch", "acme.crm@v1.2.0")
@@ -91,9 +91,9 @@ Fixed:
 	})
 
 	It("rejects a remote extends with a private prefix, and a branch", func() {
-		failWith(infra+"//bad.yaml@"+commit+":3: extends: a policy in a repository cannot use the prefix acme", "validate", "./extends.yaml")
-		failWith("branch.yaml:3: extends: main is a branch", "validate", "./branch.yaml")
-		failWith("branch.yaml:3: extends: main is a branch", "fetch", "./branch.yaml")
+		failWith(infra+"//bad.yaml@"+commit+":4: extends: a policy in a repository cannot use the prefix acme", "validate", "./extends.yaml")
+		failWith("branch.yaml:4: extends: main is a branch", "validate", "./branch.yaml")
+		failWith("branch.yaml:4: extends: main is a branch", "fetch", "./branch.yaml")
 	})
 
 	It("reports problems in a remote template at its address", func() {

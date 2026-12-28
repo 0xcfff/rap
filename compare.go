@@ -5,9 +5,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/0xcfff/rap/internal/diag"
 	"github.com/0xcfff/rap/internal/document"
@@ -31,11 +29,14 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b d
 	if err != nil {
 		return err
 	}
+	first, name := c[0].name, diag.Printable(b.Policy)
+	if mine, theirs := policyID(b, own), policyID(m.binding, copied); mine != theirs {
+		return b.Source.Errorf("policy", "%s has the ID %s, but the policy in %s has the ID %s: they are different policies", name, mine, first, diag.Printable(theirs))
+	}
 	if saySame(own, copied) && core(b, own) == core(m.binding, copied) {
 		return nil
 	}
 
-	first := c[0].name
 	values := slices.Clone(m.filled)
 	for _, name := range slices.Sorted(maps.Keys(b.Parameters)) {
 		v := b.Parameters[name]
@@ -51,7 +52,6 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b d
 	if err != nil {
 		return err
 	}
-	name := printable(b.Policy)
 	if mine.Core != theirs.Core {
 		return b.Source.Errorf("policy", "%s is based on %s, but the copy in %s on %s", name, mine.Core, first, theirs.Core)
 	}
@@ -63,7 +63,7 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b d
 		}
 		if policy.IsWeakerSSLMode(t[1].SSLMode, t[0].SSLMode) {
 			return b.Source.Errorf("policy", "the versions of %s differ in how the server is checked: sslmode is %s in the copy in %s, %s in yours",
-				name, printable(t[1].SSLMode), first, printable(t[0].SSLMode))
+				name, diag.Printable(t[1].SSLMode), first, diag.Printable(t[0].SSLMode))
 		}
 	}
 	// What the copy does not treat as a secret is written where everyone can read it.
@@ -87,11 +87,19 @@ func (s *sealing) checkPolicy(ctx context.Context, c chain, m mergedBinding, b d
 	return nil
 }
 
+// policyID returns the ID of the policy that b names, with its chain.
+func policyID(b document.Binding, chain []*policy.Loaded) string {
+	if len(chain) == 0 {
+		return b.Policy
+	}
+	return chain[0].Policy.ID
+}
+
 // saySame compares two chains policy by policy. Comments and formatting are not
-// part of a loaded policy.
+// part of a loaded policy, and a title says nothing about access.
 func saySame(a, b []*policy.Loaded) bool {
 	return slices.EqualFunc(a, b, func(a, b *policy.Loaded) bool {
-		return equal(a.Policy.Vars, b.Policy.Vars) && equal(a.Policy.Parameters, b.Policy.Parameters)
+		return a.Policy.ID == b.Policy.ID && equal(a.Policy.Vars, b.Policy.Vars) && equal(a.Policy.Parameters, b.Policy.Parameters)
 	})
 }
 
@@ -109,17 +117,9 @@ func hostList(hosts []string) string {
 	}
 	var r []string
 	for _, h := range hosts {
-		r = append(r, printable(h))
+		r = append(r, diag.Printable(h))
 	}
 	return strings.Join(r, ", ")
-}
-
-// printable quotes a text from a profile if a terminal could act on it.
-func printable(s string) string {
-	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return strconv.Quote(s)
-	}
-	return s
 }
 
 func equal[V any](a, b map[string]V) bool {

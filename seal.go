@@ -197,6 +197,7 @@ func (s *sealing) bindings(ctx context.Context, bindings []document.Binding) err
 			}
 			setFilled(&out, filled)
 		} else {
+			setPolicy(&out, r)
 			for _, p := range r.Parameters {
 				setValue(&out, p.Name, p.Value, p.Secret)
 				if p.Secret { // can differ from the variables that feed it
@@ -230,6 +231,14 @@ func (s *sealing) addSecrets(filled []policy.Filled) {
 			continue
 		}
 		s.secrets = append(s.secrets, f)
+	}
+}
+
+// setPolicy notes which policy was named in a binding that keeps only its core
+// policy. A core policy has only its name.
+func setPolicy(b *document.ProfileBinding, r *ResolvedBinding) {
+	if r.PolicyID != r.Policy {
+		b.PolicyID, b.PolicyTitle = r.PolicyID, r.PolicyTitle
 	}
 }
 
@@ -509,6 +518,7 @@ func Unseal(ctx context.Context, files []ProfileFile, o UnsealOptions) ([]byte, 
 	}
 	for _, r := range resolved {
 		b := document.ProfileBinding{Source: r.Source, ID: r.ID, ResolvedFrom: r.ResolvedFrom, Policy: r.Policy, Metadata: r.Metadata}
+		setPolicy(&b, r)
 		for _, p := range r.Parameters {
 			setValue(&b, p.Name, p.Value, p.Secret)
 		}

@@ -25,11 +25,11 @@ var written = map[string]string{
 	"Sealed.Source": notWritten, "Sealed.Recipients": "sops.age[]", "Sealed.LastModified": "sops.lastmodified", "Sealed.MAC": "sops.mac",
 	"Recipient.Key": "sops.age[].recipient", "Recipient.EncryptedKey": "sops.age[].enc",
 	"ProfileBinding.Source": notWritten, "ProfileBinding.ID": "bindings[].id", "ProfileBinding.ResolvedFrom": "bindings[].resolvedFrom",
-	"ProfileBinding.Policy": "bindings[].policy", "ProfileBinding.Partial": "bindings[].resolved", "ProfileBinding.Parameters": "bindings[].parameters.*",
+	"ProfileBinding.Policy": "bindings[].policy", "ProfileBinding.PolicyID": "bindings[].policyId", "ProfileBinding.PolicyTitle": "bindings[].policyTitle", "ProfileBinding.Partial": "bindings[].resolved", "ProfileBinding.Parameters": "bindings[].parameters.*",
 	"ProfileBinding.Secrets": "bindings[].secrets[]", "ProfileBinding.Metadata": "bindings[].metadata.*",
 	"Secret.Name": "bindings[].secrets[].name", "Secret.Value": "bindings[].secrets[].secretValue",
 	"CarriedPolicy.Address": "policies[].address", "CarriedPolicy.Policy": "policies[]",
-	"Policy.Source": notWritten, "Policy.Extends": "policies[].extends", "Policy.Vars": "policies[].vars.*", "Policy.Parameters": "policies[].parameters.*",
+	"Policy.Source": notWritten, "Policy.ID": "policies[].id", "Policy.Title": "policies[].title", "Policy.Extends": "policies[].extends", "Policy.Vars": "policies[].vars.*", "Policy.Parameters": "policies[].parameters.*",
 	"Var.Type": "policies[].vars.*.type", "Var.Default": "policies[].vars.*.default", "Var.HasDefault": "policies[].vars.*.default", "Var.Secret": "policies[].vars.*.secret",
 }
 

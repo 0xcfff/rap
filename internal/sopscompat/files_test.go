@@ -55,7 +55,8 @@ var secretTexts = map[string]string{
 	"POINTER":   "env://TOKEN",
 }
 
-const crmPolicy = policyHead + `extends: ./base.yaml
+const crmPolicy = policyHead + `id: crm
+extends: ./base.yaml
 vars:
   team: { type: string }
   region: { default: eu }
@@ -69,7 +70,8 @@ parameters:
   paths: ['/{{ .id }}/{{ .team }}/{{ .region }}/{{ .port }}/{{ .strict }}']
 `
 
-const basePolicy = policyHead + `extends: core.http.basic
+const basePolicy = policyHead + `id: base
+extends: core.http.basic
 vars:
   key: { type: string, secret: true }
 parameters:
@@ -81,7 +83,7 @@ parameters:
 
 // kindsOfFiles are all files that rap writes for users. completeness_test.go
 // fails if a field or a core policy is in none of them.
-var kindsOfFiles = []kindOfFile{
+var kindsOfFiles = append([]kindOfFile{
 	{name: "core.http.bearer", steps: []step{{bindingHead + `id: x
 policy: core.http.bearer
 parameters: { token: env://TOKEN, hosts: [api.example.com, "[::1]:80"], header: X-Key, prefix: 'x "''é ', methods: [GET, POST], paths: [/a, /b/*], require: false }
@@ -177,6 +179,32 @@ parameters: { token: env://TOKEN, hosts: [api.example.com] }
 			{bindingHead + "id: crm\npolicy: github.com/acme/infra//policies/crm.yaml@v1.0.0\nresolve: partial\nparameters: { key: env://TOKEN }\n", 1},
 			{bindingHead + "id: crm\npolicy: github.com/acme/infra//policies/crm.yaml@v1.0.0\nparameters: { user: bot, team: sales }\n", 0},
 		}},
+}, filesWithTitles()...)
+
+// Titles are text of the user in the readable part, in a resolved binding and in
+// a carried policy.
+func filesWithTitles() []kindOfFile {
+	var r []kindOfFile
+	for _, title := range []string{
+		"Internal GitLab", " made-up: #'\"\\ é\U0001f600 ", "- a", "null", "0123", "1.0", "2026-01-01", "<<", "ENC[AES256_GCM,data:AAAA,iv:AAAA,tag:AAAA,type:str]",
+	} {
+		policies := map[string]string{
+			"crm.yaml":  strings.Replace(crmPolicy, "extends:", "title: '"+strings.ReplaceAll(title, "'", "''")+"'\nextends:", 1),
+			"base.yaml": strings.Replace(basePolicy, "extends:", "title: '"+strings.ReplaceAll(title, "'", "''")+"'\nextends:", 1),
+		}
+		const head = bindingHead + "id: x\npolicy: ./crm.yaml\n"
+		if title != "<<" { // rap opens no file by sops with this value; see page
+			r = append(r, kindOfFile{name: "a resolved binding with the title of its policy: " + title, policies: policies, steps: []step{
+				{head + "parameters: { key: env://TOKEN, user: bot, team: sales }\n", 1},
+			}})
+		}
+		r = append(r, kindOfFile{name: "carried policies with a title: " + title, policies: policies,
+			parameters: map[string]string{"key": "password", "user": "username"}, parts: []string{"team"}, steps: []step{
+				{head + "resolve: partial\nparameters: { user: bot, team: sales }\n", 0},
+				{head + "parameters: { key: env://TOKEN }\n", 1},
+			}})
+	}
+	return r
 }
 
 // seal makes the files of a kind through the public API.

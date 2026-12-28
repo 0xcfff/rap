@@ -21,7 +21,7 @@ Fixed:
 	})
 
 	It("tries a policy with --set and hides the secret", func() {
-		write(map[string]string{"policies/crm.yaml": policyHead +
+		write(map[string]string{"policies/crm.yaml": policyHead + "id: p\n" +
 			"extends: core.http.bearer\nparameters:\n  token: '{{ var \"token\" }}'\n  hosts: ['{{ .tenant }}.example.com']\n"})
 		Expect(succeed("show", "./policies/crm.yaml", "--set", "token=s3cret", "--set", "tenant=eu")).To(Equal(`./policies/crm.yaml  ->  core.http.bearer
 
@@ -107,7 +107,8 @@ Fixed:
 	})
 
 	It("describes every form of a rule", func() {
-		write(map[string]string{"p.yaml": policyHead + `extends: core.http.token
+		write(map[string]string{"p.yaml": policyHead + `id: p
+extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
   rules:
@@ -128,7 +129,8 @@ parameters:
 	})
 
 	It("says that a rule restricts neither method nor path, also if the policy spells it out", func() {
-		write(map[string]string{"p.yaml": policyHead + `extends: core.http.token
+		write(map[string]string{"p.yaml": policyHead + `id: p
+extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
   rules: [{ host: a.example.com, methods: ["*"], paths: ["/*"], require: true, in: [{ header: X-Key, prefix: "" }] }]
@@ -137,7 +139,8 @@ parameters:
 	})
 
 	It("says which of the two a rule does not restrict", func() {
-		write(map[string]string{"p.yaml": policyHead + `extends: core.http.token
+		write(map[string]string{"p.yaml": policyHead + `id: p
+extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
   rules:
@@ -154,7 +157,8 @@ vars: { m: { type: list, default: ["*"] } }
 	})
 
 	Describe("a parameter that comes from open variables", func() {
-		const report = policyHead + `extends: core.http.bearer
+		const report = policyHead + `id: report
+extends: core.http.bearer
 vars: { projects: { type: list }, methods: { default: [GET] }, region: { default: eu } }
 parameters:
   token: '{{ .account }}.{{ .key }}'
@@ -218,7 +222,8 @@ Fixed:
 
 		It("is shown for a partial binding with its ID in a default, and without the default of a secret", func() {
 			write(map[string]string{
-				"p.yaml": policyHead + `extends: core.http.bearer
+				"p.yaml": policyHead + `id: p
+extends: core.http.bearer
 vars: { user: { default: 'agent-{{ .id }}' } }
 parameters: { token: '{{ var "header" }}{{ .key }}', header: '{{ var "header" }}', hosts: [a.example.com], prefix: '{{ .user }} ' }
 `,
@@ -231,7 +236,8 @@ parameters: { token: '{{ var "header" }}{{ .key }}', header: '{{ var "header" }}
 		})
 
 		It("is hidden if a default is part of a secret one", func() {
-			write(map[string]string{"p.yaml": policyHead + `extends: core.http.bearer
+			write(map[string]string{"p.yaml": policyHead + `id: p
+extends: core.http.bearer
 parameters:
   token: '{{ (var "header").default }}{{ .key }}'
   hosts: ['{{ .tenant }}.example.com']
@@ -243,7 +249,8 @@ vars: { tenant: { secret: true } }
 		})
 
 		It("is shown with the rules that a secret is part of, until it has a value", func() {
-			write(map[string]string{"p.yaml": policyHead + `extends: core.http.token
+			write(map[string]string{"p.yaml": policyHead + `id: p
+extends: core.http.token
 vars: { tenant: { secret: true } }
 parameters: { token: '{{ .t }}', rules: [{ host: '{{ .tenant }}.example.com', in: [{ path: true }] }] }
 `})
@@ -253,19 +260,19 @@ parameters: { token: '{{ .t }}', rules: [{ host: '{{ .tenant }}.example.com', in
 	})
 
 	It("does not print the default of a secret variable", func() {
-		write(map[string]string{"p.yaml": policyHead +
+		write(map[string]string{"p.yaml": policyHead + "id: p\n" +
 			"extends: core.http.bearer\nparameters: { token: '{{ var \"header\" }}{{ .key }}', header: '{{ var \"header\" }}', hosts: [a.example.com] }\n"})
 		Expect(succeed("show", "./p.yaml")).To(And(
 			ContainSubstring("header  string, secret, default <secret>\n"), Not(ContainSubstring("Authorization"))))
 	})
 
 	DescribeTable("refuses a policy with a literal secret and does not print it", func(vars, token string) {
-		write(map[string]string{"p.yaml": policyHead +
+		write(map[string]string{"p.yaml": policyHead + "id: p\n" +
 			"extends: core.http.bearer\nvars: " + vars + "\nparameters: { hosts: [a.example.com], token: '" + token + "' }\n"})
 		code, stdout, stderr := run("show", "./p.yaml")
 		Expect(code).To(Equal(1))
 		Expect(stdout).To(BeEmpty())
-		Expect(stderr).To(ContainSubstring("p.yaml:4: vars.suffix.default: is the default of a secret"))
+		Expect(stderr).To(ContainSubstring("p.yaml:5: vars.suffix.default: is the default of a secret"))
 	},
 		Entry("as the whole value", "{ suffix: { default: s3cret } }", "{{ .suffix }}"),
 		Entry("in a text", "{ suffix: { default: s3cret } }", "sk-{{ .suffix }}"),
@@ -290,7 +297,7 @@ parameters: { token: '{{ .t }}', rules: [{ host: '{{ .tenant }}.example.com', in
 
 	It("prints no control characters from a policy", func() {
 		// Checks refuse them once the whole value is known.
-		write(map[string]string{"p.yaml": policyHead +
+		write(map[string]string{"p.yaml": policyHead + "id: p\n" +
 			"extends: core.http.basic\nparameters: { username: \"a\\e[2Jb{{ .user }}\", password: '{{ .p }}', hosts: [a.example.com] }\n"})
 		Expect(succeed("show", "./p.yaml")).To(And(ContainSubstring(`a\x1b[2Jb`), Not(ContainSubstring("\x1b"))))
 	})

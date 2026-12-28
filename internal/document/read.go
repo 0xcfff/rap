@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/0xcfff/rap/internal/diag"
 )
@@ -103,9 +105,11 @@ func header(f fields) string {
 }
 
 func readPolicy(f fields) *Policy {
-	f.only("extends", "vars", "parameters")
+	f.only("id", "title", "extends", "vars", "parameters")
 	p := &Policy{
 		Source:     f.src,
+		ID:         f.policyID("id"),
+		Title:      f.policyTitle("title"),
 		Extends:    f.text("extends"),
 		Parameters: f.object("parameters"),
 	}
@@ -125,6 +129,46 @@ func readPolicy(f fields) *Policy {
 		}
 	}
 	return p
+}
+
+// policyID reads the ID of a policy, which is required.
+func (f fields) policyID(name string) string {
+	id := f.text(name)
+	switch {
+	case id == "":
+	case !policyID.MatchString(id):
+		f.add(name, "must be one or more parts joined by dots, each of lowercase letters, digits and hyphens, starting with a letter")
+	case strings.HasPrefix(id, "core."):
+		f.add(name, "must not start with core., which is reserved for the built-in policies")
+	}
+	return id
+}
+
+var policyID = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`)
+
+// maxTitle is the length of a title in characters.
+const maxTitle = 100
+
+// policyTitle reads the title of a policy. It is optional, but not empty.
+func (f fields) policyTitle(name string) string {
+	v, ok := f.data[name]
+	if !ok {
+		return ""
+	}
+	title, isText := v.(string)
+	switch {
+	case v != nil && !isText:
+		f.add(name, "must be a string")
+	case strings.TrimSpace(title) == "":
+		f.add(name, "must not be empty; leave it out instead")
+	case strings.ContainsFunc(title, func(r rune) bool { return !unicode.IsPrint(r) }):
+		f.add(name, "must be a single line of printable text")
+	case utf8.RuneCountInString(title) > maxTitle:
+		f.add(name, "must have at most %d characters", maxTitle)
+	case strings.Contains(title, "{{"):
+		f.add(name, "must not contain an expression")
+	}
+	return title
 }
 
 // variableName matches what a template can use as {{ .name }}.

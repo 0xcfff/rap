@@ -125,3 +125,7 @@ Only the age package of SOPS is left; the audit package is no longer part of `ra
 ## [2026-12-27] change | user-guides/commands.md, library.md, profiles.md
 
 `rap` no longer reads `/etc/sops/audit.yaml`; `sops decrypt` needs `--output-type json` for some texts.
+
+## [2026-12-28] change | user-guides/policies.md, templates.md, profiles.md, commands.md, engineering/sops-compatibility.md
+
+Every policy has an `id` and can have a `title`; templates and profiles have both. A limit for files by `sops` with the text `<<`.

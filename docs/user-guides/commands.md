@@ -55,6 +55,7 @@ What is valid but likely wrong is a warning; the exit code stays 0:
 
 - a variable that a policy declares and never uses, in the given policies and in every policy that a binding uses, also through `extends`
 - two bindings that can match [the same request](bindings.md#two-bindings-for-one-request)
+- two different policies with [the same `id`](policies.md#a-policy-file) that different bindings use; two versions of one file in Git are not different
 - a binding to `core.render.secrets` without parameters
 - a folder or a list [without bindings](bindings.md#several-bindings)
 - a secret in `core.render.secrets` that looks like [a pointer without a resolver](bindings.md#pointers-and-plain-values)

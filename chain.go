@@ -107,8 +107,10 @@ func (c chain) evaluator() *policy.Evaluator {
 type mergedBinding struct {
 	binding      document.Binding // without Parameters
 	resolvedFrom string
-	partial      bool
-	filled       []policy.Filled
+	// policyID and policyTitle are set if the binding was resolved before.
+	policyID, policyTitle string
+	partial               bool
+	filled                []policy.Filled
 }
 
 func (c chain) merge() ([]mergedBinding, error) {
@@ -122,7 +124,7 @@ func (c chain) merge() ([]mergedBinding, error) {
 			if n == 0 {
 				merged = append(merged, mergedBinding{
 					document.Binding{Source: b.Source, ID: b.ID, Policy: b.Policy, Metadata: maps.Clone(b.Metadata)},
-					b.ResolvedFrom, b.Partial, filled,
+					b.ResolvedFrom, b.PolicyID, b.PolicyTitle, b.Partial, filled,
 				})
 				continue
 			}
@@ -192,6 +194,9 @@ func (c chain) evaluate(ctx context.Context, merged []mergedBinding, partial pol
 			continue
 		}
 		r.ResolvedFrom = m.resolvedFrom
+		if m.policyID != "" {
+			r.PolicyID, r.PolicyTitle = m.policyID, m.policyTitle
+		}
 		resolved = append(resolved, r)
 	}
 	if err := errors.Join(append(errs, render.CheckNames(resolved))...); err != nil {

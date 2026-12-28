@@ -1,5 +1,7 @@
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: telegram.bot
+title: Telegram bot
 extends: core.http.token
 parameters:
   token: '{{ var "token" }}'

@@ -65,10 +65,15 @@ type ProfileBinding struct {
 	ID           string
 	ResolvedFrom string // the reference in the binding it was made from
 	Policy       string
-	Partial      bool // resolved: false
-	Parameters   map[string]any
-	Secrets      []Secret
-	Metadata     map[string]any
+	// PolicyID and PolicyTitle are those of the policy that ResolvedFrom names.
+	// They are empty for a core policy, and with Partial: then the carried policy
+	// has them.
+	PolicyID    string
+	PolicyTitle string
+	Partial     bool // resolved: false
+	Parameters  map[string]any
+	Secrets     []Secret
+	Metadata    map[string]any
 }
 
 // Secret is an entry of secrets.
@@ -189,7 +194,7 @@ func (f fields) entries(name string) []fields {
 }
 
 func readProfileBinding(f fields, sealed bool) ProfileBinding {
-	f.only("id", "resolvedFrom", "policy", "resolved", "parameters", "secrets", "metadata")
+	f.only("id", "resolvedFrom", "policy", "policyId", "policyTitle", "resolved", "parameters", "secrets", "metadata")
 	b := ProfileBinding{
 		Source: f.src, ID: f.text("id"), ResolvedFrom: f.text("resolvedFrom"), Policy: f.text("policy"),
 		Parameters: f.object("parameters"), Metadata: f.object("metadata"),
@@ -206,6 +211,15 @@ func readProfileBinding(f fields, sealed bool) ProfileBinding {
 	}
 	if b.Policy != "" && !b.Partial && !strings.HasPrefix(b.Policy, "core.") {
 		f.add("policy", "must be a core policy, as the binding is not marked with resolved: false")
+	}
+	if _, ok := f.data["policyId"]; ok {
+		b.PolicyID = f.policyID("policyId")
+	}
+	b.PolicyTitle = f.policyTitle("policyTitle")
+	for _, name := range []string{"policyId", "policyTitle"} {
+		if _, ok := f.data[name]; ok && b.Partial {
+			f.add(name, "is not possible together with resolved: false; the policy itself has it")
+		}
 	}
 	seen := map[string]bool{}
 	for _, e := range f.entries("secrets") {
@@ -314,6 +328,12 @@ func (p *Profile) Encode() ([]byte, error) {
 		m.add("id", b.ID)
 		m.add("resolvedFrom", b.ResolvedFrom)
 		m.add("policy", b.Policy)
+		if b.PolicyID != "" {
+			m.add("policyId", b.PolicyID)
+		}
+		if b.PolicyTitle != "" {
+			m.add("policyTitle", b.PolicyTitle)
+		}
 		if b.Partial {
 			m.add("resolved", false)
 		}
@@ -425,6 +445,10 @@ func inlineYAML(v any) (string, error) {
 func policyMapping(c CarriedPolicy) *mapping {
 	m := newMapping(c.Policy.Source)
 	m.add("address", c.Address)
+	m.add("id", c.Policy.ID)
+	if c.Policy.Title != "" {
+		m.add("title", c.Policy.Title)
+	}
 	m.add("extends", c.Policy.Extends)
 	vars := map[string]any{}
 	for name, v := range c.Policy.Vars {
@@ -504,6 +528,8 @@ func (p *Profile) Readable(f func(field, text string)) {
 		f(at+".id", b.ID)
 		f(at+".resolvedFrom", b.ResolvedFrom)
 		f(at+".policy", b.Policy)
+		f(at+".policyId", b.PolicyID)
+		f(at+".policyTitle", b.PolicyTitle)
 		walk(f, at+".metadata", b.Metadata)
 		walk(f, at+".parameters", b.Parameters)
 		for _, s := range b.Secrets {
@@ -513,6 +539,8 @@ func (p *Profile) Readable(f func(field, text string)) {
 	for i, c := range p.Policies {
 		at := "policies[" + strconv.Itoa(i) + "]"
 		f(at+".address", c.Address)
+		f(at+".id", c.Policy.ID)
+		f(at+".title", c.Policy.Title)
 		f(at+".extends", c.Policy.Extends)
 		walk(f, at+".parameters", c.Policy.Parameters)
 		for _, name := range slices.Sorted(maps.Keys(c.Policy.Vars)) {

@@ -28,9 +28,13 @@ const (
 )
 
 // Policy is a document of kind ResourceAccessPolicy. Expressions in it are
-// still text. ReadPolicy has checked the names in Vars.
+// still text. ReadPolicy has checked ID, Title and the names in Vars.
 type Policy struct {
-	Source     diag.Source
+	Source diag.Source
+	// ID names the policy for people and programs. It does not find it, and it is
+	// not the "id" of expressions, which is that of the binding.
+	ID         string
+	Title      string // for people; empty if not given
 	Extends    string
 	Vars       map[string]Var
 	Parameters map[string]any

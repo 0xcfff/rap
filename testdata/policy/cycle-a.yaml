@@ -1,3 +1,4 @@
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: cycle-a
 extends: ./cycle-b.yaml

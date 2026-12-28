@@ -1,6 +1,8 @@
 # A personal access token of GitHub, for the API and for Git over HTTPS.
 apiVersion: rap/v1
 kind: ResourceAccessPolicy
+id: github.pat
+title: GitHub with a personal access token
 extends: core.http.token
 parameters:
   token: '{{ var "token" }}'
