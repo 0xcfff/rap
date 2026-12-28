@@ -34,6 +34,9 @@ func NewSecret(v any) SecretValue {
 	}}
 }
 
+// IsZero reports whether s was not made with NewSecret.
+func (s SecretValue) IsZero() bool { return s.reveal == nil }
+
 // Reveal returns the plain Go value. The error does not quote it.
 func (s SecretValue) Reveal() (any, error) {
 	if s.reveal == nil {

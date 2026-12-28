@@ -159,19 +159,9 @@ func ExampleEngine_Seal() {
 		log.Fatal(err)
 	}
 
-	// The recipient has the private key in a file already.
-	keyFile, err := os.CreateTemp("", "example-*.key")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.Remove(keyFile.Name())
-	fmt.Fprintln(keyFile, key)
-	if err := keyFile.Close(); err != nil {
-		log.Fatal(err)
-	}
-
+	privateKey := key.String() // the recipient takes it from its own secret store
 	profile, err := rap.Unseal(ctx, []rap.ProfileFile{{Name: "crm.profile.yaml", Data: sealed}},
-		rap.UnsealOptions{PrivateKeyFile: keyFile.Name()})
+		rap.UnsealOptions{PrivateKey: rap.Secret(privateKey)})
 	if err != nil {
 		log.Fatal(err)
 	}

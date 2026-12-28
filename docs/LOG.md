@@ -201,3 +201,7 @@ What a first profile can hide from the second party: hosts and `sslmode` that ar
 ## [2026-12-28] change | user-guides/{bindings,profiles}.md
 
 A number that would change is refused; `seal` finds a secret number in every way to write it.
+
+## [2026-12-28] change | user-guides/{library,library-overview}.md, engineering/architecture/packages.md
+
+`UnsealOptions.PrivateKey` and `FetchOptions`; errors of the library name its options, the command replaces them by its flags.

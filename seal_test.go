@@ -259,7 +259,43 @@ var _ = Describe("Sealing", func() {
 		o := to(key("key.txt"))
 		o.Metadata = map[string]string{"note": "s3cret\xff"}
 		_, err := sealFiles(engine(nil), o, "b.yaml")
-		expectProblem(err, "--meta", "metadata.note", "UTF-8")
+		expectProblem(err, "SealOptions", "metadata.note", "UTF-8")
+	})
+
+	DescribeTable("names the place of a field that SOPS would encrypt, and hides what is no name", func(binding, field string, line int) {
+		write(map[string]string{
+			"p.yaml": policyHead + "id: p\nextends: core.http.bearer\nvars: { secretValue: { default: x } }\nparameters: { token: '{{ var \"token\" }}', hosts: '{{ var \"hosts\" }}', prefix: '{{ .secretValue }}' }\n",
+			"b.yaml": bindingHead + "id: x\n" + binding,
+		})
+		_, err := sealFiles(engine(nil), to(key("key.txt")), "b.yaml")
+		file := "b.yaml"
+		if strings.HasPrefix(field, "vars") {
+			file = "p.yaml"
+		}
+		expectProblem(err, file, field, "a field called secretValue outside the secrets of a binding is not possible, as SOPS would encrypt it too; give it another name")
+		var d *rap.Error
+		Expect(errors.As(err, &d)).To(BeTrue())
+		Expect(d.Line).To(Equal(line))
+		Expect(err.Error()).NotTo(ContainSubstring("made up"))
+	},
+		Entry("in metadata", "policy: core.render.secrets\nmetadata:\n  secretValue: x\n", "metadata.secretValue", 6),
+		Entry("below a key that is no name", "policy: core.render.secrets\nmetadata:\n  a: b\n  \"made up key!\": { secretValue: x }\n", "metadata.(hidden).secretValue", 7),
+		Entry("in a list", "policy: core.render.secrets\nmetadata:\n  a:\n    - b\n    - { secretValue: x }\n", "metadata.a[1].secretValue", 8),
+		Entry("as a variable of a carried policy", "policy: ./p.yaml\nresolve: partial\n", "vars.secretValue", 5),
+	)
+
+	It("names the option with the metadata that SOPS would encrypt", func() {
+		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: b }\n"})
+		o := to(key("key.txt"))
+		o.Metadata = map[string]string{"secretValue": "x"}
+		_, err := sealFiles(engine(nil), o, "b.yaml")
+		expectProblem(err, "SealOptions", "metadata.secretValue", "give it another name")
+	})
+
+	It("can have the name that SOPS encrypts inside a secret", func() {
+		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { secretValue: { secretValue: b } }\n"})
+		_, err := unseal(seal(engine(nil), to(key("key.txt")), "b.yaml"))
+		Expect(err).NotTo(HaveOccurred())
 	})
 
 	It("writes the documented form", func() {
@@ -588,10 +624,38 @@ parameters:
 		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: b }\n"})
 		f := []rap.ProfileFile{seal(engine(nil), to(key("key.txt")), "b.yaml")}
 		_, err := rap.Unseal(context.Background(), f, rap.UnsealOptions{})
-		expectProblem(err, f[0].Name, "", "SOPS_AGE_KEY_FILE")
+		expectProblem(err, f[0].Name, "", "SOPS_AGE_KEY_FILE; give one with UnsealOptions.PrivateKeyFile or PrivateKey")
 		GinkgoT().Setenv("SOPS_AGE_KEY_FILE", "key.txt")
 		_, err = rap.Unseal(context.Background(), f, rap.UnsealOptions{})
 		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("takes the private key from memory, and never shows it", func() {
+		write(map[string]string{"b.yaml": bindingHead + "id: x\npolicy: core.render.secrets\nparameters: { a: b }\n"})
+		f := []rap.ProfileFile{seal(engine(nil), to(key("key.txt")), "b.yaml")}
+		text, err := os.ReadFile("key.txt")
+		Expect(err).NotTo(HaveOccurred())
+		GinkgoT().Setenv("SOPS_AGE_KEY_FILE", "key.txt") // must not be used below
+		open := func(o rap.UnsealOptions) error {
+			GinkgoHelper()
+			_, err := rap.Unseal(context.Background(), f, o)
+			Expect(fmt.Sprintf("%v %+v %#v %v", o, o, o, err)).NotTo(Or(ContainSubstring("AGE-SECRET-KEY-1"), ContainSubstring("s3cret")))
+			return err
+		}
+		Expect(open(rap.UnsealOptions{PrivateKey: rap.Secret(string(text))})).To(Succeed())
+		for reason, o := range map[string]rap.UnsealOptions{
+			"together with PrivateKeyFile":   {PrivateKey: rap.Secret(string(text)), PrivateKeyFile: "key.txt"},
+			"holds no private age key":       {PrivateKey: rap.Secret("")},
+			"not a file with private age":    {PrivateKey: rap.Secret("AGE-SECRET-KEY-1s3cret")},
+			"must be a string":               {PrivateKey: rap.Secret(5)},
+			"is a Go value of type []uint8;": {PrivateKey: rap.Secret(text)},
+		} {
+			expectProblem(open(o), "UnsealOptions", "PrivateKey", reason)
+		}
+		key("stranger.txt")
+		stranger, err := os.ReadFile("stranger.txt")
+		Expect(err).NotTo(HaveOccurred())
+		expectProblem(open(rap.UnsealOptions{PrivateKey: rap.Secret(string(stranger))}), f[0].Name, "", "cannot be opened with this private key")
 	})
 
 	It("does not quote a broken key file", func() {

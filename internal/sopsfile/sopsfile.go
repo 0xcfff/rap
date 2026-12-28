@@ -252,5 +252,5 @@ func (k PrivateKeys) dataKey(recipients []document.Recipient) ([]byte, error) {
 	if len(k.identities) > 0 {
 		return nil, errors.New("cannot be opened with this private key: it is sealed for others")
 	}
-	return nil, fmt.Errorf("no private key for it in the usual SOPS places, such as %s; give one with --private-key", sopsage.SopsAgeKeyFileEnv)
+	return nil, fmt.Errorf("no private key for it in the usual SOPS places, such as %s; give one with UnsealOptions.PrivateKeyFile or PrivateKey", sopsage.SopsAgeKeyFileEnv)
 }

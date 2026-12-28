@@ -388,10 +388,38 @@ func (m *mapping) addMap(name string, v map[string]any) {
 		return
 	}
 	inner := newMapping(m.src)
+	if at := findSecretField(name, v); at != "" {
+		m.errs = append(m.errs, m.src.Errorf(at, "a field called %s outside the secrets of a binding is not possible, as SOPS would encrypt it too; give it another name", SecretField))
+		return
+	}
 	for _, k := range slices.Sorted(maps.Keys(v)) {
 		inner.addFrom(diag.Join(name, k), k, v[k])
 	}
 	m.addNode(name, inner)
+}
+
+// findSecretField returns the path of a SecretField inside the value at path, or
+// nothing. SOPS goes by the name alone.
+func findSecretField(path string, v any) string {
+	switch v := v.(type) {
+	case []any:
+		for i, item := range v {
+			if at := findSecretField(path+"["+strconv.Itoa(i)+"]", item); at != "" {
+				return at
+			}
+		}
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			at := diag.Join(path, k)
+			if k == SecretField {
+				return at
+			}
+			if at = findSecretField(at, v[k]); at != "" {
+				return at
+			}
+		}
+	}
+	return ""
 }
 
 // addList adds a list unless it is empty.

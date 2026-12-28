@@ -497,7 +497,7 @@ var _ = Describe("policy chains", func() {
 
 		for name, reason := range map[string]string{"team": "number", "paths": "sealed", "nothing": "unknown variable"} {
 			_, err := describe(threeLevels(), object{name: "s3cret"})
-			expectError(err, "--set", name, reason)
+			expectError(err, "Describe(set)", name, reason)
 		}
 	})
 

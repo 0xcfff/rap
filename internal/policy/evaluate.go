@@ -10,8 +10,8 @@ import (
 	"github.com/0xcfff/rap/internal/document"
 )
 
-// setFlag is what errors about the values given to Describe call their file.
-const setFlag = "--set"
+// describeSet is what errors about the values given to Describe call their file.
+const describeSet = "Describe(set)"
 
 // Describe reports what the policy ref needs. ref is relative to the current
 // folder. set fills variables as a binding would, but may set secrets. A
@@ -21,7 +21,7 @@ func (e *Evaluator) Describe(ctx context.Context, ref string, set map[string]any
 	if err != nil {
 		return nil, err
 	}
-	at := origin{source: diag.Source{File: setFlag}}
+	at := origin{source: diag.Source{File: describeSet}}
 	d := &Description{Reference: ref, Chain: chain, Unused: l.unused}
 	d.ID, d.Title = l.name()
 	d.findings.unused, d.findings.policies = l.allUnused, l.policies

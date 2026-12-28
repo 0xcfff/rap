@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // Exit codes.
@@ -49,6 +50,13 @@ func commands() []command {
 	}
 }
 
+// flagNames has the flag for each option that an error of the library names.
+var flagNames = strings.NewReplacer(
+	"SealOptions: ", "--meta: ", // it has no other option with fields
+	"Describe(set): ", "--set: ",
+	"UnsealOptions.PrivateKeyFile or PrivateKey", "--private-key",
+)
+
 // Run executes the command and returns its exit code.
 func Run(ctx context.Context, inv Invocation) int {
 	if len(inv.Args) == 0 {
@@ -70,13 +78,12 @@ func Run(ctx context.Context, inv Invocation) int {
 		switch {
 		case err == nil, errors.Is(err, flag.ErrHelp):
 			return exitOK
-		case errors.As(err, &wrong):
-			fmt.Fprintf(inv.Stderr, "rap %s: %v\n", name, err)
-			return exitUsage
-		default:
-			fmt.Fprintf(inv.Stderr, "rap %s: %v\n", name, err)
-			return exitFailed
 		}
+		fmt.Fprintf(inv.Stderr, "rap %s: %s\n", name, flagNames.Replace(err.Error()))
+		if errors.As(err, &wrong) {
+			return exitUsage
+		}
+		return exitFailed
 	}
 	fmt.Fprintf(inv.Stderr, "rap: unknown command %q\n", name)
 	usage(inv.Stderr)

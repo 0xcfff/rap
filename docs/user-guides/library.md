@@ -102,6 +102,13 @@ if err != nil {
 received, err := rap.ResolveProfile(ctx, rap.ProfileFile{Name: "crm.profile.yaml", Data: profile}, rap.ReadSecrets)
 ```
 
+If your program has the private key in memory, give it itself. It is never printed, and no error shows it:
+
+```go
+profile, err := rap.Unseal(ctx, []rap.ProfileFile{{Name: "crm.profile.yaml", Data: sealed}},
+	rap.UnsealOptions{PrivateKey: rap.Secret(privateKey)})
+```
+
 To complete a first profile, give it as `Completes`:
 
 ```go
@@ -164,7 +171,7 @@ If it returns false for one, `Seal` fails with the error of each refused case. `
 | Find what is valid but likely wrong | `Warnings`, for resolved bindings and for what `Describe` returns | `validate` |
 | Get the values of bindings | `Engine.Resolve` with `ReadSecrets` or `FakeSecrets` | `render` |
 | Fill a template | `Engine.Render` | `render` |
-| Fill the cache | `Engine.Fetch` | `fetch` |
+| Fill the cache | `Engine.Fetch` with `FetchOptions` | `fetch` |
 | Encrypt bindings, or complete a partial profile | `Engine.Seal` | `seal` |
 | Open a profile | `Unseal`, then `ResolveProfile` for `Engine.Render` | `unseal`, `render --profile` |
 | Check profiles | `CheckProfiles` | `validate --profile` |
@@ -175,6 +182,6 @@ If it returns false for one, `Seal` fails with the error of each refused case. `
 - `New` looks for the [settings](references.md#settings) of the repository and of the user if `Options.ConfigFile` is empty, as the command does. Name a file to read only that, or set `NoConfig` to read none.
 - `Options.DownloadTimeout` limits each download of a version. Default: 5 minutes.
 - Warnings of an `Engine`, such as that for [a pointer without a resolver](bindings.md#pointers-and-plain-values), are dropped unless you set `Options.Warn`. `Resolve` does not call `Warnings`; `Seal` does.
-- Errors in files are of type `*rap.Error` with file, line, field and reason. Several are joined: `errors.As` gives the first.
+- Errors in files are of type `*rap.Error` with file, line, field and reason. For a problem in an argument or option, the file is its name, such as `SealOptions` or `Describe(set)`. Several are joined: `errors.As` gives the first.
 - Printing a `Parameter` hides a secret. Its field `Value`, and what `Render` and `Unseal` return, do not.
 - The library does not refuse terminals and does not set file modes. That is up to you. `Engine.InputFiles` names settings, policies and files behind pointers that you should not replace with a result.

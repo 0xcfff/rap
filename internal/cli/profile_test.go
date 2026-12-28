@@ -127,6 +127,15 @@ var _ = Describe("profiles", func() {
 		Expect(fail(1, "unseal", "--profile", "agent1.profile.yaml", "--private-key", "stranger.txt")).To(ContainSubstring("cannot be opened with this private key"))
 	})
 
+	It("name the flag and not the option of the library in errors", func() {
+		sealed()
+		GinkgoT().Setenv("TELEGRAM_BOT_TOKEN", "s3cret-value")
+		Expect(fail(1, "seal", "--bindings", "agent1/", "-r", recipient, "--meta", "secretValue=x")).To(HavePrefix("rap seal: --meta: metadata.secretValue: "))
+		Expect(fail(1, "show", "core.http.bearer", "--set", "nobody=x")).To(HavePrefix("rap show: --set: nobody: "))
+		Expect(os.Unsetenv("SOPS_AGE_KEY_FILE")).To(Succeed())
+		Expect(fail(1, "unseal", "--profile", "agent1.profile.yaml")).To(HaveSuffix("such as SOPS_AGE_KEY_FILE; give one with --private-key\n"))
+	})
+
 	Context("on a terminal", func() {
 		It("are not unsealed, but can be sealed", func() {
 			code, stdout, _ := runWith(context.Background(), true, "seal", "--bindings", "agent1/", "-r", recipient)

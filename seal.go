@@ -30,7 +30,8 @@ type SealOptions struct {
 	// Recipients are public age keys. Required, unless Completes is given: then
 	// the recipients are those of the first profile, and others here are an error.
 	Recipients []string
-	// Metadata is written to the profile, readable by everyone.
+	// Metadata is written to the profile, readable by everyone. An *Error about it
+	// has "SealOptions" as its File.
 	Metadata map[string]string
 	// Completes are the profile to add to and those that it completes itself,
 	// in any order.
@@ -112,7 +113,7 @@ func (e *Engine) Seal(ctx context.Context, bindings []Binding, o SealOptions) ([
 		return nil, errors.New("no recipient to seal for")
 	}
 
-	s := sealing{engine: e, goOn: o.OnRisk, out: &document.Profile{Source: diag.Source{File: metaFlag}, Metadata: map[string]any{}}}
+	s := sealing{engine: e, goOn: o.OnRisk, out: &document.Profile{Source: diag.Source{File: "SealOptions"}, Metadata: map[string]any{}}}
 	for k, v := range o.Metadata {
 		s.out.Metadata[k] = v
 	}
@@ -159,9 +160,6 @@ func (e *Engine) recipientsOf(c chain, given []string) ([]string, error) {
 func sameSet(a, b []string) bool {
 	return slices.Equal(slices.Compact(slices.Sorted(slices.Values(a))), slices.Compact(slices.Sorted(slices.Values(b))))
 }
-
-// metaFlag is what errors about SealOptions.Metadata call their file.
-const metaFlag = "--meta"
 
 // sealing collects the content of a new profile.
 type sealing struct {
@@ -456,8 +454,45 @@ func (c *carrier) name(a policy.Address) string {
 // UnsealOptions are the settings of Unseal.
 type UnsealOptions struct {
 	// PrivateKeyFile holds the recipient's age keys, as age-keygen writes them.
-	// Default: the usual SOPS places, such as SOPS_AGE_KEY_FILE.
 	PrivateKeyFile string
+	// PrivateKey is the content of such a file, made with Secret, for a program that
+	// has the keys in memory. It excludes PrivateKeyFile. Without both the usual SOPS
+	// places are used, such as SOPS_AGE_KEY_FILE.
+	PrivateKey SecretValue
+}
+
+// keys reads the private keys. No error quotes them.
+func (o UnsealOptions) keys() (sopsfile.PrivateKeys, error) {
+	var none sopsfile.PrivateKeys // looks in the usual places
+	src, field := diag.Source{File: "UnsealOptions"}, "PrivateKey"
+	var data []byte
+	switch {
+	case !o.PrivateKey.IsZero() && o.PrivateKeyFile != "":
+		return none, src.Errorf(field, "is not possible together with PrivateKeyFile")
+	case !o.PrivateKey.IsZero():
+		v, err := o.PrivateKey.Reveal()
+		if err != nil {
+			return none, src.Errorf(field, "%v", err)
+		}
+		text, ok := v.(string)
+		if !ok {
+			return none, src.Errorf(field, "must be a string")
+		}
+		data = []byte(text)
+	case o.PrivateKeyFile != "":
+		var err error
+		if data, err = os.ReadFile(o.PrivateKeyFile); err != nil {
+			return none, diag.FileError(o.PrivateKeyFile, err)
+		}
+		src, field = diag.Source{File: o.PrivateKeyFile}, ""
+	default:
+		return none, nil
+	}
+	k, err := sopsfile.ReadPrivateKeys(data)
+	if err != nil {
+		return none, src.Errorf(field, "%v", err)
+	}
+	return k, nil
 }
 
 // Unseal decrypts a profile together with those that complete it, given in any
@@ -474,15 +509,9 @@ func Unseal(ctx context.Context, files []ProfileFile, o UnsealOptions) ([]byte, 
 	if err := c.sealed(); err != nil {
 		return nil, err
 	}
-	var keys sopsfile.PrivateKeys
-	if o.PrivateKeyFile != "" {
-		data, err := os.ReadFile(o.PrivateKeyFile)
-		if err != nil {
-			return nil, diag.FileError(o.PrivateKeyFile, err)
-		}
-		if keys, err = sopsfile.ReadPrivateKeys(data); err != nil {
-			return nil, &diag.Error{File: o.PrivateKeyFile, Reason: err.Error()}
-		}
+	keys, err := o.keys()
+	if err != nil {
+		return nil, err
 	}
 	var errs []error
 	for _, p := range c {

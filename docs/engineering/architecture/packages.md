@@ -120,6 +120,7 @@ The text `<token>` in a path is the only placeholder in a value. `place.go` in `
 ## Errors
 
 - `diag.Error` carries file, line, field and reason. `diag.Source` travels with every document, so later stages can report the right field without knowing about YAML. The library exports the type as `rap.Error`.
+- The library names its own options and arguments in errors, never a flag: `SealOptions`, `Describe(set)`. `flagNames` in `internal/cli/cli.go` replaces them by the flags of the command.
 - Several problems are joined with `errors.Join`.
 - `policy.Parameter` prints a secret as `<secret>` with every verb of package `fmt`.
 - `show` prints the expression of a secret parameter, `<account>.<key>` for `{{ .account }}.{{ .key }}`, only while `Parameter.Expression` is set. The evaluator marks what is written under `parameters` in a policy; everything else, such as a default or a value from `--set` or a binding, has no mark and hides the whole parameter. A new way to make a value is therefore hidden until it is marked.

@@ -251,7 +251,8 @@ func New(o Options) (*Engine, error) {
 
 // Describe reports what a policy needs. ref is a reference as in a binding,
 // relative to the current folder. set fills variables for a try and, unlike a
-// binding, may hold literals for secrets.
+// binding, may hold literals for secrets. An *Error about it has "Describe(set)" as
+// its File.
 func (e *Engine) Describe(ctx context.Context, ref string, set map[string]any) (*Description, error) {
 	if err := checkReference(ref); err != nil {
 		return nil, err
