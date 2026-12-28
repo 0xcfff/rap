@@ -13,7 +13,7 @@ var postgresPolicy = &corePolicy{name: "core.db.postgres", vars: []coreVariable{
 	// also with ports, and what it takes is up to the client.
 	{name: "host", typ: document.String},
 	{name: "port", typ: document.Number, def: 5432, check: checkPort},
-	{name: "database", typ: document.String, check: checkLabel},
+	{name: "database", typ: document.String, check: checkDatabase},
 	{name: "username", typ: document.String, check: checkLabel},
 	{name: "password", typ: document.String, secret: true},
 	{name: "sslmode", typ: document.String, def: "verify-full", check: checkSSLMode},
@@ -21,6 +21,15 @@ var postgresPolicy = &corePolicy{name: "core.db.postgres", vars: []coreVariable{
 
 // sslModes are the values that libpq knows, the weakest first.
 var sslModes = []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
+
+// checkDatabase refuses what libpq and others take for a whole connection string
+// when it is given as the name of a database: it could name another host.
+func checkDatabase(v *value) error {
+	if s := v.scalar.(string); strings.Contains(s, "=") || strings.Contains(s, "://") {
+		return v.errorf("must not contain = or ://, as some programs read such a name as a connection string, which can name another server")
+	}
+	return checkLabel(v)
+}
 
 func checkPort(v *value) error {
 	if n, ok := v.scalar.(int); !ok || n < 1 || n > 65535 {

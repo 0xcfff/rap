@@ -70,6 +70,8 @@ var _ = Describe("core.db.postgres", func() {
 		Entry("a port as a string", "port", "5432", "number"),
 		Entry("an empty database", "database", "", "empty"),
 		Entry("a database of two lines", "database", "s3cret\nx", "line"),
+		Entry("a database that is a list of settings", "database", "host=s3cret.example.net sslmode=disable", "must not contain = or ://, as some programs read such a name as a connection string, which can name another server"),
+		Entry("a database that is a connection string", "database", "postgres://s3cret.example.net/crm", "must not contain = or ://"),
 		Entry("an empty username", "username", "", "empty"),
 		Entry("a username with a zero byte", "username", "s3cret\x00", "line"),
 		Entry("an unknown sslmode", "sslmode", "s3cret", "verify-full"),

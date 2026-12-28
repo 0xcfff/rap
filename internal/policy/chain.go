@@ -298,6 +298,7 @@ func declare(at origin, name string, d document.Var, exprs *expressions) (*varia
 	if err := fallback.checkType(v.Type, nil); err != nil {
 		return v, err
 	}
+	fallback.isDefault = true
 	v.fallback = fallback
 	return v, nil
 }

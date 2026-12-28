@@ -3,6 +3,7 @@ package policy_test
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -93,7 +94,79 @@ var _ = Describe("a variable that fills only a part of a host or path", func() {
 		Entry(nil, "s3cret%"),
 		Entry(nil, "s3cret%3"),
 		Entry(nil, "s3cret%25"),
+		Entry(nil, "s3cret%25zz%252Fx"),
 	)
+
+	DescribeTable("cannot have a character that becomes a dot or slash", func(value string) {
+		expectError(fill(bearer(nil, object{"paths": list{"/v1/{{ .x }}"}}), value), "p.yaml", "parameters.paths[0]",
+			"x fills only a part of this path, so its value cannot have a character that some servers read as '.', '/' or '\\', such as a fullwidth one")
+		expectError(fill(bearer(nil, object{"hosts": list{"{{ .x }}.example.com"}}), value), "p.yaml", "parameters.hosts[0]", host)
+	},
+		func(value string) string { return fmt.Sprintf("%+q", value) },
+		Entry(nil, "s3cret\uff0fx"),
+		Entry(nil, "\uff0e\uff0e"),
+		Entry(nil, "s3cret\uff3cx"),
+		Entry(nil, "\u2025"),
+		Entry(nil, "\u2100"),
+		Entry(nil, "s3cret%EF%BC%8Fx"),
+		Entry(nil, "s3cret%25EF%25BC%258Fx"),
+	)
+
+	It("cannot be empty, unless the policy itself says so with a default", func() {
+		const reason = "x fills only a part of this %s, so its value must not be empty; only a default in the policy with this %[1]s can be"
+		for field, p := range map[string]*document.Policy{
+			"host":     database("db{{ .x }}"),
+			"hosts[0]": bearer(nil, object{"hosts": list{"a{{ .x }}.example.com"}}),
+			"paths[0]": bearer(nil, object{"paths": list{"/v1/tenants{{ .x }}/*"}}),
+		} {
+			kind := "host"
+			if field == "paths[0]" {
+				kind = "path"
+			}
+			expectError(fill(p, ""), "p.yaml", "parameters."+field, fmt.Sprintf(reason, kind))
+		}
+		base := func() *document.Policy {
+			return bearer(map[string]document.Var{"x": defaultVar("")}, object{"paths": list{"/v1/tenants{{ .x }}/*"}})
+		}
+		with := func(p *document.Policy, params object) error {
+			params["token"] = "env://T"
+			_, err := evaluate(fakeLoader{"base.yaml": base(), "p.yaml": p}, binding("./p.yaml", params))
+			return err
+		}
+		Expect(with(base(), object{})).To(Succeed())
+		expectError(with(base(), object{"x": ""}), "p.yaml", "parameters.paths[0]", fmt.Sprintf(reason, "path"))
+		token := `{{ var "token" }}`
+		Expect(with(&document.Policy{Extends: "./base.yaml", Parameters: object{"token": token}}, object{})).To(Succeed(), "sealed")
+		Expect(with(&document.Policy{Extends: "./base.yaml", Parameters: object{"token": token, "x": `{{ var "x" }}`}}, object{})).To(Succeed(), "passed on")
+		expectError(with(&document.Policy{Extends: "./base.yaml", Parameters: object{"token": token, "x": ""}}, object{}), "base.yaml", "parameters.paths[0]", fmt.Sprintf(reason, "path"))
+		expectError(with(&document.Policy{Extends: "./base.yaml", Vars: map[string]document.Var{"x": defaultVar("")}, Parameters: object{"token": token, "x": "{{ .x }}"}}, object{}),
+			"base.yaml", "parameters.paths[0]", fmt.Sprintf(reason, "path"))
+		Expect(with(&document.Policy{Extends: "./base.yaml", Vars: map[string]document.Var{"y": defaultVar("")}, Parameters: object{"token": token, "x": "/eu{{ .y }}"}}, object{})).NotTo(Succeed(), "a slash")
+		Expect(with(&document.Policy{Extends: "./base.yaml", Vars: map[string]document.Var{"y": defaultVar("")}, Parameters: object{"token": token, "x": "-eu{{ .y }}"}}, object{})).To(Succeed(), "its own text around its own default")
+		expectError(with(&document.Policy{Extends: "./base.yaml", Vars: map[string]document.Var{"y": defaultVar(""), "z": defaultVar("")}, Parameters: object{"token": token, "x": "{{ .y }}{{ .z }}"}}, object{}),
+			"base.yaml", "parameters.paths[0]", fmt.Sprintf(strings.Replace(reason, "x", "y", 1), "path"))
+	})
+
+	DescribeTable("cannot have a dot at the end of a host", func(policyHost, value string) {
+		const reason = "x is at the end of this host, so its value must not have a '.', which could change the domain"
+		expectError(fill(database(policyHost), value), "p.yaml", "parameters.host", reason)
+		if !strings.Contains(policyHost, ",") {
+			expectError(fill(bearer(nil, object{"hosts": list{policyHost}}), value), "p.yaml", "parameters.hosts[0]", reason)
+		}
+	},
+		Entry(nil, "db{{ .x }}", "1.s3cret.example.net"),
+		Entry(nil, "db.{{ .x }}", "example.com"),
+		Entry(nil, "10.0.0.{{ .x }}", "1.s3cret"),
+		Entry(nil, "db-{{ .x }}:5432", "s3cret.net"),
+		Entry(nil, "{{ .x }}-db", "s3cret.net"),
+		Entry(nil, "db{{ .x }},db2.example.com", "s3cret.net"),
+	)
+
+	It("cannot hide a dot before another variable at the end", func() {
+		p := bearer(nil, object{"hosts": list{"db{{ .x }}{{ .y }}"}})
+		_, err := evaluate(fakeLoader{"p.yaml": p}, binding("./p.yaml", object{"token": "env://T", "x": ".evil.ex", "y": "ample"}))
+		expectError(err, "p.yaml", "parameters.hosts[0]", "x is at the end of this host")
+	})
 
 	It("cannot make a part that leads up, alone or together with another", func() {
 		for _, value := range []string{".", "..", "%2e", "%2E."} {
@@ -109,11 +182,14 @@ var _ = Describe("a variable that fills only a part of a host or path", func() {
 		Expect(fill(p, value)).To(Succeed())
 	},
 		Entry("a name", database("{{ .x }}.db.example.com"), "eu-1.shard_2"),
-		Entry("the last part of a host", database("db.{{ .x }}"), "example.com"),
+		Entry("the last part of a host", database("db.{{ .x }}"), "example"),
+		Entry("dots before the domain of the policy", database("{{ .x }}.example.com:5433"), "a.b"),
+		Entry("dots in the name of a socket folder", database("/var/run/{{ .x }}"), "pg.1"),
 		Entry("the name of a socket folder", database("/var/run/{{ .x }}"), "pg-1"),
 		Entry("a port after the colon of the policy", bearer(map[string]document.Var{"x": {Type: document.Number}}, object{"hosts": list{"a.example.com:{{ .x }}"}}), 8443),
 		Entry("a part of a path", bearer(nil, object{"paths": list{"/v1/{{ .x }}/*"}}), "bot0:a@b~x;v=1,(2)!$&'+=.y"),
 		Entry("encoded characters", bearer(nil, object{"paths": list{"/v1/{{ .x }}"}}), "a%20b%C3%BC"),
+		Entry("an encoded percent sign", bearer(nil, object{"paths": list{"/v1/{{ .x }}"}}), "50%25off"),
 	)
 
 	DescribeTable("can have anything if it is the whole value", func(p *document.Policy, value any) {

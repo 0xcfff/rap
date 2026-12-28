@@ -154,18 +154,19 @@ var _ = Describe("a PostgreSQL server", Ordered, func() {
 		name = "rap" + rand.Text()[:8] + name
 		execute(ctx, "CREATE ROLE %I LOGIN PASSWORD %L", name, password)
 		DeferCleanup(func(ctx context.Context) { execute(ctx, "DROP ROLE %I", name) })
-		execute(ctx, "CREATE DATABASE %I", name)
-		DeferCleanup(func(ctx context.Context) { execute(ctx, "DROP DATABASE %I WITH (FORCE)", name) })
+		db := strings.ReplaceAll(name, "=", "") // not possible in the name of a database
+		execute(ctx, "CREATE DATABASE %I", db)
+		DeferCleanup(func(ctx context.Context) { execute(ctx, "DROP DATABASE %I WITH (FORCE)", db) })
 
 		server := admin.Config()
 		url := func(password string) string {
 			GinkgoHelper()
-			return renderURL(server.Host, int(server.Port), name, name, password, sslmode)
+			return renderURL(server.Host, int(server.Port), db, name, password, sslmode)
 		}
 		var user, database, identity string
 		Expect(connect(ctx, url(password)).QueryRow(ctx, "SELECT current_user, current_database(), system_user").
 			Scan(&user, &database, &identity)).To(Succeed())
-		Expect([]string{user, database}).To(Equal([]string{name, name}))
+		Expect([]string{user, database}).To(Equal([]string{name, db}))
 		Expect(identity).To(Equal("scram-sha-256:"+name), "how the user was authenticated")
 
 		_, err := pgx.Connect(ctx, url(password+"x"))

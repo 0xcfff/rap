@@ -14,6 +14,9 @@ import (
 // an encoding.
 const oddText = `a+b%2Fc/d@e:f?g#h i"j'k&l=m\n;ä€ß%`
 
+// oddDatabase is without what makes a connection string of the name of a database.
+var oddDatabase = strings.ReplaceAll(oddText, "=", "")
+
 // databaseTemplate is absolute, as specs change the current folder.
 var databaseTemplate, _ = filepath.Abs("../../examples/database.env.tmpl")
 
@@ -34,13 +37,13 @@ parameters: { host: %q, port: %d, database: %q, username: %q, password: env://RA
 
 var _ = Describe("a PostgreSQL connection string", func() {
 	DescribeTable("has every value encoded", func(host, wantHost string) {
-		text := renderURL(host, 5433, "db"+oddText, "user"+oddText, "pw"+oddText, "verify-full")
+		text := renderURL(host, 5433, "db"+oddDatabase, "user"+oddText, "pw"+oddText, "verify-full")
 		Expect(text).To(MatchRegexp(`^[A-Za-z0-9%:/@?=._~\[\]-]+$`), "nothing to quote in a shell or an environment file")
 		u, err := url.Parse(text)
 		Expect(err).NotTo(HaveOccurred())
 		password, _ := u.User.Password()
 		Expect([]string{u.Host, u.Path, u.User.Username(), password, u.RawQuery}).To(Equal(
-			[]string{wantHost, "/db" + oddText, "user" + oddText, "pw" + oddText, "sslmode=verify-full"}))
+			[]string{wantHost, "/db" + oddDatabase, "user" + oddText, "pw" + oddText, "sslmode=verify-full"}))
 		Expect(text).NotTo(ContainSubstring("+"), "libpq does not read + as a space")
 	},
 		Entry("with a host name", "db.example.com", "db.example.com:5433"),

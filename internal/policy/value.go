@@ -76,6 +76,8 @@ type value struct {
 	standIn bool   // made from a StandIn, so what it is says nothing
 	read    string // the text behind a pointer, before it was converted
 	builtin bool   // the default of a core policy, unchanged
+	// isDefault is set for the default of a variable, as a whole.
+	isDefault bool
 	// written is set for what stands under parameters in a policy. Defaults and
 	// values from bindings, pointers and --set do not have it, and a text or list
 	// only if all its parts do.
@@ -215,7 +217,7 @@ func (v *value) substitute(get func(name string) *value) *value {
 		for _, c := range v.items {
 			part := c.substitute(get)
 			if c.kind == reference {
-				part = part.filling(c.name)
+				part = part.filling(c.name, c.origin)
 			}
 			parts = append(parts, part)
 		}
@@ -243,8 +245,13 @@ func joinText(from *value, parts []*value) *value {
 			case p.kind == reference:
 				r.items = append(r.items, p)
 			case last >= 0 && r.items[last].kind == scalar:
-				r.items[last] = &value{origin: o, scalar: r.items[last].scalar.(string) + formatScalar(p.scalar), written: r.items[last].written && p.written,
-					fills: slices.Concat(r.items[last].fills, p.fills)}
+				before := r.items[last]
+				fills := slices.Clip(before.fills)
+				for _, f := range p.fills {
+					f.at += len(before.scalar.(string))
+					fills = append(fills, f)
+				}
+				r.items[last] = &value{origin: o, scalar: before.scalar.(string) + formatScalar(p.scalar), written: before.written && p.written, fills: fills}
 			default:
 				r.items = append(r.items, &value{origin: o, scalar: formatScalar(p.scalar), written: p.written, fills: p.fills})
 			}

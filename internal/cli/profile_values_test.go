@@ -52,7 +52,7 @@ parameters:
 `
 	DescribeTable("for a PostgreSQL connection string", func(password string) {
 		GinkgoT().Setenv("DB_PASSWORD", password)
-		database, username := fmt.Sprintf("%q", "db"+oddText), fmt.Sprintf("%q", "user"+oddText)
+		database, username := fmt.Sprintf("%q", "db"+oddDatabase), fmt.Sprintf("%q", "user"+oddText)
 		const head = bindingHead + "id: db\npolicy: ./policy.yaml\n"
 		prepare(map[string]string{
 			"policy.yaml": policy,

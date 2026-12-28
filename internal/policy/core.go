@@ -2,9 +2,11 @@ package policy
 
 import (
 	"errors"
+	"iter"
 	"maps"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -234,10 +236,12 @@ func pathProblem(s string) string {
 	return ""
 }
 
-// partProblem checks what is between two slashes, also decoded, and decoded
-// again: a proxy and the server behind it may both decode.
+// partProblem checks what is between two slashes, also decoded.
 func partProblem(part string) string {
-	for text := part; ; {
+	if _, err := url.PathUnescape(part); err != nil {
+		return "a path must not contain an invalid percent-encoding: % needs two hexadecimal digits"
+	}
+	for text := range decodings(part) {
 		// Some servers cut parameters off before they look for dots: "..;a=b".
 		name, _, _ := strings.Cut(text, ";")
 		switch {
@@ -252,14 +256,30 @@ func partProblem(part string) string {
 		case !utf8.ValidString(text):
 			return "a path must be valid UTF-8, also decoded"
 		}
-		decoded, err := url.PathUnescape(text)
-		switch {
-		case err != nil && text == part:
-			return "a path must not contain an invalid percent-encoding: % needs two hexadecimal digits"
-		case err != nil || decoded == text:
-			return ""
+	}
+	return ""
+}
+
+var encoded = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+// decodings gives a part of a path, what it means, and what that means, until
+// nothing is encoded: a proxy and the server behind it may both decode. A % that
+// starts nothing stays, as in "50%25off": some programs then decode the rest.
+func decodings(part string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for {
+			if !yield(part) {
+				return
+			}
+			decoded := encoded.ReplaceAllStringFunc(part, func(s string) string {
+				text, _ := url.PathUnescape(s) // it is always valid
+				return text
+			})
+			if decoded == part {
+				return
+			}
+			part = decoded
 		}
-		text = decoded
 	}
 }
 
