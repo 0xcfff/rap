@@ -1,0 +1,13 @@
+# What a proxy needs to replace the stand-in that a client sends with the
+# secret. Only bindings for HTTP are used. In a path, <token> is the place of the
+# secret.
+credentials:
+{{- range .bindings }}{{ if hasPrefix "core.http." .policy }}
+  - id: {{ .id }}
+    policy: {{ .policy }}
+    clientVariable: {{ .metadata.envName | default (envName .id) }}
+    standIn: stand-in-for-{{ .id }}
+    secret: {{ .secrets.token | quote }}
+    parameters:
+      {{- .parameters | toYaml | nindent 6 }}
+{{- end }}{{ end }}

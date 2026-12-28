@@ -1,0 +1,15 @@
+apiVersion: rap/v1
+kind: PolicyBinding
+id: git
+policy: core.http.bearer
+resolve: full
+parameters:
+  token: file://git-token
+  hosts: [git.example.com]
+---
+apiVersion: rap/v1
+kind: PolicyBinding
+id: extra
+policy: core.render.secrets
+parameters:
+  session-key: env://SESSION_KEY

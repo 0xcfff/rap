@@ -1,0 +1,10 @@
+# The OpenRouter API, with the key as a bearer token.
+apiVersion: rap/v1
+kind: ResourceAccessPolicy
+id: openrouter
+title: OpenRouter
+extends: core.http.bearer
+parameters:
+  token: '{{ var "token" }}'
+  hosts: [openrouter.ai]
+  paths: [/api/v1/*]

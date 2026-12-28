@@ -1,0 +1,12 @@
+apiVersion: rap/v1
+kind: PolicyBindings
+bindings:
+  - id: telegram
+    policy: std.telegram.bot@v1.0.0
+    parameters:
+      token: env://TELEGRAM_BOT_TOKEN
+  - id: crm
+    policy: ./crm.yaml
+    resolve: partial
+    metadata:
+      envName: CRM_TOKEN

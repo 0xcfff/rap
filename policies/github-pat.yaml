@@ -1,0 +1,13 @@
+# A personal access token of GitHub, for the API and for Git over HTTPS.
+apiVersion: rap/v1
+kind: ResourceAccessPolicy
+id: std.github.pat
+title: GitHub with a personal access token
+extends: core.http.token
+parameters:
+  token: '{{ var "token" }}'
+  rules:
+    - host: api.github.com
+      in: [{ header: Authorization, prefix: "Bearer " }]
+    - host: github.com
+      in: [{ basic: { username: x-access-token } }]

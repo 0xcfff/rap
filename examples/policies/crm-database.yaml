@@ -1,0 +1,12 @@
+# A PostgreSQL database. Port 5432 and sslmode verify-full are the defaults of
+# the core policy; as they are not mentioned here, no binding can change them.
+apiVersion: rap/v1
+kind: ResourceAccessPolicy
+id: crm.database
+title: CRM database
+extends: core.db.postgres
+parameters:
+  host: db.example.com
+  database: crm
+  username: '{{ var "username" }}'
+  password: '{{ var "password" }}'

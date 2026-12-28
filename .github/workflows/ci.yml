@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call: # release.yml runs the same checks
+
+permissions: {}
+
+# A new push to a pull request ends the run before it; other runs all finish.
+# The group has a fixed name because github.workflow is the caller's name in a
+# called workflow, which would then wait for itself.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
+            echo "run gofmt -w on these files" >&2
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go mod tidy -diff
+      - name: Install golangci-lint
+        run: .github/scripts/install-tool.sh golangci-lint "$RUNNER_TEMP/tools"
+      - name: golangci-lint
+        run: |
+          "$RUNNER_TEMP/tools/golangci-lint" config verify
+          "$RUNNER_TEMP/tools/golangci-lint" run
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+        env:
+          POSTGRES_PASSWORD: made-up-password
+          POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+          POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+        ports:
+          - 5432:5432
+        # Over TCP: while the image sets up the database, a first server
+        # answers on the socket only.
+        options: >-
+          --health-cmd "pg_isready -h localhost -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install sops
+        run: |
+          .github/scripts/install-tool.sh sops "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
+      - name: Test
+        env:
+          RAP_TEST_POSTGRES: postgres://postgres:made-up-password@localhost:5432/postgres?sslmode=disable
+          RAP_REQUIRE_SOPS: "1"
+        run: .github/scripts/test.sh
+
+  # Proves with the real sops program that it opens every file that rap writes.
+  # Releases need it, as release.yml runs this whole workflow.
+  sops-compatibility:
+    name: SOPS compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install sops
+        run: |
+          .github/scripts/install-tool.sh sops "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
+      - name: Test with the real sops
+        shell: bash # with pipefail
+        env:
+          GINKGO_NO_COLOR: "1"
+          RAP_REQUIRE_SOPS: "1"
+          RAP_SOPS_RANDOM: "500"
+        run: .github/scripts/test.sh ./internal/sopscompat 2>&1 | tee "$RUNNER_TEMP/sops-compatibility.txt"
+      - name: Explain the failure
+        if: failure()
+        run: .github/scripts/explain-sops-failure.sh "$RUNNER_TEMP/sops-compatibility.txt" >>"$GITHUB_STEP_SUMMARY"
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build for all systems
+        env:
+          VERSION: v0.0.0-ci
+        run: .github/scripts/build.sh "$RUNNER_TEMP/dist"

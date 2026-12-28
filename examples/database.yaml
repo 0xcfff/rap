@@ -1,0 +1,9 @@
+apiVersion: rap/v1
+kind: PolicyBinding
+id: crm-database
+policy: ./policies/crm-database.yaml
+parameters:
+  username: crm-agent
+  password: env://CRM_DATABASE_PASSWORD
+metadata:
+  envName: DATABASE_URL
